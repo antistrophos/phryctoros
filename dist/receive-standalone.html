@@ -11518,7 +11518,8 @@ window.ocIntakeReady = (async function () {
         keys.map(k => "<td>" + (r.snr_db && r.snr_db[k] != null ? r.snr_db[k] : "—") + "</td>").join("") +
         "<td>" + fmtS(r.skipped_s) + " s</td><td class='" + (r.plate && (r.plate.stalled || r.plate.skipped_pct > 5) ? "bad" : "") + "'>" + (r.plate ? r.plate.fps + " fps · skipped " + r.plate.skipped_pct + "%" + (r.plate.stalled ? " STALLED" : "") : "—") + "</td>" +
         "<td class='dim'>" + (r.camera ? (r.camera.width + "×" + r.camera.height + "@" + Math.round(r.camera.fps || 0)) : (synthCode ? "synth" : "—")) +
-        (r.live_capture && r.live_capture.grab ? " · grab " + r.live_capture.grab + " " + (r.live_capture.fps === null ? "…" : r.live_capture.fps + " fps") : "") + "</td></tr>";
+        (r.live_capture && r.live_capture.grab ? " · grab " + r.live_capture.grab + " " + (r.live_capture.fps === null ? "…" : r.live_capture.fps + " fps") : "") +
+        (r.visibility === "hidden" ? " <span class='bad'>WINDOW HIDDEN</span>" : "") + "</td></tr>";
     });
     h += "</table>";
     $("b_table").innerHTML = h + "<span class='dim'>posted as results/bench-" + B.stamp + ".json · each row's full log is its field-&lt;stamp&gt;.json</span> ";
@@ -11609,6 +11610,16 @@ window.ocIntakeReady = (async function () {
         window.ocSource = null; window.ocLiveStats = null; window.ocSynth = null; B.sink = null; B.src = null;
         const row = summarize(log, B.capped);
         B.rows.push(row); renderTable(); postSession();
+        // Trials that never saw a camera frame are not evidence, and a run of
+        // them means this window is hidden or the camera stopped (the second
+        // photon session logged 27 stalls in a row with the window hidden):
+        // stop after three rather than logging a stall every half minute.
+        const pushed = row.live_capture ? (row.live_capture.grabs || 0) : 0;
+        if (!synthCode && pushed === 0) B.noFrames = (B.noFrames || 0) + 1; else B.noFrames = 0;
+        if (B.noFrames >= 3) {
+          status("three trials in a row saw NO camera frames (this window: " + document.visibilityState + "; camera track: " + (row.track_state || "?") + ") — the receiver must stay visible beside the plate, never covered, minimized or behind a fullscreen plate; fix that, then Apply & run", "bad");
+          B.active = false;
+        }
         if (!B.active) break;
         if (nMax === 0 || B.trial < nMax) { status("trial " + B.trial + " done (" + row.exit + ") — the next starts in 2 s", "ok"); await new Promise(r2 => setTimeout(r2, 2000)); }
       }
