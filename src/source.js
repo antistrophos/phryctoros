@@ -31,6 +31,7 @@
       kind: "recording", live: false, ended: true,
       duration: function () { return durationS; },
       availS: function () { return durationS; },
+      oldestS: function () { return 0; },
       window: function (tA, tB, onStep) { return fetchWindow(tA, tB, onStep); },
       waitFor: function () { return Promise.resolve(true); },
       end: function () {}
@@ -43,6 +44,10 @@
   function sourceSynth(durationS, renderWindow, opts) {
     opts = opts || {};
     var live = !!opts.live, t0 = null, ended = !live;
+    // `retentionS` models the camera path's ring buffer: a live twin forgets
+    // frames older than it, so a receiver slower than real time meets the
+    // same forgotten stretches a camera would hand it.
+    var retentionS = live && opts.retentionS ? opts.retentionS : 0;
     var now = function () { return (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now(); };
     var availS = function () {
       if (!live) return durationS;
@@ -51,12 +56,13 @@
       if (a >= durationS) { ended = true; return durationS; }
       return Math.max(0, a);
     };
+    var oldestS = function () { return retentionS ? Math.max(0, availS() - retentionS) : 0; };
     return {
       kind: live ? "synth-live" : "synth", live: live,
       get ended() { return ended; },
       duration: function () { return durationS; },
-      availS: availS,
-      window: function (tA, tB, onStep) { return renderWindow(tA, Math.min(tB, availS()), onStep); },
+      availS: availS, oldestS: oldestS,
+      window: function (tA, tB, onStep) { return renderWindow(Math.max(tA, oldestS()), Math.min(tB, availS()), onStep); },
       waitFor: function (tS) {
         if (!live) return Promise.resolve(true);
         return new Promise(function (resolve) {
@@ -79,6 +85,7 @@
   function sourceLive(emitFps, opts) {
     opts = opts || {};
     var retentionS = opts.retentionS || 90, looks = opts.looks || 2;
+    var stallS = opts.stallS !== undefined ? opts.stallS : 30;
     var buf = [], latest = 0, ended = false, grabs = 0;
     var prune = function () {
       var cut = latest - retentionS;
@@ -91,6 +98,9 @@
       get ended() { return ended; },
       duration: function () { return ended ? latest : Infinity; },
       availS: function () { return latest; },
+      // the oldest frame still held — the guaranteed mark, whether or not the
+      // prune has run since the last push
+      oldestS: function () { return Math.max(buf.length ? buf[0].t : latest, latest - retentionS); },
       push: function (frame) {
         if (ended) return;
         buf.push(frame); grabs++;
@@ -110,11 +120,18 @@
         }
         return { frames: frames, seeks: 0, grabs: frames.length, fBase: fBase };
       },
+      // Resolves true when the frames exist, false when the source ended
+      // short of them — or false after `stallS` without a new frame while
+      // waiting (default 30 s): the camera stopped, and the driver should
+      // say so rather than wait forever. `ended` tells the two apart.
       waitFor: function (tS) {
+        var seen = latest, since = Date.now();
         return new Promise(function (resolve) {
           (function poll() {
-            if (latest >= tS || ended) resolve(latest >= tS);
-            else setTimeout(poll, opts.pollMs || 150);
+            if (latest >= tS || ended) return resolve(latest >= tS);
+            if (latest !== seen) { seen = latest; since = Date.now(); }
+            else if (stallS > 0 && (Date.now() - since) / 1000 > stallS) return resolve(false);
+            setTimeout(poll, opts.pollMs || 150);
           })();
         });
       },

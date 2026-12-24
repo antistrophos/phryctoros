@@ -82,7 +82,10 @@ change to `src/`:
 python build_standalone.py
 ```
 
-**Live camera** capture needs a secure context: `localhost` or HTTPS.
+**Live camera** capture needs a secure context: `localhost` or HTTPS. The rig
+is a camera on the machine that serves the harness (its own, or a USB camera),
+picked in the receiver's camera list; `python serve.py 8123 0.0.0.0` puts the
+emitter page within reach of a phone or tablet on the same network.
 
 > **Photosensitivity.** The emission is a rotating concentric pattern. Local
 > flicker near a ring edge is k·f_rot for harmonic k. The emitter computes a

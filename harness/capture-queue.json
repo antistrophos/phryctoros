@@ -127,8 +127,8 @@
   },
   {
    "id": "live-first-take",
-   "title": "The first LIVE take: a42q, close (5\u00d7/5 ft, tripod) \u2014 the receiver on the camera, no clip",
-   "why": "Phase C put live capture behind the same source interface as recordings; the synthetic live twin certified the path on a wall clock, but no photon has crossed the ring buffer yet. This take prices the buffer's memory budget (640-px luma, 30-s retention) and the dead-air guard on a real phone. THE FLOW DIFFERS: arm the emitter from this card as usual; on the receiver page (on the phone or a laptop with a camera) paste the same settings, Start camera, frame the plate, then LIVE HARVEST \u2014 not Capture, not a clip file. The harvest posts its own log (clip 'camera-live', source live); Stop live when it reports the peel (or after ~60 s if it does not \u2014 that is evidence too).",
+   "title": "The first LIVE take: a42q, close, tripod \u2014 the receiver on a camera at the server machine, no clip",
+   "why": "Phase C put live capture behind the same source interface as recordings; the synthetic live twin certified the path on a wall clock, but no photon has crossed the ring buffer yet. This take prices the buffer's memory budget (640-px luma, 30-s retention) and the dead-air guard on a real camera. THE RIG: live capture needs localhost, so the camera is one attached to the machine that serves the harness \u2014 its own, or a USB camera (a stills camera in USB-streaming mode). THE FLOW DIFFERS: arm the emitter from this card as usual, on a screen the camera can see (another display, or a phone/tablet reaching the server on the LAN); on the receiver page paste the same settings, pick the camera in the device list, Start camera and read what it delivers (size and fps \u2014 60 is asked for; the log records what came), frame the plate, then LIVE HARVEST \u2014 not Capture, not a clip file. Keep the receiver tab visible. The harvest posts its own log (clip 'camera-live', source live, with the capture's receipt); Stop live when it reports the peel (or after ~60 s if it does not \u2014 that is evidence too).",
    "twin": true,
    "count": 1,
    "match": {

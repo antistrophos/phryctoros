@@ -55,6 +55,7 @@ that a camera clip gets. It certifies the receiver with no camera and no video.
 | `poison` | `w0-w1`: the cure fixture — see below |
 | `poisonscale` | the false solve's scale for `poison` (default 1/3) |
 | `live` | `1`: the live twin — frames become available on the wall clock |
+| `retain` | the live twin's retention in seconds (default 30, the camera path's ring buffer): frames older than this are forgotten |
 | `take` | a take id to record in the log (the take console sets it) |
 | `return` | `runner`: go back to `runner.html` when finished |
 
@@ -111,9 +112,18 @@ assertions to the clean four; all seven must pass.
 ### The live twin
 
 `?synth=a42k&loop=60&live=1` gates the synthetic frames on the wall clock, so
-the scheduler must wait for frames the way it waits for a camera. It adds three
-assertions: the source and the scheduler ran live, the driver waited at least
-once, and the run ended by early exit rather than dead air.
+the scheduler must wait for frames the way it waits for a camera, and forgets
+frames older than 30 s the way the camera path's ring buffer does. It adds
+three assertions: the source and the scheduler ran live, the driver waited at
+least once, and the run ended by early exit rather than dead air.
+
+The live twin runs in real time, so the machine matters. A receiver that
+decodes slower than real time falls behind the clock, skips the stretches the
+buffer forgot (`skip` events in the log; `skipped_s` in the verdict), and needs
+a loop long enough to reach the peel on what remains: on a laptop decoding at a
+third of real time, `loop=60` ends with the source exhausted, `loop=180`
+passes. A laptop on battery may run at half its clock; plug it in for a twin or
+a take.
 
 ## Page selftests
 

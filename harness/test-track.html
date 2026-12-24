@@ -457,10 +457,38 @@ async function main() {
     const s3 = S.schedCreate(Object.assign({}, cfg, { live: true }));
     const wl = S.schedNext(s3, null, 100);
     const liveOk = !!(wl && wl.wait && wl.needF === 240);
-    record("TR11 the scheduler: boot → one growth on a lock-less window (never marked visited) → the grown window → an overlap-padded sweep; a completed peel with a progressing bank holds exactly the budget then exits early; an exhausted run re-opens for the cure worklist (capped, in order) and exits when the peel validates; a live source that lacks the frames gets WAIT with the count needed",
-      flowOk && cureOk && liveOk,
+    // live, behind the camera: the ring buffer's oldest frame has passed the
+    // span the sweep would take → the forgotten stretch is marked visited as
+    // one skip (the pad before the mark is not a skip), the span moves up to
+    // the oldest retained frame, and a queued re-visit of forgotten frames
+    // is dropped
+    const s4 = S.schedCreate(Object.assign({}, cfg, { live: true }));
+    const b4 = S.schedNext(s4, null, 3000, 0);
+    S.schedObserve(s4, b4, { lockedAny: true, added: 5, peelDone: false, bankLive: false, availF: 3000 });
+    const w4 = S.schedNext(s4, null, 3000, 1500);
+    const skips4 = s4.events.filter(e => e.ev === "skip");
+    S.schedObserve(s4, w4, { lockedAny: true, added: 5, peelDone: false, bankLive: false, availF: 3000 });
+    S.schedCure(s4, [{ ep: "gone", f0: 300, f1: 600 }]);
+    const w4b = S.schedNext(s4, null, 3000, 1500);
+    const dropped4 = s4.events.filter(e => e.ev === "skip" && e.dropped === "cure");
+    const skipOk = !!(w4 && w4.kind === "sweep" && w4.f0 === 1500 && w4.f1 === 1800 &&
+      skips4.length === 1 && skips4[0].f0 === 252 && skips4[0].f1 === 1500 && s4.skippedF === 1248 &&
+      s4.visited.some(sp => sp[0] <= 252 && sp[1] >= 1500) &&
+      w4b && w4b.kind === "sweep" && w4b.f0 === 1752 && dropped4.length === 1 && S.schedSummary(s4).skipped_s === 41.6);
+    // dead air is measured in DECODED media since the last lock, not in frames
+    // that arrived: availability far ahead of a slow receiver is not silence;
+    // four lock-less windows of 10 s are (the fourth passes the 30-s bound)
+    const s5 = S.schedCreate(Object.assign({}, cfg, { live: true, deadAirS: 30 }));
+    const b5 = S.schedNext(s5, null, 9000, 0);
+    S.schedObserve(s5, b5, { lockedAny: true, added: 5, peelDone: false, bankLive: false, availF: 9000 });
+    const quiet = (f0, f1) => S.schedObserve(s5, { f0, f1, kind: "grow" }, { lockedAny: false, added: 0, peelDone: false, bankLive: false, availF: 9000 });
+    const q1 = quiet(300, 600), q2 = quiet(600, 900), q3 = quiet(900, 1200), q4 = quiet(1200, 1500);
+    const deadOk = !q1.exit && !q2.exit && !q3.exit && q4.exit === true && s5.exitReason === "dead-air" && s5.deadF === 1200;
+    record("TR11 the scheduler: boot → one growth on a lock-less window (never marked visited) → the grown window → an overlap-padded sweep; a completed peel with a progressing bank holds exactly the budget then exits early; an exhausted run re-opens for the cure worklist (capped, in order) and exits when the peel validates; a live source that lacks the frames gets WAIT with the count needed; behind a live camera the forgotten stretch is skipped (marked visited, counted, a queued re-visit of it dropped) and the span moves up to the oldest retained frame; dead air is 30 s of decoded media without a lock, not availability running ahead",
+      flowOk && cureOk && liveOk && skipOk && deadOk,
       "flow " + trail.join(" ") + " holds " + holds + " exit " + sum.exit + " · cure " + queued + "/" + s2.cures + " " + s2.exitReason +
-      " · live wait " + JSON.stringify(wl));
+      " · live wait " + JSON.stringify(wl) + " · skip " + skipOk + " " + JSON.stringify(w4) + " " + JSON.stringify(skips4) + " then " + JSON.stringify(w4b) +
+      " · dead " + deadOk + " (deadF " + s5.deadF + ", " + s5.exitReason + ")");
   }
 
   // ——— TR12: the source interface — recording, synthetic-live, the live ring buffer ———
@@ -488,6 +516,19 @@ async function main() {
     const waitOk = waited === true && (performance.now() - tWait) >= 50 && live.availS() >= 2.0;
     live.end();
     const endOk = live.ended === true && live.duration() === live.availS();
+    // the ring buffer's oldest retained frame (its guaranteed mark: latest −
+    // retention once the buffer is full), and a wait that stalls — no new
+    // frame for stallS — resolves false without the source having ended
+    const live2 = SRC.sourceLive(30, { looks: 2, retentionS: 2, pollMs: 20, stallS: 0.1 });
+    const oldest0 = live2.oldestS();
+    for (let i = 0; i <= 150; i++) live2.push({ t: i / 30, img: null });   // 5 s at the emission rate
+    const oldestOk = oldest0 === 0 && Math.abs(live2.oldestS() - 3) < 1e-9;
+    const tStall = performance.now();
+    const stalled = await live2.waitFor(10);
+    const stallOk = stalled === false && live2.ended === false && (performance.now() - tStall) >= 90;
+    // a synthetic-live source with retention forgets the same way
+    const synR = SRC.sourceSynth(60, (tA, tB) => ({ frames: [], seeks: 0, fBase: Math.round(tA * 30) }), { live: true, retentionS: 30, latencyS: 0 });
+    const retainOk = synR.oldestS() === 0 && typeof synR.oldestS === "function";
     // synthetic live: availability rides the wall clock at the emission rate.
     // Compared against the MEASURED elapsed time, not an assumed sleep — a
     // background tab's throttled timers stretch a 120-ms sleep to tens of
@@ -500,10 +541,11 @@ async function main() {
     const a1 = syn.availS();
     const synOk = syn.live && a0 < 0.05 && a1 > a0 && Math.abs(a1 - Math.min(10, elapsed)) < 0.05 &&
       (elapsed >= 10 ? syn.ended === true : syn.ended === false);
-    record("TR12 the source interface: a recording exists at once; the live ring buffer maps media time to local emission indices at the emission rate (≤2 looks per frame), reports grabs not seeks, and waitFor resolves only once the frames have arrived; a synthetic-live source advances its availability on the wall clock",
-      recOk && liveOk && waitOk && endOk && synOk,
+    record("TR12 the source interface: a recording exists at once; the live ring buffer maps media time to local emission indices at the emission rate (≤2 looks per frame), reports grabs not seeks, waitFor resolves only once the frames have arrived, the oldest retained frame is reported, and a wait with no new frame for stallS resolves false while the source still runs; a synthetic-live source advances its availability on the wall clock and can forget like the ring buffer",
+      recOk && liveOk && waitOk && endOk && synOk && oldestOk && stallOk && retainOk,
       "rec " + recOk + " · live " + liveOk + " (idx " + Math.min.apply(null, idxs) + ".." + Math.max.apply(null, idxs) + ", " + lw.frames.length + " frames) · wait " + waitOk +
-      " · end " + endOk + " · synth-live " + synOk + " (" + a0.toFixed(3) + "→" + a1.toFixed(3) + ")");
+      " · end " + endOk + " · synth-live " + synOk + " (" + a0.toFixed(3) + "→" + a1.toFixed(3) + ")" +
+      " · oldest " + oldestOk + " (" + live2.oldestS().toFixed(2) + ") · stall " + stallOk + " · retain " + retainOk);
   }
 }
 

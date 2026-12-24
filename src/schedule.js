@@ -36,7 +36,7 @@
       },
       queue: cfg.carriedComplete ? [] : [{ f0: 0, f1: cfg.bootF || 300, kind: "boot" }],
       visited: [], grown: {},
-      wrun: 0, everLocked: false, totalAdded: 0, lastLockF: -1,
+      wrun: 0, everLocked: false, totalAdded: 0, lastLockF: -1, deadF: 0, skippedF: 0,
       heldS: 0, heldWindows: 0, cures: 0,
       done: !!cfg.carriedComplete, exitReason: cfg.carriedComplete ? "carried" : null,
       events: []
@@ -45,27 +45,54 @@
 
   /* The next span to materialize. `plan(visited)` is the caller's
      ledger-steered planner ([f0, f1] or null); `availF` the frames that
-     exist. Returns { f0, f1, kind } · { wait: true, needF } · null (nothing
-     left — the caller then calls schedExhausted). */
-  function schedNext(s, plan, availF) {
+     exist; `oldestF` the oldest frame a live ring buffer still holds (0 for
+     a recording). Returns { f0, f1, kind } · { wait: true, needF } · null
+     (nothing left — the caller then calls schedExhausted).
+
+     A live ring buffer forgets. A receiver slower than real time falls
+     behind the camera, and the span it would decode next may be gone: that
+     stretch is marked visited without decoding (a `skip` event, counted in
+     skippedF), a queued re-visit of forgotten frames is dropped, and the
+     span moves up to the oldest retained frame. The receiver keeps pace
+     with the camera instead of chasing a backlog it can no longer read.
+     An overlap back-pad that starts before the mark is not a skip. */
+  function schedNext(s, plan, availF, oldestF) {
     if (s.done) return null;
-    var c = s.cfg;
-    if (s.queue.length) {
-      var q = s.queue.shift();
-      if (c.live && q.f1 > availF) {
-        if (availF - q.f0 < c.minWinF) { s.queue.unshift(q); return { wait: true, needF: q.f0 + c.minWinF }; }
-        q = { f0: q.f0, f1: availF, kind: q.kind, ep: q.ep };
+    var c = s.cfg, lowF = c.live ? (oldestF || 0) : 0;
+    var forget = function (f0, f1, dropped) {   // [f0, f1) is gone: mark it; when more than the pad, record it —
+      HV().markVisited(s.visited, f0, f1);       // and count it as skipped media unless it was a re-visit
+      if (f1 - f0 > c.overlapF) {
+        if (!dropped) s.skippedF += f1 - f0;
+        s.events.push({ ev: "skip", f0: f0, f1: f1, dropped: dropped });
       }
-      return q;
+    };
+    while (s.queue.length) {
+      var q = s.queue.shift();
+      if (q.f1 <= lowF) { forget(q.f0, q.f1, q.kind); continue; }
+      var qf0 = q.f0, qf1 = q.f1;
+      if (qf0 < lowF) { forget(qf0, lowF); qf0 = lowF; }
+      if (c.live && qf1 > availF) {
+        if (availF - qf0 < c.minWinF) { s.queue.unshift({ f0: qf0, f1: qf1, kind: q.kind, ep: q.ep }); return { wait: true, needF: qf0 + c.minWinF }; }
+        qf1 = availF;
+      }
+      return { f0: qf0, f1: qf1, kind: q.kind, ep: q.ep };
     }
-    var span = plan ? plan(s.visited) : null;
-    var kind = "plan";
-    if (!span) {
-      span = HV().nextUnvisited(s.visited, 0, availF, c.chunkF, c.overlapF);
-      kind = "sweep";
+    var f0, f1, kind;
+    for (var tries = 0; tries < 64; tries++) {   // each pass marks forgotten frames visited; the planner moves on
+      var span = plan ? plan(s.visited) : null;
+      kind = "plan";
+      if (!span) {
+        span = HV().nextUnvisited(s.visited, 0, availF, c.chunkF, c.overlapF);
+        kind = "sweep";
+      }
+      if (!span) return null;
+      f0 = span[0]; f1 = Math.min(span[1], availF);
+      if (f0 >= lowF) break;
+      if (f1 <= lowF) { forget(f0, lowF); continue; }   // wholly forgotten, and everything up to the mark with it
+      forget(f0, lowF); f0 = lowF;
+      break;
     }
-    if (!span) return null;
-    var f0 = span[0], f1 = Math.min(span[1], availF);
+    if (tries >= 64) return null;
     if (f1 - f0 < Math.round(2 * c.R) && f1 - f0 < c.minWinF) {
       if (c.live) return { wait: true, needF: f0 + c.minWinF };
       return null;
@@ -109,7 +136,8 @@
     } else {
       HV().markVisited(s.visited, win.f0, win.f1);
     }
-    if (obs.lockedAny) { s.everLocked = true; s.lastLockF = win.f1; }
+    if (obs.lockedAny) { s.everLocked = true; s.lastLockF = win.f1; s.deadF = 0; }
+    else s.deadF += Math.max(0, win.f1 - win.f0);
     s.totalAdded += obs.added || 0;
     if (win.kind === "cure") s.cures++;
     // Early exit — UNLESS a bank is mid-assembly and progressing (hold-for-
@@ -131,8 +159,12 @@
       s.done = true; s.exitReason = "dead-clip"; out.exit = true;
       return out;
     }
-    // Live dead-air guard: locks stopped arriving for deadAirS.
-    if (c.live && s.everLocked && s.lastLockF >= 0 && (availF - s.lastLockF) / c.R > c.deadAirS) {
+    // Live dead-air guard: deadAirS of DECODED media since the last lock with
+    // nothing locking. Measured in frames the receiver examined, not frames
+    // that arrived — a receiver slower than real time falls behind the camera
+    // without the emitter having gone quiet (the first live twin on a
+    // battery-throttled laptop convicted itself after two locked windows).
+    if (c.live && s.everLocked && s.deadF / c.R > c.deadAirS) {
       s.done = true; s.exitReason = "dead-air"; out.exit = true;
     }
     return out;
@@ -162,7 +194,8 @@
     for (var i = 0; i < s.visited.length; i++) vis += s.visited[i][1] - s.visited[i][0];
     return { windows: s.wrun, visited_s: Math.round(vis / s.cfg.R * 10) / 10, exit: s.exitReason,
              held_s: Math.round(s.heldS * 10) / 10, held_windows: s.heldWindows, cures: s.cures,
-             grown: Object.keys(s.grown).length, live: s.cfg.live };
+             grown: Object.keys(s.grown).length, live: s.cfg.live,
+             skipped_s: Math.round(s.skippedF / s.cfg.R * 10) / 10 };
   }
 
   var API = { schedCreate: schedCreate, schedNext: schedNext, schedPeek: schedPeek, schedObserve: schedObserve,

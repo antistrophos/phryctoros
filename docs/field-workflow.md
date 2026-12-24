@@ -112,16 +112,30 @@ Within 10 s the order window counts the log against its tickets.
 
 ## Live capture
 
-The receiver can also decode straight from a camera: **Start camera**, frame
-the plate, then **Live harvest**. The harvest follows the camera and stops when
-the payload validates, or after 30 s in which nothing locks; **Stop live** ends
-it early. The log records the source as live.
+The receiver can also decode straight from a camera. In the metadata row, pick
+the camera in the device list (USB cameras list by name after the first **Start
+camera** grants permission) and a capture size; the frame rate asked for is the
+**capture fps** the settings string sets (60 for a v3.1 emission: two looks per
+emission frame). **Start camera** opens it and reads back what it delivers —
+name, size, frame rate — beside the buttons and into the log; a rate below the
+one asked for is flagged, and the harvest still runs, at one look per emission
+frame. Frame the plate, then **Live harvest**. The harvest follows the camera
+and stops when the payload validates, or after 30 s in which nothing locks;
+**Stop live** ends it early. The log records the source as live, the camera's
+mode, and the capture's own receipt: frames grabbed, their measured rate, and
+the ring buffer's size. Keep the receiver tab visible: a hidden tab is throttled
+and drops frames.
 
-Live capture needs a secure context: `localhost`, or HTTPS. `serve.py` listens
-on `127.0.0.1` only, so the practical rig is a computer's own camera on
-`localhost`. A phone can reach the page only through an HTTPS tunnel or another
-server. Live capture is certified on the synthetic live twin
-([testing.md](testing.md)) but not yet on a camera.
+Live capture needs a secure context: `localhost`, or HTTPS. The rig is a camera
+on the machine that serves the harness — its own, or a USB camera (a stills
+camera in USB-streaming mode counts) — with the receiver page on `localhost`.
+A phone can reach the page only through an HTTPS tunnel or another server. The
+emitter can run on another device: `python serve.py 8123 0.0.0.0` binds the
+server to every interface, so a phone or tablet on the same network can open
+`http://<the machine's address>:8123/harness/emit.html`. The result endpoint
+then accepts writes from that network, so do it on a network you trust. Live
+capture is certified on the synthetic live twin ([testing.md](testing.md)) but
+not yet on a camera.
 
 ## The registry
 

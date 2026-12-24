@@ -187,16 +187,22 @@ live ───────┘     frames lag                                    
                                            dead clip, dead air)
 ```
 
-- **Source** (`src/source.js`): one interface — how much exists so far, and the
-  frames of a span. A recording seeks; a synthetic source renders lazily; a
-  live source is a ring buffer the camera fills, and a span that does not exist
-  yet is waited for.
+- **Source** (`src/source.js`): one interface — how much exists so far, the
+  oldest frame still held, and the frames of a span. A recording seeks; a
+  synthetic source renders lazily; a live source is a ring buffer the camera
+  fills (30 s of 640-px luma), and a span that does not exist yet is waited
+  for. A wait with no new frame for 30 s ends the run: the camera stopped.
 - **Scheduler** (`src/schedule.js`): which spans to decode and when to stop —
   the bootstrap window, the ledger-steered plan (`harvest.planSpans`: seek only
   spans that hold unknown droplets), the unvisited sweep, one retry at double
   length for a window that locks nothing, the hold for a beacon still
   assembling after the payload completes, the dead-clip guard, and the cure
-  windows.
+  windows. Live, it keeps pace with the camera: a receiver slower than real
+  time finds the span it would decode next already gone from the ring buffer,
+  marks the forgotten stretch visited as a `skip`, and moves up to the oldest
+  retained frame. Dead air is 30 s of decoded media since the last lock with
+  nothing locking — measured in frames examined, not frames arrived, so a slow
+  receiver is not mistaken for a quiet emitter.
 - **Track** (`src/track.js`): one registration history per emitter per clip. A
   new solve continues its hypothesis only within a scale class; a jump starts a
   new hypothesis, recorded and never silently adopted. Tile designation is a

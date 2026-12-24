@@ -35,7 +35,9 @@
   <label>tx type <input id="m_tx" value="laptop-screen" style="width:8rem"></label>
   <label>tx size (m) <input id="m_txsize" type="number" step="0.01" value="0.30" style="width:4.5rem"></label>
   <label>rx device <input id="m_rx" placeholder="e.g. Pixel 8" style="width:9rem"></label>
-  <label>camera <select id="m_cam"><option>rear</option><option>front</option></select></label>
+  <label>camera <select id="m_cam"><option>rear</option><option>front</option></select>
+    <select id="m_dev" title="which camera — USB cameras list by name once the first Start camera grants permission"><option value="">any (by facing)</option></select>
+    <select id="m_res" title="the capture size to ask for; the frame rate asked for is the capture fps"><option value="1280x720">1280×720</option><option value="1920x1080">1920×1080</option><option value="3840x2160">3840×2160</option><option value="640x480">640×480</option></select></label>
   <label>handheld <input id="m_hand" type="checkbox" checked></label>
   <label>emitter loop (s) <input id="m_loop" type="number" value="60" style="width:4rem"></label>
   <label>profile <select id="m_prof"><option value="v2">v2 (current)</option><option value="v2p">v2 + payload (Phase 1)</option><option value="v3">v3.1 resilient (paced standard; payload; film at 60 fps)</option><option value="v3hr">v3.1 high-rate (paced; payload; film at 60 fps)</option><option value="v3f">V3 FLAT (legacy: flat F, pre-ruling clips)</option><option value="v3hrf">V3 high-rate FLAT (legacy)</option><option value="v3c">V3 CLASSIC ladder (legacy: base outermost, pre-2026-08-21 clips)</option><option value="v3a">V3 auto-detect preset (payload)</option></select></label>
@@ -50,6 +52,7 @@
   <button id="capBtn" disabled>Capture <input id="capSecs" type="number" value="8" min="3" style="width:3rem"> s → decode</button>
   <button id="liveBtn" disabled title="the continuous receiver on the camera: take-what-comes, telemetry until it comes back with data or doesn't">Live harvest</button>
   <button id="liveStopBtn" disabled>Stop live</button>
+  <span id="camInfo" class="dim"></span> <span id="liveGauge" class="dim"></span>
   <label style="border:1px dashed #555; padding:.4rem .6rem">video file: <input id="fileIn" type="file" accept="video/*"></label>
 </p>
 
@@ -327,15 +330,58 @@ $("selftestBtn").onclick = () => {
   }, 30);
 };
 
-/* ---------- live camera (C1: needs secure context) ---------- */
+/* ---------- live camera (C1: needs secure context) ----------
+   The camera is chosen by device when one is picked — the live rig is a
+   camera on the machine that serves the harness, and facingMode means
+   nothing to a USB camera — else by facing, as on a phone. The frame rate
+   asked for is the capture fps the settings string declares (60 for the
+   v3.1 emission: two looks per emission frame); the size is the picker's.
+   What the camera actually delivers is read back from the track, shown,
+   logged, and flagged when it falls short. */
+async function listCameras() {
+  const sel = $("m_dev");
+  if (!sel || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+  let devs = [];
+  try { devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput"); } catch (e) { return; }
+  // The choice survives a reload: every take card opens the receiver fresh.
+  let keep = sel.value;
+  try { if (!keep) keep = localStorage.getItem("oc_cam_dev") || ""; } catch (e) {}
+  sel.innerHTML = "<option value=''>any (by facing)</option>";
+  devs.forEach((d, i) => {
+    const o = document.createElement("option");
+    o.value = d.deviceId; o.textContent = d.label || ("camera " + (i + 1) + " (named after permission)");
+    sel.appendChild(o);
+  });
+  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+}
+listCameras();
+try { const r = localStorage.getItem("oc_cam_res"); if (r && $("m_res") && [...$("m_res").options].some(o => o.value === r)) $("m_res").value = r; } catch (e) {}
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", listCameras);
+
 $("camBtn").onclick = async () => {
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: $("m_cam").value === "front" ? "user" : "environment", width: { ideal: 1280 }, frameRate: { ideal: 30 } }
-    });
-    const v = $("vid"); v.srcObject = stream; v.style.display = ""; await v.play();
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }   // a re-start takes the new device or size
+    const devId = $("m_dev") ? $("m_dev").value : "";
+    const [rw, rh] = (($("m_res") && $("m_res").value) || "1280x720").split("x").map(Number);
+    const fps = captureFps();
+    const video = { width: { ideal: rw }, height: { ideal: rh }, frameRate: { ideal: fps } };
+    if (devId) video.deviceId = { exact: devId };
+    else video.facingMode = $("m_cam").value === "front" ? "user" : "environment";
+    stream = await navigator.mediaDevices.getUserMedia({ video });
+    const v = $("vid"); v.srcObject = stream; v.style.display = ""; v.style.maxWidth = "640px"; await v.play();
+    const track = stream.getVideoTracks()[0], s = track.getSettings ? track.getSettings() : {};
+    window.ocCamera = { label: track.label, width: s.width, height: s.height, fps: s.frameRate,
+                        requested: { width: rw, height: rh, fps } };
+    if ($("m_rx") && !$("m_rx").value) $("m_rx").value = track.label;   // the rx device, by its own name
+    try { localStorage.setItem("oc_cam_dev", devId); localStorage.setItem("oc_cam_res", rw + "x" + rh); } catch (e) {}
+    await listCameras();   // names arrive with the permission
+    const got = (s.width || "?") + "×" + (s.height || "?") + " @ " + (s.frameRate ? Math.round(s.frameRate * 10) / 10 : "?") + " fps";
+    const short = !!(s.frameRate && s.frameRate < fps - 0.5);
+    if ($("camInfo")) $("camInfo").textContent = "camera: " + (track.label || "unnamed") + " — " + got + (short ? " — BELOW the " + fps + " fps asked for" : "");
     $("capBtn").disabled = false; $("liveBtn").disabled = false;
-    setStatus("camera live — frame the emitter, prop the phone (or tick handheld), then Capture — or Live harvest", "ok");
+    setStatus("camera live: " + (track.label || "camera") + " at " + got +
+      (short ? " — below the " + fps + " fps the settings ask for; one look per emission frame" : "") +
+      " — frame the emitter, then Capture or Live harvest", short ? "warn" : "ok");
   } catch (e) { setStatus("camera failed: " + e.message + " (C1: HTTPS or localhost only — use the file path instead)", "bad"); }
 };
 
@@ -397,11 +443,29 @@ $("liveBtn").onclick = async () => {
   liveGrabbing = true;
   $("liveBtn").disabled = true; $("liveStopBtn").disabled = false;
   const t0Wall = performance.now();
+  // The capture's own receipt — frames grabbed, the rate they arrived at,
+  // the ring buffer's size — shown once a second and logged with the final.
+  // The live take prices these.
+  const stats = { grabs: 0, t0: null, tLast: null, nextGauge: 0 };
+  const liveStats = () => ({
+    grabs: stats.grabs,
+    span_s: stats.t0 === null ? 0 : +(stats.tLast - stats.t0).toFixed(1),
+    fps: stats.grabs > 1 && stats.tLast > stats.t0 ? +((stats.grabs - 1) / (stats.tLast - stats.t0)).toFixed(1) : null,
+    buffered: liveSrc.buffered(), frame_px: W + "×" + H,
+    buffer_mb: +((liveSrc.buffered() * W * H) / 1048576).toFixed(0)
+  });
+  window.ocLiveStats = liveStats;
   const grab = (now, meta) => {
     if (!liveGrabbing) return;
     const t = meta ? meta.mediaTime : (now - t0Wall) / 1000;
     ctx.drawImage(v, 0, 0, W, H);
     liveSrc.push({ t, img: toLumFromCanvas(ctx, W, H) });
+    stats.grabs++; if (stats.t0 === null) stats.t0 = t; stats.tLast = t;
+    if (now >= stats.nextGauge && $("liveGauge")) {
+      stats.nextGauge = now + 1000;
+      const ls = liveStats();
+      $("liveGauge").textContent = "live: " + (ls.fps === null ? "…" : ls.fps + " fps") + " · " + ls.buffered + " frames buffered (" + ls.buffer_mb + " MB)";
+    }
     if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(grab); else requestAnimationFrame(grab);
   };
   if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(grab); else requestAnimationFrame(grab);
@@ -409,7 +473,7 @@ $("liveBtn").onclick = async () => {
   setStatus("live harvest — the receiver follows the camera; Stop live to end", "ok");
   try { await harvestDecode({ duration: Infinity }, null, { name: "camera-live" }); }
   catch (e) { setStatus("live harvest failed: " + e.message, "bad"); console.error(e); }
-  finally { liveGrabbing = false; window.ocSource = null; $("liveBtn").disabled = false; $("liveStopBtn").disabled = true; }
+  finally { liveGrabbing = false; window.ocSource = null; window.ocLiveStats = null; $("liveBtn").disabled = false; $("liveStopBtn").disabled = true; }
 };
 $("liveStopBtn").onclick = () => { liveGrabbing = false; if (liveSrc) liveSrc.end(); };
 
@@ -666,6 +730,7 @@ async function harvestDecode(v, geo, file) {
       quad: !!($("m_quad") && $("m_quad").checked)
     },
     tiling: window.ocTiling || 1, cap_fps: capFps, emit_fps: R,
+    camera: source.live && window.ocCamera ? window.ocCamera : undefined,   // what the camera delivered, read from its track
     windows_cfg: { min_s: minWinF / R, max_s: maxWinF / R, boot_s: bootF / R },
     // EVENT TELEMETRY (phase C): one clip-wide stream — windows with their
     // kind and peel progress, the lease's receipts, the track's
@@ -711,6 +776,18 @@ async function harvestDecode(v, geo, file) {
     carriedComplete: pa.any && pa.allOk
   });
   let grabs = 0, waits = 0;
+  // The scheduler's skip events — a live receiver that fell behind the camera
+  // and let a forgotten stretch go — forwarded to the log as they happen.
+  let schedEvSeen = 0;
+  const noteSkips = () => {
+    for (; schedEvSeen < sched.events.length; schedEvSeen++) {
+      const e = sched.events[schedEvSeen];
+      if (e.ev !== "skip") continue;
+      fieldLog.events.push({ ev: "skip", t0: +(e.f0 / R).toFixed(1), t1: +(e.f1 / R).toFixed(1), dropped: e.dropped || undefined });
+      $("harvest").innerHTML += "<span class='warn'>behind the camera — " + (e.f0 / R).toFixed(1) + "–" + (e.f1 / R).toFixed(1) +
+        " s no longer retained, skipped" + (e.dropped ? " (a queued " + e.dropped + " window dropped)" : "") + "</span><br>";
+    }
+  };
   if (pa.any && pa.allOk) $("harvest").innerHTML += "<span class='ok'>carried store already peels — the clip is not needed</span><br>";
   // Tier-1 seek∥decode overlap (parallel-harvest design note): the video
   // element is idle while the worker decodes, so the PROVISIONAL next window
@@ -742,16 +819,28 @@ async function harvestDecode(v, geo, file) {
     // what exists so far: the whole clip for a recording, the ring buffer's
     // high-water mark for live (the planner's horizon follows it)
     const availF = source.live ? Math.round(source.availS() * R) : durF;
+    // ...and the oldest frame a live ring buffer still holds: a receiver
+    // slower than real time skips what the buffer forgot (the scheduler
+    // records it) instead of chasing a backlog it can no longer read
+    const oldestF = source.live && source.oldestS ? Math.round(source.oldestS() * R) : 0;
     horizonF = availF;
-    let win = OC.schedule.schedNext(sched, nextPlanned, availF);
+    let win = OC.schedule.schedNext(sched, nextPlanned, availF, oldestF);
+    noteSkips();
     if (win && win.wait) {
       // LIVE: the next span does not exist yet — wait for the frames (the
-      // source resolves when they arrive, or when it ends)
+      // source resolves when they arrive, when it ends — or false after 30 s
+      // without a new frame: the camera stopped)
       if (source.ended) { OC.schedule.schedStop(sched, "ended"); break; }
       waits++;
       setStatus("live: waiting for frames to " + (win.needF / R).toFixed(1) + " s (have " + (availF / R).toFixed(1) + " s)…", "warn");
       if (waits === 1 || waits % 10 === 0) fieldLog.notes.push({ w: wrun, note: "waiting for frames to " + (win.needF / R).toFixed(1) + " s" });
-      await source.waitFor(win.needF / R);
+      const arrived = await source.waitFor(win.needF / R);
+      if (!arrived && !source.ended) {
+        OC.schedule.schedStop(sched, "stalled");
+        fieldLog.notes.push({ w: wrun, note: "no new frame for 30 s while waiting — the camera stopped" });
+        $("harvest").innerHTML += "<span class='bad'>no new frame for 30 s — the camera stopped; ending the live harvest</span><br>";
+        break;
+      }
       continue;
     }
     if (!win) {
@@ -770,7 +859,8 @@ async function harvestDecode(v, geo, file) {
         if (cureSpans.length && curePoses.length && OC.schedule.schedCure(sched, cureSpans)) {
           $("harvest").innerHTML += "<span class='warn'>convicted epochs poisoned " + cureSpans.length +
             " span(s) — re-decoding under the track's consensus pose</span><br>";
-          win = OC.schedule.schedNext(sched, nextPlanned, availF);
+          win = OC.schedule.schedNext(sched, nextPlanned, availF, oldestF);
+          noteSkips();
         }
       }
       if (!win || win.wait) break;
@@ -1057,7 +1147,8 @@ async function harvestDecode(v, geo, file) {
   const saved = baseline ? Math.max(0, Math.round(100 * (1 - seeks / baseline))) : null;
   const visitedS = sched.visited.reduce((s, sp) => s + (sp[1] - sp[0]), 0) / R;
   const durShown = durS !== null ? durS : source.availS();
-  fieldLog.events.push({ ev: "exit", reason: sched.exitReason, t: +visitedS.toFixed(1), windows: wrun, waits: waits || undefined });
+  fieldLog.events.push({ ev: "exit", reason: sched.exitReason, t: +visitedS.toFixed(1), windows: wrun, waits: waits || undefined,
+    skipped_s: sched.skippedF ? +(sched.skippedF / R).toFixed(1) : undefined });
   if (source.live) fieldLog.duration_s = Math.round(source.availS() * 10) / 10;
   pa = peelAll();
   const done = pa.any && pa.allOk;
@@ -1078,6 +1169,7 @@ async function harvestDecode(v, geo, file) {
   fieldLog.final = {
     done, wall_s: +wall, seeks, baseline, skipped_pct: saved,
     grabs: source.live ? grabs : undefined, waits: source.live ? waits : undefined,
+    live_capture: source.live && window.ocLiveStats ? window.ocLiveStats() : undefined,   // the camera grab loop's receipt
     visited_s: +visitedS.toFixed(1), windows: wrun,
     peels: pa.list.map(({ key, p }) => ({
       key, ok: p.ok === true, K: p.K, recovered: p.recovered, droplets: p.droplets,
@@ -1219,7 +1311,11 @@ function synthSource(msg, loopS) {
       // them, and the live path certifies without a camera.
       const liveS = q.get("live") === "1";
       const Rs = window.ocSynth.profile.frame_rate_hz;
-      window.ocSource = OC.source.sourceSynth(loopS, (tA, tB, onStep) => synthWindow(window.ocSynth, tA, tB, Rs, onStep), { live: liveS });
+      // The live twin forgets like the camera path's ring buffer (30 s;
+      // &retain= overrides): a receiver slower than real time meets the same
+      // forgotten stretches a camera would hand it, and skips them.
+      window.ocSource = OC.source.sourceSynth(loopS, (tA, tB, onStep) => synthWindow(window.ocSynth, tA, tB, Rs, onStep),
+        { live: liveS, retentionS: liveS ? (+q.get("retain") || 30) : undefined });
       const log = await harvestDecode({ duration: loopS }, null, { name: "synthetic:" + code + ":" + loopS + "s" + (liveS ? ":live" : "") });
       window.ocSource = null;
       const fin = (log && log.final) || {};
@@ -1268,6 +1364,7 @@ function synthSource(msg, loopS) {
         poison_windows_hit: window.ocPoison ? window.ocPoison.hit : undefined,
         passes: asserts.length - fails, fails: fails, asserts: asserts,
         seal_w: sealW, windows: fin.windows, visited_s: fin.visited_s,
+        skipped_s: (fin.scheduler || {}).skipped_s || undefined,
         skipped_pct: fin.skipped_pct, wall_s: fin.wall_s, receipt: fin.receipt
       };
     } catch (e) {
