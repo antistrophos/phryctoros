@@ -137,6 +137,50 @@ then accepts writes from that network, so do it on a network you trust. Live
 capture is certified on the synthetic live twin ([testing.md](testing.md)) but
 not yet on a camera.
 
+## The bench
+
+The bench is for trying an idea before it is a standard: change one field of
+the emitted profile, watch what the camera makes of it, change it again. It is
+the live twin with photons in the middle. Open
+`receive.html?bench=1`. The bench panel sits at the top of the receiver.
+
+**Open plate window** opens the emitter as a bare plate (`emit.html?bench=1`)
+on the right half of the screen; keep the receiver on the left, both visible
+(a hidden window is throttled). Click inside the plate window once: that click
+is the operator's consent to emit, and the photosensitivity notice is on it.
+After that, every **Apply & run** in the bench re-arms the plate without another
+click. Point the camera at the plate, pick it in the metadata row, and set the
+body as you want it (auto, or manual); the bench never touches the camera.
+
+The knobs are the settings string's keys (D-ring code, profile, tiling, corners,
+loop, payload) and an **overlay**: dotted profile paths applied after the code
+on both sides at once, so the two sides agree by construction. Sliders write
+the common ones (beacon class, the band-A floor, the quiet radius, background,
+fill, the beacon's M and F); the overlay JSON takes any other field by hand.
+The plate validates the effective profile before it emits and refuses an
+overlay that breaks a rule, with the validator's reason shown in the bench.
+Two rules bite early: on a42q the beacon class sits exactly at its
+geometry-priced ceiling (floor − quiet radius − 0.125), so the class can only go
+down unless the floor goes out, and a quiet radius inside 0.80 is family-4
+geometry. Plate size and surround are bench-only knobs: the plate's size on
+screen is a distance lever that needs no tripod move, and the surround is what
+the camera's exposure sees around the plate.
+
+**Apply & run** arms both sides and runs trials: each trial is a live harvest
+on a fresh store, capped by the trial cap or ended by the driver (payload
+validated, dead air, camera stopped), and lands as one row — time to lock, time
+to payload, windows locked, blocks recovered, mean SNR per ring and for the
+beacon, media skipped, the plate's rendered fps, the camera's mode. Trials
+repeat until **Stop** or the trial count. The rows post to
+`harness/results/bench-<stamp>.json` as they land, and each row names the full
+harvest log it came from (`log_name`), which carries the overlay and the plate's
+digest under `bench`. A trial whose plate row says STALLED is not evidence.
+
+Changing the code resets the knobs to the new preset and drops the overlay keys
+they own; keys typed by hand for other fields stay. The bench is a harness
+mode, not a take: it writes no take card, and the order window does not count
+its logs.
+
 ## The registry
 
 `harness/registry.html` turns harvest logs into capture records. It ingests the

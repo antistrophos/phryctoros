@@ -898,6 +898,48 @@ async function main() {
   }
   }
 
+  if (caseOn("T22ov")) {
+  await tick("T22ov: the bench overlay — dotted paths move single fields after the code…");
+  {
+    // THE BENCH OVERLAY (2026-12-24): a flat map of dotted paths applied after
+    // a D-ring code, so a trial moves one field without minting a code. It
+    // must (a) move exactly the named fields and leave every sibling and every
+    // array intact (deepMerge would have replaced bands wholesale), (b) copy
+    // object values rather than alias them, (c) create a missing path, (d)
+    // validate as a profile, and (e) be undone by re-applying the code — the
+    // stale-trap rule: no overlay survives a later code toggle unless re-applied.
+    const p = OC.profile.profileV3(undefined, { countdown: { freeze_s: 0, loop_s: 60 }, plate: { corner_style: "quadrant" } });
+    OC.profile.applyDring(p, "a42q");
+    // Legal moves only: a42q's class (0.075) sits exactly at its geometry-
+    // priced ceiling (floor − quiet_r − 0.125), so the class goes DOWN (×0.9)
+    // and the floor goes OUT (1.02); quiet_r inward of 0.80 is family-4 land.
+    const amps = [0.0108, 0.0162, 0.0405];
+    const ov = { "beacon.amplitudes": amps, "bands.0.lo.fixed": 1.02, "render.fill": 0.30, "plate.shade": 0.30, "probe.list.1": 7 };
+    OC.profile.applyOverlay(p, ov);
+    const moved = p.beacon.amplitudes.join(",") === amps.join(",") && p.bands[0].lo.fixed === 1.02 &&
+                  p.render.fill === 0.30 && p.plate.shade === 0.30;
+    const intact = p.bands.length === 3 && p.bands[0].hi.edge === 0 && p.bands[1].lo.edge === 1 && p.bands[2].hi.fixed === 3.00 &&
+                   p.annuli.length === 4 && p.beacon.harmonics.join(",") === "1,2,3" && p.plate.center_style === "quadrant3" &&
+                   p.plate.quiet_r === 0.80 && p.render.background === 0.62;
+    amps[0] = 9;   // the overlay's array mutated afterwards — the profile must not follow
+    const copied = p.beacon.amplitudes[0] === 0.0108;
+    const created = !!(p.probe && Array.isArray(p.probe.list) && p.probe.list[1] === 7 && p.probe.list[0] === undefined);
+    delete p.probe;
+    const vOv = OC.profile.validate(p);
+    OC.profile.applyDring(p, "a42q");
+    const undone = p.beacon.amplitudes.join(",") === "0.012,0.018,0.045" && p.bands[0].lo.fixed === 1.00 && p.plate.quiet_r === 0.80;
+    const nul = OC.profile.applyOverlay(p, null) === p && OC.profile.applyOverlay(null, ov) === null;
+    // and the ceiling itself: the class up ×1.1 on the code's own geometry is refused by the validator
+    const pUp = OC.profile.applyDring(OC.profile.profileV3(undefined, { countdown: { freeze_s: 0, loop_s: 60 }, plate: { corner_style: "quadrant" } }), "a42q");
+    OC.profile.applyOverlay(pUp, { "beacon.amplitudes": [0.0132, 0.0198, 0.0495] });
+    const ceiling = OC.profile.validate(pUp).ok === false;
+    record("T22ov the bench overlay: dotted paths move exactly the named fields after the code (amplitudes, floor, fill, shade) with every sibling and array intact, object values are copied not aliased, a missing path is created, the result validates, re-applying the code undoes it, null arguments are inert — and a class above the geometry-priced ceiling is refused by the validator",
+      moved && intact && copied && created && vOv.ok && undone && nul && ceiling,
+      "moved " + moved + " · intact " + intact + " · copied " + copied + " · created " + created + " · valid " + vOv.ok +
+      (vOv.errors.length ? " [" + vOv.errors[0].slice(0, 80) + "]" : "") + " · undone " + undone + " · null-inert " + nul + " · ceiling refused " + ceiling);
+  }
+  }
+
 }
 
 suiteStart(main);

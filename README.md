@@ -87,6 +87,13 @@ is a camera on the machine that serves the harness (its own, or a USB camera),
 picked in the receiver's camera list; `python serve.py 8123 0.0.0.0` puts the
 emitter page within reach of a phone or tablet on the same network.
 
+**The bench** (`harness/receive.html?bench=1`) tries ideas before they are
+standards: it opens the emitter as a plate window, drives it over a channel,
+films it with the camera, and runs trial after trial while you move single
+fields of the emitted profile on both sides at once. Every trial is a row
+(time to lock, time to payload, SNR per ring, the exit) posted to the results
+folder. See [docs/field-workflow.md](docs/field-workflow.md).
+
 > **Photosensitivity.** The emission is a rotating concentric pattern. Local
 > flicker near a ring edge is k·f_rot for harmonic k. The emitter computes a
 > flicker report before it will start and never autoplays. Nobody needs to
@@ -102,7 +109,7 @@ Field work — how a capture goes from plan to record
 | `harness/orders.html` | the order window: the capture queue (`harness/capture-queue.json`) against the posted evidence; the top card is the next capture to take |
 | `harness/take.html` | the take console: one card arms the synthetic twin, the emitter, and the receiver with the same settings string |
 | `harness/emit.html` | the emitter: validate, read the flicker report, Start, Fullscreen; can export the loop as a WebM video |
-| `harness/receive.html` | the receiver: video-file harvest, live camera harvest, synthetic twins; posts a structured log per harvest |
+| `harness/receive.html` | the receiver: video-file harvest, live camera harvest, synthetic twins; posts a structured log per harvest. `?bench=1` is the bench: the plate window, the knobs, the trial loop |
 | `harness/registry.html` | the capture registry: harvest logs plus physical conditions, extracted metrics, standards, range-falloff fits, and a re-run lane |
 
 Testing ([docs/testing.md](docs/testing.md)):

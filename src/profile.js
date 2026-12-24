@@ -83,6 +83,29 @@
     return dst;
   }
 
+  /* THE BENCH OVERLAY (2026-12-24): a flat map of dotted paths to values —
+     { "beacon.amplitudes": [...], "bands.0.lo.fixed": 1.0, "plate.quiet_r": 0.8 }
+     — applied AFTER a D-ring code's preset, so a trial can move any single
+     field of the profile without minting a new code first. Paths index
+     arrays by number (bands.0), so an overlay never replaces a whole array
+     the way deepMerge would; object and array values are copied. The
+     emitter and the receiver apply the SAME overlay after the same code,
+     which is what keeps the two sides of a bench trial in agreement. */
+  function applyOverlay(p, overlay) {
+    if (!p || !overlay) return p;
+    for (var path in overlay) {
+      var parts = String(path).split("."), o = p;
+      for (var i = 0; i < parts.length - 1; i++) {
+        var k = parts[i];
+        if (o[k] === null || o[k] === undefined || typeof o[k] !== "object") o[k] = /^\d+$/.test(parts[i + 1]) ? [] : {};
+        o = o[k];
+      }
+      var v = overlay[path];
+      o[parts[parts.length - 1]] = (v && typeof v === "object") ? JSON.parse(JSON.stringify(v)) : v;
+    }
+    return p;
+  }
+
   function sumAmp(a) { var s = 0; for (var i = 0; i < a.boundary.amplitudes.length; i++) s += a.boundary.amplitudes[i]; return s; }
 
   // Radial sampling window for an annulus (shared emitter/decoder assumption).
@@ -821,7 +844,7 @@
     return q.beacon;
   }
 
-  var API = { defaultProfile: defaultProfile, profileV3: profileV3, isV3: isV3, bandBoundary: bandBoundary, validate: validate, sumAmp: sumAmp, sampleWindow: sampleWindow, deepMerge: deepMerge, applyDring: applyDring, applyDringVariants: applyDringVariants, beaconVariantFor: beaconVariantFor, DRING_CHUNKED: DRING_CHUNKED };
+  var API = { defaultProfile: defaultProfile, profileV3: profileV3, isV3: isV3, bandBoundary: bandBoundary, validate: validate, sumAmp: sumAmp, sampleWindow: sampleWindow, deepMerge: deepMerge, applyOverlay: applyOverlay, applyDring: applyDring, applyDringVariants: applyDringVariants, beaconVariantFor: beaconVariantFor, DRING_CHUNKED: DRING_CHUNKED };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   global.OC = global.OC || {}; global.OC.profile = API;
 })(typeof window !== "undefined" ? window : globalThis);

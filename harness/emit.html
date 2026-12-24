@@ -21,6 +21,15 @@
   .modeOk { background: #12331a; color: #7ce38b; }
   .modeWarn { background: #3a2b12; color: #ffc46b; font-weight: bold; }
   #settingsStr { width: 30rem; max-width: 100%; background: #0d0f12; color: #9ecbff; font: 12.5px monospace; padding: .3rem .45rem; border: 1px solid #444; }
+  /* THE PLATE WINDOW (?bench=1): the canvas and nothing else — the bench
+     (receive.html?bench=1) drives this page over a BroadcastChannel. */
+  body.bench { margin: 0; overflow: hidden; background: #000; }
+  body.bench > :not(#stage):not(#hud):not(#benchArm) { display: none !important; }
+  body.bench #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; background: transparent; }
+  body.bench #cv { max-width: none; }
+  body.bench #hud { position: fixed; left: 6px; bottom: 4px; font-size: 11px; opacity: .7; }
+  #benchArm { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 2rem; background: rgba(0,0,0,.88); color: #d8dce2; font-size: 1.05rem; line-height: 1.5; cursor: pointer; z-index: 10; }
+  #benchArm .dim { color: #9aa3ad; font-size: .95rem; }
 </style>
 </head>
 <body>
@@ -671,21 +680,34 @@ function loop(now) {
    session stamp, payload carousels, envelope, schedules, beacon, QR. Shared by
    the live canvas path (startV3) and the video export — so the exported file
    is, by construction, the same emission the live page would show. */
-function prepareV3() {
-  const fps = profile.frame_rate_hz;
-  profile.countdown.loop_s = Math.max(10, +$("loopSecs").value || 60);
+/* The UI's knobs onto a profile: loop, freeze, tiling, corner style, the
+   D-ring code — and the bench's overlay last. Shared by prepareV3 (the
+   emission itself) and the plate window's pre-flight, which validates the
+   EFFECTIVE profile before it emits (validate() alone sees the textarea's
+   base profile, never what the knobs make of it). */
+function applyKnobs(p) {
+  p.countdown.loop_s = Math.max(10, +$("loopSecs").value || 60);
   // The freeze checkbox is HONORED here (2026-08-27 — it never was on the v3
   // path: unchecking silently kept max(1, cdSecs) while the carousel readout
   // showed freeze-0 arithmetic — the readout and the air disagreed, the third
   // member of the select/message rebind family). Unchecked = freeze_s 0 =
   // the v4-preview trial: no countdown, no QR, rotation from frame 0.
-  profile.countdown.freeze_s = $("freezeChk").checked
-    ? Math.max(1, Math.min(+$("cdSecs").value || 3, profile.countdown.loop_s - 1))
+  p.countdown.freeze_s = $("freezeChk").checked
+    ? Math.max(1, Math.min(+$("cdSecs").value || 3, p.countdown.loop_s - 1))
     : 0;
-  profile.tiling = +$("tileSel").value || 1;
-  profile.qr_persistent = false; // the emit-side diagnostic retired 2026-08-27 (receive keeps decoding the era's clips)
-  profile.plate.corner_style = $("quadChk").checked ? "quadrant" : "bullseye";
-  ocApplyDring(profile);
+  p.tiling = +$("tileSel").value || 1;
+  p.qr_persistent = false; // the emit-side diagnostic retired 2026-08-27 (receive keeps decoding the era's clips)
+  p.plate.corner_style = $("quadChk").checked ? "quadrant" : "bullseye";
+  ocApplyDring(p);
+  // THE BENCH OVERLAY (2026-12-24): the bench's per-trial field moves ride
+  // on top of the code; the receiver applies the same map after the same
+  // code, so the two sides of a trial agree by construction.
+  if (window.ocBenchOverlay) OC.profile.applyOverlay(p, window.ocBenchOverlay);
+  return p;
+}
+function prepareV3() {
+  const fps = profile.frame_rate_hz;
+  applyKnobs(profile);
   profile.session32 = (Math.random() * 4294967296) >>> 0;
   const layout = OC.emission.tileLayout(profile);
   let carousels = null, envInfo = null, payloadBytes = null;
@@ -1061,12 +1083,12 @@ ocRefreshMode();
    autoplays; the banner says what the card armed and the operator presses
    Start, then Fullscreen. The selftest's strongest assert is the ROUND
    TRIP: ocSettingsString() must equal the string that armed the page. */
-(function () {
-  const q = new URLSearchParams(location.search);
-  const s = q.get("settings");
-  if (!s) return;
+/* Arm this page from a settings string (+ payload): the take card's URL and
+   the bench's channel both come through here, so the emitter cannot
+   disagree with the receiver's intake. Returns validate()'s verdict. */
+function ocArmFromSettings(s, msg) {
   const kv = {};
-  String(s).split(/\s+/).forEach(t => { const m = t.match(/^([a-z_]+)=(.*)$/i); if (m) kv[m[1]] = m[2]; });
+  String(s || "").split(/\s+/).forEach(t => { const m = t.match(/^([a-z_]+)=(.*)$/i); if (m) kv[m[1]] = m[2]; });
   if (kv.prof) { $("rateSel").value = kv.prof; if ($("rateSel").onchange) $("rateSel").onchange(); }
   if (kv.payload != null) $("payloadChk").checked = kv.payload === "1";
   if (kv.tiling) $("tileSel").value = kv.tiling;
@@ -1078,16 +1100,22 @@ ocRefreshMode();
   }
   if (kv.loop) $("loopSecs").value = kv.loop;
   if (kv.freeze != null) { const f = +kv.freeze; $("freezeChk").checked = f > 0; if (f > 0) $("cdSecs").value = f; }
-  if (q.get("msg") != null) $("payloadTxt").value = q.get("msg");
+  if (msg != null) $("payloadTxt").value = msg;
   ocRefreshMode();
-  const ok = validate();
+  return validate();
+}
+(function () {
+  const q = new URLSearchParams(location.search);
+  const s = q.get("settings");
+  if (!s) return;
+  const ok = ocArmFromSettings(s, q.get("msg"));
   if (q.get("take")) {
     const el = document.createElement("div");
     el.style.cssText = "margin:.5rem 0;padding:.5rem .7rem;border:1px solid #7ce38b;color:#7ce38b;font-weight:600";
     el.textContent = "TAKE " + q.get("take") + " armed from the card — press Start, then Fullscreen. Stop before changing anything (the select-rebind trap).";
     document.body.insertBefore(el, document.body.firstChild.nextSibling);
   }
-  if (q.get("selftest")) {
+  if (q.get("selftest") && !q.get("bench")) {   // the plate window's selftest is its own (below)
     const round = ocSettingsString() === s;
     const body = JSON.stringify({
       selftest: true, passes: (ok ? 1 : 0) + (round ? 1 : 0), fails: (ok ? 0 : 1) + (round ? 0 : 1),
@@ -1096,6 +1124,144 @@ ocRefreshMode();
       settings_in: s, settings_out: ocSettingsString(), msg: $("payloadTxt").value
     }, null, 1);
     fetch("/harness-result?page=emit-selftest", { method: "POST", body }).catch(() => {});
+    if (q.get("return") === "runner") setTimeout(() => { location.href = "runner.html"; }, 1200);
+  }
+})();
+</script>
+<script>
+"use strict";
+/* THE PLATE WINDOW (2026-12-24, the bench). receive.html?bench=1 opens this
+   page as emit.html?bench=1 in a second window and drives it over a
+   BroadcastChannel ("oc-bench", same origin). An `arm` message carries the
+   settings string, the payload, the overlay (profile.js applyOverlay), the
+   plate's on-screen size and the surround; this page stops, re-arms through
+   the same intake a take card uses, validates the EFFECTIVE profile (the
+   knobs and the overlay applied), and starts. It answers `plate-state`, and
+   once a second reports its render health (`plate-hud`: rendered fps,
+   skipped frames) so the "STALLED — do not film" condition reaches the
+   bench's table instead of staying on a screen nobody reads.
+   F1 holds: the FIRST emission of a plate window follows a click in it
+   (the notice is on the click face); after that, each Apply in the bench
+   re-arms it — the operator's deliberate act, one window over. Nothing
+   here runs without ?bench=1. */
+(function () {
+  const q = new URLSearchParams(location.search);
+  if (!q.get("bench")) return;
+  document.body.classList.add("bench");
+  document.title = "plate — bench";
+  const chan = ("BroadcastChannel" in window) ? new BroadcastChannel("oc-bench") : null;
+  const post = (m) => { if (chan) try { chan.postMessage(m); } catch (e) {} };
+  let clicked = false, pending = null, plateW = 0;
+  const face = document.createElement("div");
+  face.id = "benchArm";
+  face.innerHTML = "<div><b>Plate window</b> — armed by the bench.<br><br>" +
+    "<span class='dim'>Photosensitivity: the emission is a rotating concentric pattern at low contrast. Nobody needs to watch it; the camera does.</span><br><br>" +
+    "<b>Click here once to let this window emit.</b><br><span class='dim'>After that, every Apply in the bench re-arms it without another click. Keep this window visible; a hidden window is throttled.</span></div>";
+  document.body.appendChild(face);
+  face.onclick = () => { clicked = true; face.style.display = "none"; if (pending) { const m = pending; pending = null; arm(m); } };
+  const applyLook = (m) => {
+    if (m.plate_px) plateW = +m.plate_px;
+    const cv = $("cv");
+    if (plateW > 0) { cv.style.width = plateW + "px"; cv.style.height = "auto"; }
+    if (m.surround) document.body.style.background = m.surround;
+  };
+  // What the plate is emitting, in the fields a trial row wants to carry.
+  const digest = () => ({
+    profile_version: profile.profile_version, preset: profile.preset,
+    beacon_amp: profile.beacon ? profile.beacon.amplitudes : undefined,
+    beacon_k: profile.beacon ? profile.beacon.harmonics : undefined,
+    M: profile.beacon ? profile.beacon.rotation.M : undefined,
+    F: profile.beacon ? profile.beacon.rotation.frames_per_symbol : undefined,
+    floor: profile.bands ? profile.bands[0].lo.fixed : undefined,
+    quiet_r: profile.plate ? profile.plate.quiet_r : undefined,
+    background: profile.render.background, fill: profile.render.fill,
+    shade: profile.plate ? profile.plate.shade : undefined,
+    tiling: profile.tiling, loop_s: profile.countdown ? profile.countdown.loop_s : undefined,
+    freeze_s: profile.countdown ? profile.countdown.freeze_s : undefined
+  });
+  const state = (id, extra) => Object.assign({
+    type: "plate-state", id, running, clicked, settings: ocSettingsString(),
+    session32: profile.session32, plate_px: plateW, digest: digest(),
+    canvas: { w: $("cv").width, h: $("cv").height }
+  }, extra || {});
+  function arm(m) {
+    if (running) $("stopBtn").onclick();
+    window.ocBenchOverlay = m.overlay && typeof m.overlay === "object" && Object.keys(m.overlay).length ? m.overlay : null;
+    const ok = ocArmFromSettings(m.settings, m.msg);
+    applyLook(m);
+    if (!ok) { post({ type: "plate-error", id: m.id, error: "base profile: " + String($("valOut").textContent).slice(0, 500) }); return; }
+    // Pre-flight on the EFFECTIVE profile: validate() saw the textarea's base
+    // profile; the code and the overlay are applied at Start. An overlay that
+    // breaks a geometry or amplitude rule is refused here, with the reason.
+    const v = OC.profile.validate(applyKnobs(JSON.parse(JSON.stringify(profile))));
+    if (!v.ok) { post({ type: "plate-error", id: m.id, error: v.errors.join(" | ").slice(0, 600) }); return; }
+    if (!clicked) { pending = m; face.style.display = "flex"; post(state(m.id, { waiting_click: true, warnings: v.warnings })); return; }
+    $("startBtn").onclick();
+    post(state(m.id, { warnings: v.warnings }));
+  }
+  if (chan) chan.onmessage = (ev) => {
+    const m = ev.data || {};
+    if (m.type === "arm") arm(m);
+    else if (m.type === "stop") { if (running) $("stopBtn").onclick(); pending = null; post(state(m.id)); }
+    else if (m.type === "ping") post(state(m.id));
+    else if (m.type === "look") applyLook(m);   // size or surround, without a restart
+  };
+  // Render health, once a second — the HUD's numbers, over the channel.
+  setInterval(() => {
+    if (!chan) return;
+    const fps = profile.frame_rate_hz, rfps = fpsWindow.length / 2;
+    post({ type: "plate-hud", running, fps: running ? +rfps.toFixed(1) : 0, target_fps: fps,
+           skipped: skippedF, skipped_pct: lastF > 0 ? +(100 * skippedF / lastF).toFixed(1) : 0, frame: lastF,
+           stalled: !!(running && fpsWindow.length >= 4 && rfps < fps * 0.7),
+           hud: String($("hud").textContent).slice(0, 160) });
+  }, 1000);
+  window.ocBenchArm = arm;   // the selftest's handle
+  post({ type: "plate-hello" });
+
+  /* SELFTEST (?bench=1&selftest=1): the channel handler armed directly — the
+     overlay reaches the emitted profile, the settings string round-trips,
+     the look applies, stop stops, and a re-arm without an overlay restores
+     the code's own preset (no stale overlay rides a later trial). */
+  if (q.get("selftest")) {
+    clicked = true; face.style.display = "none";
+    const settings = "oc1 prof=v3 payload=1 tiling=1 quad=1 qrp=0 dring=a42q loop=60 freeze=0 capfps=60";
+    // Legal moves: the class ×0.9 (a42q's 0.075 sits exactly at the geometry-
+    // priced ceiling floor − quiet_r − 0.125, so up is refused), the floor a
+    // step OUT, the background a shade darker. quiet_r inward of 0.80 is
+    // geometry past the a42g bridge, reserved for family 4 — the refusal
+    // case below.
+    const overlay = { "beacon.amplitudes": [0.0108, 0.0162, 0.0405], "render.background": 0.58, "bands.0.lo.fixed": 1.02 };
+    let err1 = null;
+    const seen = [];
+    const origPost = chan ? chan.postMessage.bind(chan) : null;
+    const errorsOf = () => seen.filter(m => m.type === "plate-error").map(m => m.error);
+    // capture what the handler posts (a channel never echoes to its sender)
+    if (chan) chan.postMessage = (m) => { seen.push(m); try { origPost(m); } catch (e) {} };
+    arm({ type: "arm", id: "st1", settings, msg: "BENCH SELFTEST", overlay, plate_px: 500, surround: "#808080" });
+    err1 = errorsOf()[0] || null;
+    const amp1 = profile.beacon ? profile.beacon.amplitudes.join(",") : "none";
+    const asserts = [
+      { name: "the plate armed and is emitting", ok: running === true && !err1 },
+      { name: "the settings string round-trips exactly", ok: ocSettingsString() === settings },
+      { name: "the overlay reached the emitted profile (beacon amplitudes, background, floor)", ok: amp1 === "0.0108,0.0162,0.0405" && profile.render.background === 0.58 && !!profile.bands && profile.bands[0].lo.fixed === 1.02 },
+      { name: "the plate is sized and the surround set", ok: $("cv").style.width === "500px" && getComputedStyle(document.body).backgroundColor === "rgb(128, 128, 128)" },
+      { name: "plate-state reported running with the overlay in its digest", ok: seen.some(m => m.type === "plate-state" && m.id === "st1" && m.running && m.digest && m.digest.beacon_amp && m.digest.beacon_amp.join(",") === "0.0108,0.0162,0.0405" && m.digest.floor === 1.02) }
+    ];
+    $("stopBtn").onclick();
+    asserts.push({ name: "stop ends the emission", ok: running === false });
+    arm({ type: "arm", id: "st2", settings, msg: "BENCH SELFTEST", overlay: null, plate_px: 500, surround: "#000000" });
+    asserts.push({ name: "a re-arm without an overlay restores the code's own preset", ok: running === true && profile.beacon.amplitudes.join(",") === "0.012,0.018,0.045" && profile.bands[0].lo.fixed === 1 && profile.render.background === 0.62 });
+    $("stopBtn").onclick();
+    // an overlay that breaks the geometry is refused before anything emits
+    arm({ type: "arm", id: "st3", settings, msg: "BENCH SELFTEST", overlay: { "plate.quiet_r": 0.79 }, plate_px: 500, surround: "#000000" });
+    const refused = errorsOf().length >= 1 && running === false;
+    asserts.push({ name: "an overlay that breaks the profile is refused with the validator's reason, nothing emits", ok: refused });
+    if (running) $("stopBtn").onclick();
+    window.ocBenchOverlay = null;
+    const fails = asserts.filter(a => !a.ok).length;
+    const body = JSON.stringify({ selftest: true, bench: true, passes: asserts.length - fails, fails, asserts,
+      amp: amp1, err1, refusals: errorsOf(), settings_out: ocSettingsString() }, null, 1);
+    fetch("/harness-result?page=emit-bench-selftest", { method: "POST", body }).catch(() => {});
     if (q.get("return") === "runner") setTimeout(() => { location.href = "runner.html"; }, 1200);
   }
 })();

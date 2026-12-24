@@ -146,6 +146,9 @@ function v31Opts(p) {
     OC.profile.applyDringVariants(p, window.ocDringVariants);
   else
     OC.profile.applyDring(p, $("m_dring") ? $("m_dring").value : "f24");
+  // THE BENCH OVERLAY (2026-12-24): the bench's per-trial field moves,
+  // applied after the code exactly as the plate window applies them.
+  if (window.ocBenchOverlay) OC.profile.applyOverlay(p, window.ocBenchOverlay);
   return p;
 }
 function payloadMode() { const v = $("m_prof") && $("m_prof").value; return v === "v2p" || v3Mode(); }
@@ -731,6 +734,7 @@ async function harvestDecode(v, geo, file) {
     },
     tiling: window.ocTiling || 1, cap_fps: capFps, emit_fps: R,
     camera: source.live && window.ocCamera ? window.ocCamera : undefined,   // what the camera delivered, read from its track
+    bench: window.ocBench || undefined,   // a bench trial: its label, overlay, plate look and the plate's digest
     windows_cfg: { min_s: minWinF / R, max_s: maxWinF / R, boot_s: bootF / R },
     // EVENT TELEMETRY (phase C): one clip-wide stream — windows with their
     // kind and peel progress, the lease's receipts, the track's
@@ -1121,7 +1125,9 @@ async function harvestDecode(v, geo, file) {
     if (verdict.hold) fieldLog.events.push({ ev: "hold", w: wrun, t: +(wf1 / R).toFixed(1), held_s: +sched.heldS.toFixed(1) });
     if (verdict.grew) line += " — <span class='warn'>no lock, growing ×2 → " + (sched.queue[0].f1 / R).toFixed(1) + " s</span>";
     wRec.text = stripHtml(line);
+    wRec.wall_s = +((performance.now() - t0Wall) / 1000).toFixed(1);   // when this window's verdict was in hand
     fieldLog.windows.push(wRec);
+    if (window.ocOnWindow) try { window.ocOnWindow(wRec, pa); } catch (e) {}   // the bench's live readout
     $("harvest").innerHTML += line + "<br>";
     ledgerInfo();
     if (verdict.hold) {
@@ -1265,7 +1271,7 @@ function synthSource(msg, loopS) {
 (function () {
   const q = new URLSearchParams(location.search);
   const code = q.get("synth");
-  if (!code) return;
+  if (!code || q.get("bench")) return;   // in bench mode the bench drives the synth twin itself
   window.addEventListener("load", async () => {
     // The take-card intake may be carrying a prior store (async fetch) —
     // wait for it, or this run races past the carry and opens fresh.
@@ -1792,6 +1798,449 @@ window.ocIntakeReady = (async function () {
       (phys ? " (physicals attached: " + Object.keys(phys).filter(k => phys[k] != null).join(", ") + ")" : "") +
       (carried ? " — STORE CARRIED: " + carried.droplets + " droplets, the harvest mines only what it lacks" : "");
     document.body.insertBefore(el, document.body.firstChild.nextSibling);
+  }
+})();
+</script>
+<script>
+"use strict";
+/* THE BENCH (2026-12-24, the practitioner's proposal: "a dedicated test
+   application that lets us tweak variables live and observe the effects in
+   real time through the camera"). It is the live twin with photons in the
+   middle. In ?bench=1 mode this page opens the emitter as a PLATE WINDOW
+   (emit.html?bench=1) and drives it over a BroadcastChannel; the camera on
+   this machine films the plate; the SAME harvest driver — scheduler, track,
+   streams, lease, peel — runs trial after trial on a fresh store, and every
+   trial lands as one row (time to lock, time to payload, per-ring SNR, the
+   exit, the plate's render health, the camera's mode) in the table here
+   and in results/bench-<stamp>.json. The knobs are the settings string's
+   keys plus an OVERLAY of profile fields (profile.js applyOverlay) applied
+   after the D-ring code on BOTH sides, so an idea is tried as a field move,
+   not minted as a standard first. With ?synth=<code> the plate is the
+   synthetic live twin instead of a camera — the bench twin, which the
+   runner certifies (?selftest=1). */
+(function () {
+  const q = new URLSearchParams(location.search);
+  if (!q.get("bench")) return;
+  const B = { rows: [], active: false, trial: 0, lastHud: null, plateSeen: false, sink: null, grabbing: false, gstats: {} };
+  B.started = new Date().toISOString();
+  B.stamp = B.started.replace(/[^0-9]/g, "").slice(0, 14);
+  const synthCode = q.get("synth");
+  const chan = ("BroadcastChannel" in window) ? new BroadcastChannel("oc-bench") : null;
+  const post = (m) => { if (chan) try { chan.postMessage(m); } catch (e) {} };
+  document.title = "bench — receiver";
+
+  // ——— the panel ———
+  const panel = document.createElement("fieldset");
+  panel.id = "bench";
+  panel.style.borderColor = "#7ce38b";
+  panel.innerHTML =
+    "<legend style='font-weight:bold;color:#7ce38b'>Bench — the live twin with photons in the middle" + (synthCode ? " (SYNTHETIC: " + synthCode + ")" : "") + "</legend>" +
+    "<div class='dim' style='margin:.2rem 0 .5rem'>One window emits the plate, this one films and decodes it, and every trial lands as a row. The knobs move the emitted profile on both sides at once; the camera stays as you set it on the body. Photosensitivity: the plate is a low-contrast rotating pattern — nobody needs to watch it.</div>" +
+    "<p style='margin:.3rem 0'><button id='b_open'>Open plate window</button> <button id='b_ping'>Ping plate</button> " +
+    "<span id='b_plate' class='dim'>plate: not open — it opens on the right half of the screen; keep this window on the left, both visible</span></p>" +
+    "<p style='margin:.3rem 0'><label>D-ring <select id='b_dring'></select></label>" +
+    "<label>profile <select id='b_prof'><option value='v3'>v3.1 resilient</option><option value='v3hr'>v3.1 high-rate</option></select></label>" +
+    "<label>tiling <select id='b_tiling'><option value='1'>1-up</option><option value='2'>2-up</option></select></label>" +
+    "<label><input id='b_quad' type='checkbox' checked> quadrant corners</label>" +
+    "<label>loop (s) <input id='b_loop' type='number' value='180' min='30' style='width:4rem'></label>" +
+    "<label>payload <input id='b_msg' value='PHRYCTOROS CARRIES THE STORE' style='width:22rem' maxlength='1000'></label></p>" +
+    "<p style='margin:.3rem 0' id='b_knobs'></p>" +
+    "<p style='margin:.3rem 0'><label>plate size (px) <input id='b_px' type='range' min='200' max='1400' step='10' value='800' style='width:10rem;vertical-align:middle'> <span id='b_pxv' class='dim'>800</span></label>" +
+    "<label>surround <select id='b_sur'><option value='#000000'>black</option><option value='#404040'>dark gray</option><option value='#808080'>mid gray</option><option value='#c0c0c0'>light gray</option><option value='#ffffff'>white</option></select></label></p>" +
+    "<details><summary class='dim'>overlay JSON — dotted profile paths applied after the code, on both sides (the knobs write it; edit it for any other field)</summary>" +
+    "<textarea id='b_overlay' style='width:100%;max-width:46rem;height:80px;background:#0d0f12;color:#cfd6df;font:12px/1.4 monospace'>{}</textarea></details>" +
+    "<p style='margin:.4rem 0'><label>label <input id='b_label' placeholder='what this trial tries' style='width:16rem'></label>" +
+    "<label>trial cap (s) <input id='b_cap' type='number' value='150' min='20' style='width:4rem'></label>" +
+    "<label>trials <input id='b_n' type='number' value='0' min='0' style='width:3.5rem' title='0 = until Stop'></label>" +
+    "<button id='b_run' style='font-weight:bold'>Apply &amp; run</button> <button id='b_stop' disabled>Stop</button> <button id='b_clear'>Clear table</button> " +
+    "<span id='b_gauge' class='dim'></span></p>" +
+    "<div id='b_status' style='font-weight:600;margin:.3rem 0'>idle</div>" +
+    "<div id='b_live' class='dim' style='font:12px monospace;white-space:pre-wrap'></div>" +
+    "<div id='b_table'></div>";
+  $("caps").after(panel);
+  if ($("m_dring")) { $("b_dring").innerHTML = $("m_dring").innerHTML; $("b_dring").value = q.get("dring") || synthCode || "a42q"; }
+  if (q.get("prof")) $("b_prof").value = q.get("prof");
+  if (q.get("loop")) $("b_loop").value = q.get("loop");
+  if (q.get("msg") != null) $("b_msg").value = q.get("msg");
+  if (q.get("label")) $("b_label").value = q.get("label");
+  if (q.get("cap")) $("b_cap").value = q.get("cap");
+  if (q.get("trials")) $("b_n").value = q.get("trials");
+  // the plate's default size: what half a screen can show
+  const fitPx = Math.max(400, Math.min(+q.get("px") || 1400, screen.availHeight - 90, Math.floor(screen.availWidth / 2) - 24));
+  $("b_px").value = String(Math.round(fitPx / 10) * 10); $("b_pxv").textContent = $("b_px").value;
+  const status = (t, cls) => { $("b_status").textContent = t; $("b_status").className = cls || ""; };
+  const plateText = (t) => { $("b_plate").textContent = t; };
+
+  // ——— the knobs: each owns one profile path; its base is the code's preset ———
+  const sum = a => a.reduce((s, x) => s + x, 0);
+  const KNOBS = [
+    { id: "amp", label: "beacon class Σ", path: "beacon.amplitudes", min: 0.02, max: 0.15, step: 0.005, dp: 3,
+      get: p => sum(p.beacon.amplitudes),
+      set: (p, v) => { const s = sum(p.beacon.amplitudes); return p.beacon.amplitudes.map(a => +(a * v / s).toFixed(4)); } },
+    { id: "floor", label: "floor (A inner)", path: "bands.0.lo.fixed", min: 0.85, max: 1.10, step: 0.01, dp: 2, get: p => p.bands[0].lo.fixed },
+    { id: "quiet", label: "quiet_r", path: "plate.quiet_r", min: 0.60, max: 0.90, step: 0.01, dp: 2, get: p => p.plate.quiet_r },
+    { id: "bg", label: "background", path: "render.background", min: 0.20, max: 0.95, step: 0.01, dp: 2, get: p => p.render.background },
+    { id: "fill", label: "fill (+ plate shade)", path: "render.fill", min: 0.05, max: 0.70, step: 0.01, dp: 2, get: p => p.render.fill, also: "plate.shade" },
+    { id: "M", label: "beacon M", path: "beacon.rotation.M", options: [2, 4, 8], get: p => p.beacon.rotation.M },
+    { id: "F", label: "beacon F", path: "beacon.rotation.frames_per_symbol", options: [2, 4], get: p => p.beacon.rotation.frames_per_symbol }
+  ];
+  const baseProfile = () => {
+    const p = $("b_prof").value === "v3hr" ? OC.profile.profileV3("high-rate") : OC.profile.profileV3();
+    p.plate.corner_style = $("b_quad").checked ? "quadrant" : "bullseye";
+    p.tiling = +$("b_tiling").value || 1;
+    OC.profile.applyDring(p, $("b_dring").value);
+    return p;
+  };
+  const readOverlay = () => {
+    let ov = {};
+    try { ov = JSON.parse($("b_overlay").value || "{}"); } catch (e) { return { err: e.message }; }
+    if (!ov || typeof ov !== "object" || Array.isArray(ov)) return { err: "the overlay must be a JSON object of dotted paths" };
+    return { ov };
+  };
+  (function buildKnobs() {
+    const host = $("b_knobs");
+    KNOBS.forEach(k => {
+      const lab = document.createElement("label");
+      lab.innerHTML = k.options
+        ? k.label + " <select id='bk_" + k.id + "'>" + k.options.map(o => "<option value='" + o + "'>" + o + "</option>").join("") + "</select>"
+        : k.label + " <input id='bk_" + k.id + "' type='range' min='" + k.min + "' max='" + k.max + "' step='" + k.step + "' style='width:7rem;vertical-align:middle'> <span id='bkv_" + k.id + "' class='dim'></span>";
+      host.appendChild(lab);
+      $("bk_" + k.id).addEventListener("input", () => knobsChanged(k.id));
+      $("bk_" + k.id).addEventListener("change", () => knobsChanged(k.id));
+    });
+  })();
+  // The overlay textarea is the truth; the knobs are its hands. The knob the
+  // operator moves writes its own key (or clears it, back at the code's
+  // base); every other knob is POSITIONED by the overlay, as near as its
+  // step allows, and never rewrites a value typed by hand (a slider's step
+  // must not quantize a hand-set 0.0825 into 0.085). `moved` is the knob
+  // that moved, or null after a textarea edit or a code change.
+  function knobsChanged(moved) {
+    const base = B.base || (B.base = baseProfile());
+    const r = readOverlay();
+    if (r.err) { status("overlay JSON: " + r.err, "bad"); return; }
+    const ov = r.ov;
+    KNOBS.forEach(k => {
+      const el = $("bk_" + k.id), bv = +k.get(base);
+      let shown = bv;
+      if (k.id === moved) {
+        const v = +el.value;
+        if (Math.abs(v - bv) > 1e-9) { ov[k.path] = k.set ? k.set(base, v) : v; if (k.also) ov[k.also] = v; }
+        else { delete ov[k.path]; if (k.also) delete ov[k.also]; }
+        shown = v;
+      } else if (k.path in ov) {
+        const v = ov[k.path], n = Array.isArray(v) ? sum(v.map(Number)) : +v;
+        if (isFinite(n)) { el.value = k.options ? String(n) : String(+n.toFixed(4)); shown = n; }   // the label says the overlay's value, not the slider's nearest step
+      } else el.value = k.options ? String(bv) : String(+bv.toFixed(4));
+      const own = (k.path in ov);
+      const vs = $("bkv_" + k.id);
+      if (vs) vs.textContent = (k.options ? shown : (+shown).toFixed(k.dp === 3 ? 4 : k.dp)) + (own ? " (code: " + (k.options ? bv : bv.toFixed(k.dp)) + ")" : "");
+    });
+    $("b_overlay").value = Object.keys(ov).length ? JSON.stringify(ov, null, 1) : "{}";
+  }
+  // A new code (or profile, tiling, corners) is a new base: the keys the knobs
+  // own are dropped — they were relative to the old preset — and keys typed
+  // by hand for other fields are kept.
+  function syncKnobs() {
+    B.base = baseProfile();
+    const r = readOverlay();
+    if (r.ov) {
+      KNOBS.forEach(k => { delete r.ov[k.path]; if (k.also) delete r.ov[k.also]; });
+      $("b_overlay").value = Object.keys(r.ov).length ? JSON.stringify(r.ov, null, 1) : "{}";
+    }
+    knobsChanged(null);
+  }
+  $("b_overlay").addEventListener("change", () => knobsChanged(null));
+  ["b_dring", "b_prof", "b_tiling", "b_quad"].forEach(id => $(id).addEventListener("change", syncKnobs));
+  if (q.get("overlay")) { try { $("b_overlay").value = JSON.stringify(JSON.parse(q.get("overlay")), null, 1); } catch (e) {} }
+  B.base = baseProfile();
+  knobsChanged(null);
+  $("b_px").addEventListener("input", () => { $("b_pxv").textContent = $("b_px").value; post({ type: "look", plate_px: +$("b_px").value }); });
+  $("b_sur").addEventListener("change", () => post({ type: "look", surround: $("b_sur").value }));
+  const settingsString = () => ["oc1", "prof=" + $("b_prof").value, "payload=1", "tiling=" + $("b_tiling").value,
+    "quad=" + ($("b_quad").checked ? 1 : 0), "qrp=0", "dring=" + $("b_dring").value,
+    "loop=" + Math.max(30, +$("b_loop").value || 180), "freeze=0", "capfps=60"].join(" ");
+
+  // ——— the plate window and its channel ———
+  $("b_open").onclick = () => {
+    const w = Math.floor(screen.availWidth / 2), h = Math.max(400, screen.availHeight - 60);
+    B.win = window.open("emit.html?bench=1", "oc-plate", "popup=yes,width=" + w + ",height=" + h + ",left=" + w + ",top=0");
+    plateText("plate: opening — click inside it once to let it emit");
+  };
+  $("b_ping").onclick = () => post({ type: "ping", id: "ping" });
+  if (chan) chan.onmessage = (ev) => {
+    const m = ev.data || {};
+    if (m.type === "plate-hello") { B.plateSeen = true; plateText("plate: open — click inside it once to let it emit"); }
+    else if (m.type === "plate-state") {
+      B.plateSeen = true; B.plateState = m;
+      if (B.armWaiter && m.id === B.armId) B.armWaiter(m);
+      plateText("plate: " + (m.waiting_click ? "WAITING FOR A CLICK inside the plate window" : m.running ? "running — session " + ((m.session32 >>> 0).toString(16)) + (m.digest ? " · Σ " + sum(m.digest.beacon_amp || [0]).toFixed(3) + " · M" + m.digest.M + "/F" + m.digest.F : "") : "stopped") +
+        (m.warnings && m.warnings.length ? " — warnings: " + m.warnings.join("; ").slice(0, 220) : ""));
+    } else if (m.type === "plate-error") {
+      if (B.armWaiter && m.id === B.armId) B.armWaiter(m);
+      plateText("plate REFUSED: " + m.error);
+    } else if (m.type === "plate-hud") {
+      B.lastHud = m;
+      if (m.running) plateText("plate: " + m.fps + "/" + m.target_fps + " fps · skipped " + m.skipped_pct + "%" + (m.stalled ? " — STALLED: do not trust this trial" : ""));
+    }
+  };
+  const armPlate = (settings, msg, overlay) => new Promise(resolve => {
+    if (!chan) { resolve({ none: true }); return; }
+    const id = B.armId = "arm" + Date.now();
+    let done = false, timer = null;
+    const finish = (m) => { if (done) return; done = true; B.armWaiter = null; clearTimeout(timer); resolve(m); };
+    B.armWaiter = (m) => {
+      if (m.type === "plate-error") finish(m);
+      else if (m.waiting_click) { clearTimeout(timer); timer = setTimeout(() => finish({ timeout: true, waiting_click: true }), 120000); status("the plate window is waiting for a click — click inside it once", "warn"); }
+      else if (m.running) finish(m);
+    };
+    timer = setTimeout(() => finish({ timeout: true }), 4000);
+    post({ type: "arm", id, settings, msg, overlay, plate_px: +$("b_px").value, surround: $("b_sur").value });
+  });
+
+  // ——— the camera grab loop (the bench's own: it outlives trials, each trial gets a fresh ring buffer) ———
+  function grabStart() {
+    if (B.grabbing) return;
+    const v = $("vid");
+    const W = 640, H = Math.round(640 * v.videoHeight / v.videoWidth) || 360;
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    B.grabbing = true;
+    B.gstats.W = W; B.gstats.H = H; B.gstats.next = 0;
+    const t0Wall = performance.now();
+    const grab = (now, meta) => {
+      if (!B.grabbing) return;
+      const t = meta ? meta.mediaTime : (now - t0Wall) / 1000;
+      if (B.sink && !B.sink.ended) {
+        ctx.drawImage(v, 0, 0, W, H);
+        B.sink.push({ t, img: toLumFromCanvas(ctx, W, H) });
+        const s = B.gstats; s.grabs = (s.grabs || 0) + 1; if (s.t0 == null) s.t0 = t; s.tLast = t;
+      }
+      if (now >= B.gstats.next) {
+        B.gstats.next = now + 1000;
+        const ls = liveStats();
+        $("b_gauge").textContent = B.sink ? "camera: " + (ls.fps === null ? "…" : ls.fps + " fps") + " · " + ls.buffered + " frames buffered (" + ls.buffer_mb + " MB)" : "";
+      }
+      if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(grab); else requestAnimationFrame(grab);
+    };
+    if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(grab); else requestAnimationFrame(grab);
+  }
+  const liveStats = () => {
+    const s = B.gstats || {};
+    return { grabs: s.grabs || 0, span_s: s.t0 == null ? 0 : +(s.tLast - s.t0).toFixed(1),
+      fps: s.grabs > 1 && s.tLast > s.t0 ? +((s.grabs - 1) / (s.tLast - s.t0)).toFixed(1) : null,
+      buffered: B.sink ? B.sink.buffered() : 0, frame_px: s.W + "×" + s.H,
+      buffer_mb: B.sink && s.W ? +((B.sink.buffered() * s.W * s.H) / 1048576).toFixed(0) : 0 };
+  };
+  function makeSource(msg, loopS) {
+    const R = currentProfile().frame_rate_hz;
+    if (synthCode) {
+      // the bench twin: the synthetic renderer, live on the wall clock,
+      // forgetting like the camera path's ring buffer
+      window.ocSynth = synthSource(msg, loopS);
+      B.lastSynthProfile = window.ocSynth.profile;
+      const Rs = window.ocSynth.profile.frame_rate_hz;
+      return OC.source.sourceSynth(loopS, (tA, tB, onStep) => synthWindow(window.ocSynth, tA, tB, Rs, onStep), { live: true, retentionS: 30 });
+    }
+    const src = OC.source.sourceLive(R, { retentionS: 30, looks: 2 });
+    B.gstats.grabs = 0; B.gstats.t0 = null; B.gstats.tLast = null;
+    B.sink = src;
+    grabStart();
+    return src;
+  }
+
+  // ——— the live readout: every window's verdict as the driver produces it ———
+  window.ocOnWindow = (w, pa) => {
+    if (!B.active) return;
+    const rings = [];
+    (w.rows || []).forEach(r => (r.annuli || []).forEach(a => {
+      if (!a || !a.snr) return;
+      const vals = Object.values(a.snr).map(Number).filter(isFinite);
+      if (vals.length) rings.push((a.beacon ? "beacon" : "a" + a.ann) + " " + (sum(vals) / vals.length).toFixed(1) + " dB" + (a.droplets != null ? " ·" + a.droplets + "d" : ""));
+    }));
+    const peel = (pa && pa.best) ? (pa.best.p.ok === true ? "PEEL COMPLETE" : (pa.best.p.recovered || 0) + "/" + pa.best.p.K) : (pa && pa.list && pa.list.length ? pa.list.map(x => x.p.K ? (x.p.recovered || 0) + "/" + x.p.K : "no header").join(" ") : "no ledger");
+    const line = "t" + B.trial + " w" + w.w + " [" + w.t0 + "–" + w.t1 + " s] wall " + w.wall_s + " s · " + (w.locked ? "LOCKED" : (w.error ? "no registration" : "no lock")) +
+      (rings.length ? " · " + rings.join("  ") : "") + " · +" + (w.added || 0) + " droplets · peel " + peel;
+    const el = $("b_live");
+    el.textContent = (line + "\n" + el.textContent).split("\n").slice(0, 6).join("\n");
+  };
+
+  // ——— the trial row ———
+  function summarize(log, capped) {
+    const fin = (log && log.final) || {}, fs = fin.scheduler || {};
+    const wins = (log && log.windows) || [], evs = (log && log.events) || [];
+    const firstLocked = wins.find(w => w.locked);
+    const peelEv = evs.find(e => e.ev === "window" && e.peel && e.peel.ok);
+    const peelWin = peelEv ? wins.find(w => w.w === peelEv.w) : null;
+    const snr = {}, snrN = {};
+    wins.forEach(w => (w.rows || []).forEach(r => (r.annuli || []).forEach(a => {
+      if (!a || !a.snr) return;
+      const vals = Object.values(a.snr).map(Number).filter(isFinite);
+      if (!vals.length) return;
+      const key = a.beacon ? "beacon" : "a" + a.ann;
+      snr[key] = (snr[key] || 0) + sum(vals) / vals.length; snrN[key] = (snrN[key] || 0) + 1;
+    })));
+    for (const k in snr) snr[k] = +(snr[k] / snrN[k]).toFixed(1);
+    const peel = (fin.peels || []).find(p => p.ok) || (fin.peels || [])[0] || {};
+    const bench = (log && log.bench) || window.ocBench || {};
+    return {
+      trial: B.trial, label: B.label, started: log ? log.started : new Date().toISOString(),
+      log_name: log ? "field-" + String(log.started).replace(/[^0-9]/g, "").slice(0, 14) + ".json" : undefined,
+      settings: B.settings, dring: $("b_dring").value, msg_len: B.msg.length, overlay: B.overlay || undefined,
+      plate_px: bench.plate_px, surround: bench.surround, plate_digest: bench.plate || undefined,
+      exit: fs.exit || (log ? "?" : "error"), done: fin.done === true, capped: capped || undefined,
+      wall_s: fin.wall_s, windows: fin.windows, locked_windows: wins.filter(w => w.locked).length,
+      t_lock_s: firstLocked ? firstLocked.wall_s : null, t_payload_s: peelWin ? peelWin.wall_s : null,
+      K: peel.K, recovered: peel.recovered, droplets: wins.reduce((s, w) => s + (w.added || 0), 0),
+      snr_db: snr, skipped_s: fs.skipped_s || 0, waits: fin.waits, grabs: fin.grabs,
+      live_capture: fin.live_capture, camera: log ? log.camera : undefined,
+      plate: B.lastHud ? { fps: B.lastHud.fps, skipped_pct: B.lastHud.skipped_pct, stalled: B.lastHud.stalled } : undefined,
+      text: peel.ok ? peel.text : undefined
+    };
+  }
+  const fmtS = v => (v === null || v === undefined) ? "—" : (+v).toFixed(1);
+  function renderTable() {
+    if (!B.rows.length) { $("b_table").innerHTML = ""; return; }
+    const keys = ["a0", "a1", "a2", "a3", "beacon"];
+    let h = "<table><tr><th>#</th><th>label</th><th>code</th><th>exit</th><th>t lock</th><th>t payload</th><th>windows</th><th>blocks</th>" +
+      keys.map(k => "<th>" + k + " dB</th>").join("") + "<th>skipped</th><th>plate</th><th>camera</th></tr>";
+    B.rows.forEach(r => {
+      const cls = r.done ? "ok" : (r.exit === "dead-air" || r.exit === "dead-clip" ? "bad" : "warn");
+      h += "<tr><td>" + r.trial + "</td><td title='" + String(r.overlay ? JSON.stringify(r.overlay) : "no overlay").replace(/'/g, "&#39;") + "'>" + (r.label || "") + (r.overlay ? " <span class='dim'>+overlay</span>" : "") + "</td><td>" + r.dring + "</td>" +
+        "<td class='" + cls + "'>" + r.exit + (r.capped ? " (cap)" : "") + "</td><td>" + fmtS(r.t_lock_s) + "</td><td>" + fmtS(r.t_payload_s) + "</td>" +
+        "<td>" + r.locked_windows + "/" + (r.windows || 0) + "</td><td>" + (r.recovered != null ? r.recovered + "/" + (r.K || "?") : "—") + "</td>" +
+        keys.map(k => "<td>" + (r.snr_db && r.snr_db[k] != null ? r.snr_db[k] : "—") + "</td>").join("") +
+        "<td>" + fmtS(r.skipped_s) + " s</td><td>" + (r.plate ? r.plate.fps + " fps" + (r.plate.stalled ? " STALLED" : "") : "—") + "</td>" +
+        "<td class='dim'>" + (r.camera ? (r.camera.width + "×" + r.camera.height + "@" + Math.round(r.camera.fps || 0)) : (synthCode ? "synth" : "—")) + "</td></tr>";
+    });
+    h += "</table>";
+    $("b_table").innerHTML = h + "<span class='dim'>posted as results/bench-" + B.stamp + ".json · each row's full log is its field-&lt;stamp&gt;.json</span> ";
+    try {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([sessionBody()], { type: "application/json" }));
+      a.download = "bench-" + B.stamp + ".json"; a.textContent = "⬇ bench session (JSON)";
+      $("b_table").appendChild(a);
+    } catch (e) {}
+  }
+  const sessionBody = () => JSON.stringify({ kind: "bench", started: B.started, stamp: B.stamp, synth: synthCode || undefined,
+    settings: B.settings, msg: B.msg, camera: window.ocCamera || undefined, rows: B.rows }, null, 1);
+  const postSession = () => fetch("/harness-result?page=bench-" + B.stamp, { method: "POST", body: sessionBody() }).catch(() => {});
+
+  // ——— the trial loop ———
+  async function run() {
+    if (B.runP) await stop();
+    const r = readOverlay();
+    if (r.err) { status("overlay JSON: " + r.err, "bad"); return; }
+    const overlay = Object.keys(r.ov).length ? r.ov : null;
+    const settings = settingsString(), msg = $("b_msg").value || " ", loopS = Math.max(30, +$("b_loop").value || 180);
+    const label = $("b_label").value || ($("b_dring").value + (overlay ? " +overlay" : ""));
+    const capS = Math.max(20, +$("b_cap").value || 150), nMax = Math.max(0, +$("b_n").value || 0);
+    // this side: the same intake a take uses, then the overlay
+    window.ocBenchOverlay = overlay;
+    const ap = ocApplySettings(settings);
+    if (ap.err) { status("settings: " + ap.err, "bad"); return; }
+    if ($("pasteStr")) $("pasteStr").value = settings;
+    if ($("rxSummary")) { $("rxSummary").textContent = ap.text; $("rxSummary").style.background = "#12331a"; $("rxSummary").style.color = "#7ce38b"; }
+    if ($("m_harvest")) $("m_harvest").checked = true;
+    if ($("m_hand")) $("m_hand").checked = false;
+    if ($("m_loop")) $("m_loop").value = String(loopS);
+    if ($("m_capfps")) $("m_capfps").value = "60";
+    let plate = { none: true };
+    if (!synthCode) {
+      status("arming the plate window…", "warn");
+      plate = await armPlate(settings, msg, overlay);
+      if (plate.type === "plate-error") { status("the plate refused the profile: " + plate.error, "bad"); return; }
+      if (plate.timeout) {
+        if (overlay) { status("the plate window did not confirm the overlay — open it and click inside it first; with an overlay the two sides must agree", "bad"); return; }
+        status("no plate window answered — assuming an emitter armed by hand with this settings string", "warn");
+      }
+      if (!stream) { status("starting the camera…", "warn"); try { await $("camBtn").onclick(); } catch (e) {} }
+      if (!stream) { status("no camera — pick one in the metadata row and Start camera first", "bad"); return; }
+    }
+    B.label = label; B.settings = settings; B.msg = msg; B.overlay = overlay; B.loopS = loopS; B.trial = 0;
+    B.active = true;
+    $("b_run").disabled = true; $("b_stop").disabled = false;
+    B.runP = (async () => {
+      while (B.active && (nMax === 0 || B.trial < nMax)) {
+        B.trial++;
+        store = null; ledgerInfo(); $("harvest").innerHTML = "";
+        window.ocBench = { label, trial: B.trial, overlay: overlay || undefined, plate_px: +$("b_px").value, surround: $("b_sur").value,
+                           plate: plate.digest || undefined, settings };
+        const src = makeSource(msg, loopS);
+        window.ocSource = src; window.ocLiveStats = synthCode ? null : liveStats;
+        B.src = src; B.capped = false;
+        const capTimer = setTimeout(() => { if (B.src === src) { B.capped = true; src.end(); } }, capS * 1000);
+        status("trial " + B.trial + " — " + label + " — running (cap " + capS + " s)", "ok");
+        let log = null;
+        try { log = await harvestDecode({ duration: synthCode ? loopS : Infinity }, null, { name: "bench:" + label + ":t" + B.trial }); }
+        catch (e) { status("trial " + B.trial + " failed: " + e.message, "bad"); console.error(e); }
+        clearTimeout(capTimer);
+        window.ocSource = null; window.ocLiveStats = null; window.ocSynth = null; B.sink = null; B.src = null;
+        const row = summarize(log, B.capped);
+        B.rows.push(row); renderTable(); postSession();
+        if (!B.active) break;
+        if (nMax === 0 || B.trial < nMax) { status("trial " + B.trial + " done (" + row.exit + ") — the next starts in 2 s", "ok"); await new Promise(r2 => setTimeout(r2, 2000)); }
+      }
+      B.active = false; window.ocBench = null; B.grabbing = false; $("b_gauge").textContent = "";
+      $("b_run").disabled = false; $("b_stop").disabled = true;
+      status("stopped after " + B.trial + " trial" + (B.trial === 1 ? "" : "s") + " — rows posted as bench-" + B.stamp + ".json", "ok");
+    })();
+    await B.runP;
+    B.runP = null;
+  }
+  async function stop() {
+    B.active = false;
+    if (B.src) B.src.end();
+    post({ type: "stop", id: "stop" });
+    if (B.runP) try { await B.runP; } catch (e) {}
+  }
+  $("b_run").onclick = () => { run(); };
+  $("b_stop").onclick = () => { stop(); };
+  $("b_clear").onclick = () => { B.rows = []; renderTable(); $("b_live").textContent = ""; };
+
+  /* SELFTEST (?bench=1&synth=<code>&selftest=1): the bench twin — one trial
+     through the trial loop on the synthetic live source, with an overlay
+     (the code's beacon amplitudes scaled ×0.9 unless &overlay= says
+     otherwise — a legal move; a42q's class sits at its geometry-priced
+     ceiling, so up would be refused by the plate). The row must show an
+     early exit with the payload validated byte-for-byte, measured times,
+     summarized SNR — and the overlay must have reached the profile the twin
+     rendered, unquantized by any knob. Posts bench-selftest.json. */
+  if (q.get("selftest") && synthCode) {
+    window.addEventListener("load", async () => {
+      try { await window.ocIntakeReady; } catch (e) {}
+      if (!q.get("overlay")) {
+        const base = baseProfile();
+        $("b_overlay").value = JSON.stringify({ "beacon.amplitudes": base.beacon.amplitudes.map(a => +(a * 0.9).toFixed(4)) }, null, 1);
+        $("b_overlay").dispatchEvent(new Event("change"));
+      }
+      if (!q.get("trials")) $("b_n").value = "1";
+      if (!q.get("cap")) $("b_cap").value = "240";
+      if (!q.get("label")) $("b_label").value = "bench selftest";
+      if (!q.get("loop")) $("b_loop").value = "90";
+      let verdict;
+      try {
+        await run();
+        const row = B.rows[0] || {};
+        const want = (B.overlay || {})["beacon.amplitudes"] || null;
+        const got = B.lastSynthProfile && B.lastSynthProfile.beacon && B.lastSynthProfile.beacon.amplitudes;
+        const asserts = [
+          { name: "one trial ran through the bench loop", ok: B.rows.length === 1 },
+          { name: "the trial ended by early exit with the payload validated", ok: row.done === true && row.exit === "early-exit" },
+          { name: "time to lock and time to payload were measured", ok: row.t_lock_s > 0 && row.t_payload_s >= row.t_lock_s },
+          { name: "the overlay reached the receiver's profile (the twin rendered it)", ok: !!(want && got && want.length === got.length && want.every((a, i) => Math.abs(a - got[i]) < 1e-9)) },
+          { name: "the decoded text is the payload byte-for-byte", ok: row.text === B.msg },
+          { name: "per-ring SNR was summarized", ok: !!(row.snr_db && Object.keys(row.snr_db).length >= 2) },
+          { name: "the trial's log carries the bench record", ok: !!(row.overlay && row.plate_px) }
+        ];
+        const fails = asserts.filter(a => !a.ok).length;
+        verdict = { selftest: true, bench: true, synth: synthCode, passes: asserts.length - fails, fails, asserts, row, want, got };
+      } catch (e) {
+        verdict = { selftest: true, bench: true, synth: synthCode, passes: 0, fails: 1, error: String(e.stack || e).slice(0, 1200) };
+      }
+      try { await fetch("/harness-result?page=bench-selftest", { method: "POST", body: JSON.stringify(verdict, null, 1) }); } catch (e) {}
+      if (q.get("return") === "runner") setTimeout(() => { location.href = "runner.html"; }, 1200);
+    });
   }
 })();
 </script>

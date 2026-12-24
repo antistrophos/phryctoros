@@ -84,7 +84,10 @@ async function runSuite(job) {
   // suiteFinish/suiteError bounce back here via ?return=runner, and the
   // pending marker below lets the reloaded runner report the job.
   const page = String(job.page || "").replace(/[^a-z0-9-]/gi, "");
-  try { sessionStorage.setItem("runnerPendingSuite", JSON.stringify({ id: job.id, page: page, note: job.note, only: job.only || null, params: job.params || null, t: Date.now() })); } catch (e) {}
+  // job.results: the results name a lane posts under when it is not the
+  // page's default — the bench lanes (emit.html?bench=1&selftest=1 posts
+  // emit-bench-selftest; receive.html?bench=1&synth=… posts bench-selftest).
+  try { sessionStorage.setItem("runnerPendingSuite", JSON.stringify({ id: job.id, page: page, note: job.note, only: job.only || null, params: job.params || null, results: job.results || null, t: Date.now() })); } catch (e) {}
   // job.params: extra pre-encoded query params, appended verbatim — the
   // synthetic-harvest lane (receive.html?synth=...&loop=...&msg=...).
   let qs = "?return=runner" + (job.only ? "&only=" + encodeURIComponent(job.only) : "") + (job.params ? "&" + job.params : "");
@@ -113,7 +116,7 @@ async function reportPendingSuite() {
     try {
       // An ?only= lap posts to <name>-partial.json (certification = the
       // unfiltered name only) — fetch the file the lap actually wrote.
-      const resp = await fetch("results/" + (RESULTS_NAME[pend.page] || pend.page) + (pend.only ? "-partial" : "") + ".json", { cache: "no-store" });
+      const resp = await fetch("results/" + (pend.results || RESULTS_NAME[pend.page] || pend.page) + (pend.only ? "-partial" : "") + ".json", { cache: "no-store" });
       if (!resp.ok) { verdict.error = "results fetch HTTP " + resp.status; }
       else {
         const r = await resp.json();

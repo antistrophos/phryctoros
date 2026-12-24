@@ -125,6 +125,19 @@ third of real time, `loop=60` ends with the source exhausted, `loop=180`
 passes. A laptop on battery may run at half its clock; plug it in for a twin or
 a take.
 
+### The bench twin
+
+`receive.html?bench=1&synth=a42q&selftest=1` runs the bench
+([field-workflow.md](field-workflow.md), "The bench") on the synthetic live
+source instead of a camera: one trial through the bench's trial loop, with an
+overlay on the profile (the code's beacon amplitudes scaled by 0.9). It asserts
+that one row came out, that the trial ended by early exit with the payload
+validated byte for byte, that time to lock and time to payload were measured,
+that the overlay reached the profile the twin rendered without a knob
+quantizing it, that per-ring SNR was summarized, and that the trial's log
+carries the bench record. It posts `bench-selftest.json`. `&loop=`, `&cap=`,
+`&trials=`, `&overlay=<json>` and `&msg=` override the defaults.
+
 ## Page selftests
 
 The field pages check themselves when opened with `?selftest=1` and post
@@ -136,8 +149,12 @@ The field pages check themselves when opened with `?selftest=1` and post
 | `take.html?selftest=1` | the card's canonical settings string and its URLs (6) |
 | `orders.html?selftest=1` | the ticket matcher and completion logic (5) |
 | `emit.html?settings=<string>&selftest=1` | the profile validates as armed, and the settings string round-trips exactly (2) |
+| `emit.html?bench=1&selftest=1` | the plate window: an arm over the bench channel emits with the overlay in the profile and in its reported digest, the look applies, stop stops, a re-arm without an overlay restores the code's preset, and an overlay that breaks the profile is refused with the validator's reason (8); posts `emit-bench-selftest.json` |
 
-The registry and order window need the server, and a few seconds to post.
+The registry and order window need the server, and a few seconds to post. The
+runner takes a `results` field on a suite job when a lane posts under a name
+that is not its page's default (`"page": "emit", "params": "bench=1&selftest=1",
+"results": "emit-bench-selftest"`).
 
 ## The runner
 
@@ -182,5 +199,8 @@ epochs. Field clips themselves are never committed.
   twin.
 - **A change to a field page** (`registry.html`, `take.html`, `orders.html`,
   `emit.html`): that page's selftest.
+- **A change to the bench** (the bench block in `receive.html`, the plate
+  window block in `emit.html`, `applyOverlay` in `profile.js`): the plate
+  window's selftest and the bench twin.
 - **Any change to `src/` or `receive.html`**: rebuild the single-file receiver
   with `python build_standalone.py`.
