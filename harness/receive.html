@@ -450,6 +450,10 @@ $("liveBtn").onclick = async () => {
   // the ring buffer's size — shown once a second and logged with the final.
   // The live take prices these.
   const stats = { grabs: 0, t0: null, tLast: null, nextGauge: 0 };
+  // Media time on a camera element is the CAMERA'S uptime (minutes, if the
+  // camera was started before the harvest); the harvest's axis starts at its
+  // first frame, or the scheduler "skips" the camera's whole past first.
+  let tBase = null;
   const liveStats = () => ({
     grabs: stats.grabs,
     span_s: stats.t0 === null ? 0 : +(stats.tLast - stats.t0).toFixed(1),
@@ -460,7 +464,9 @@ $("liveBtn").onclick = async () => {
   window.ocLiveStats = liveStats;
   const grab = (now, meta) => {
     if (!liveGrabbing) return;
-    const t = meta ? meta.mediaTime : (now - t0Wall) / 1000;
+    const tm = meta ? meta.mediaTime : (now - t0Wall) / 1000;
+    if (tBase === null) tBase = tm;
+    const t = tm - tBase;
     ctx.drawImage(v, 0, 0, W, H);
     liveSrc.push({ t, img: toLumFromCanvas(ctx, W, H) });
     stats.grabs++; if (stats.t0 === null) stats.t0 = t; stats.tLast = t;
@@ -1838,6 +1844,7 @@ window.ocIntakeReady = (async function () {
     "<div class='dim' style='margin:.2rem 0 .5rem'>One window emits the plate, this one films and decodes it, and every trial lands as a row. The knobs move the emitted profile on both sides at once; the camera stays as you set it on the body. Photosensitivity: the plate is a low-contrast rotating pattern — nobody needs to watch it.</div>" +
     "<p style='margin:.3rem 0'><button id='b_open'>Open plate window</button> <button id='b_ping'>Ping plate</button> " +
     "<span id='b_plate' class='dim'>plate: not open — it opens on the right half of the screen; keep this window on the left, both visible</span></p>" +
+    "<p style='margin:.3rem 0' id='b_camline' class='dim'>camera: not started — Apply &amp; run starts it (or restarts it) at the emission's capture fps; pick the camera and its size in the metadata row below (1920×1080 for the α6700)</p>" +
     "<p style='margin:.3rem 0'><label>D-ring <select id='b_dring'></select></label>" +
     "<label>profile <select id='b_prof'><option value='v3'>v3.1 resilient</option><option value='v3hr'>v3.1 high-rate</option></select></label>" +
     "<label>tiling <select id='b_tiling'><option value='1'>1-up</option><option value='2'>2-up</option></select></label>" +
@@ -2010,8 +2017,12 @@ window.ocIntakeReady = (async function () {
     const t0Wall = performance.now();
     const grab = (now, meta) => {
       if (!B.grabbing) return;
-      const t = meta ? meta.mediaTime : (now - t0Wall) / 1000;
+      const tm = meta ? meta.mediaTime : (now - t0Wall) / 1000;
       if (B.sink && !B.sink.ended) {
+        // the trial's axis starts at its first frame — media time on a camera
+        // element is the camera's uptime, which would read as skipped media
+        if (B.gstats.tBase === null || B.gstats.tBase === undefined) B.gstats.tBase = tm;
+        const t = tm - B.gstats.tBase;
         ctx.drawImage(v, 0, 0, W, H);
         B.sink.push({ t, img: toLumFromCanvas(ctx, W, H) });
         const s = B.gstats; s.grabs = (s.grabs || 0) + 1; if (s.t0 == null) s.t0 = t; s.tLast = t;
@@ -2043,15 +2054,32 @@ window.ocIntakeReady = (async function () {
       return OC.source.sourceSynth(loopS, (tA, tB, onStep) => synthWindow(window.ocSynth, tA, tB, Rs, onStep), { live: true, retentionS: 30 });
     }
     const src = OC.source.sourceLive(R, { retentionS: 30, looks: 2 });
-    B.gstats.grabs = 0; B.gstats.t0 = null; B.gstats.tLast = null;
+    B.gstats.grabs = 0; B.gstats.t0 = null; B.gstats.tLast = null; B.gstats.tBase = null;
     B.sink = src;
     grabStart();
     return src;
+  }
+  // What the camera is delivering, in the panel — with the two hints the first
+  // photon session needed: below the emission's capture fps, and a size the
+  // camera can beat.
+  function camLine() {
+    const el = $("b_camline");
+    if (!el) return;
+    const cam = window.ocCamera, trk = stream && stream.getVideoTracks()[0];
+    if (!cam || !trk) { el.textContent = "camera: not started — Apply & run starts it at the emission's capture fps; pick the camera and its size in the metadata row below (1920×1080 for the α6700)"; el.className = "dim"; return; }
+    const want = captureFps();
+    const hints = [];
+    if (cam.fps && cam.fps < want - 0.5) hints.push("BELOW the " + want + " fps the emission wants (one look per emission frame)");
+    if (cam.width && cam.width < 1920 && /ILCE|sony|alpha/i.test(cam.label || "")) hints.push("this camera can give 1920×1080 — pick it in the size list, then Apply & run again");
+    if (trk.readyState !== "live") hints.push("the track has " + trk.readyState + " — Start camera again");
+    el.textContent = "camera: " + (cam.label || "unnamed") + " — " + cam.width + "×" + cam.height + " @ " + (cam.fps ? Math.round(cam.fps * 10) / 10 : "?") + " fps" + (hints.length ? " — " + hints.join("; ") : "");
+    el.className = hints.length ? "warn" : "ok";
   }
 
   // ——— the live readout: every window's verdict as the driver produces it ———
   window.ocOnWindow = (w, pa) => {
     if (!B.active) return;
+    B.curWins.push(w);   // the trial's evidence survives a harvest that throws
     const rings = [];
     (w.rows || []).forEach(r => (r.annuli || []).forEach(a => {
       if (!a || !a.snr) return;
@@ -2068,7 +2096,8 @@ window.ocIntakeReady = (async function () {
   // ——— the trial row ———
   function summarize(log, capped) {
     const fin = (log && log.final) || {}, fs = fin.scheduler || {};
-    const wins = (log && log.windows) || [], evs = (log && log.events) || [];
+    const wins = (log && log.windows) || B.curWins || [], evs = (log && log.events) || [];
+    const trk = stream && stream.getVideoTracks && stream.getVideoTracks()[0];
     const firstLocked = wins.find(w => w.locked);
     const peelEv = evs.find(e => e.ev === "window" && e.peel && e.peel.ok);
     const peelWin = peelEv ? wins.find(w => w.w === peelEv.w) : null;
@@ -2088,8 +2117,11 @@ window.ocIntakeReady = (async function () {
       log_name: log ? "field-" + String(log.started).replace(/[^0-9]/g, "").slice(0, 14) + ".json" : undefined,
       settings: B.settings, dring: $("b_dring").value, msg_len: B.msg.length, overlay: B.overlay || undefined,
       plate_px: bench.plate_px, surround: bench.surround, plate_digest: bench.plate || undefined,
-      exit: fs.exit || (log ? "?" : "error"), done: fin.done === true, capped: capped || undefined,
-      wall_s: fin.wall_s, windows: fin.windows, locked_windows: wins.filter(w => w.locked).length,
+      exit: fs.exit || (log ? "?" : (B.lastError ? "error" : "no log")), done: fin.done === true, capped: capped || undefined,
+      error: B.lastError || undefined,
+      track_state: synthCode ? undefined : (trk ? trk.readyState + (trk.muted ? " (muted)" : "") : "no track"),
+      visibility: document.visibilityState,
+      wall_s: fin.wall_s, windows: fin.windows != null ? fin.windows : (wins.length || undefined), locked_windows: wins.filter(w => w.locked).length,
       t_lock_s: firstLocked ? firstLocked.wall_s : null, t_payload_s: peelWin ? peelWin.wall_s : null,
       K: peel.K, recovered: peel.recovered, droplets: wins.reduce((s, w) => s + (w.added || 0), 0),
       snr_db: snr, skipped_s: fs.skipped_s || 0, waits: fin.waits, grabs: fin.grabs,
@@ -2107,7 +2139,7 @@ window.ocIntakeReady = (async function () {
     B.rows.forEach(r => {
       const cls = r.done ? "ok" : (r.exit === "dead-air" || r.exit === "dead-clip" ? "bad" : "warn");
       h += "<tr><td>" + r.trial + "</td><td title='" + String(r.overlay ? JSON.stringify(r.overlay) : "no overlay").replace(/'/g, "&#39;") + "'>" + (r.label || "") + (r.overlay ? " <span class='dim'>+overlay</span>" : "") + "</td><td>" + r.dring + "</td>" +
-        "<td class='" + cls + "'>" + r.exit + (r.capped ? " (cap)" : "") + "</td><td>" + fmtS(r.t_lock_s) + "</td><td>" + fmtS(r.t_payload_s) + "</td>" +
+        "<td class='" + cls + "' title='" + String(r.error || "").replace(/'/g, "&#39;") + "'>" + r.exit + (r.capped ? " (cap)" : "") + (r.error ? " ✖ " + String(r.error).slice(0, 70) : "") + "</td><td>" + fmtS(r.t_lock_s) + "</td><td>" + fmtS(r.t_payload_s) + "</td>" +
         "<td>" + r.locked_windows + "/" + (r.windows || 0) + "</td><td>" + (r.recovered != null ? r.recovered + "/" + (r.K || "?") : "—") + "</td>" +
         keys.map(k => "<td>" + (r.snr_db && r.snr_db[k] != null ? r.snr_db[k] : "—") + "</td>").join("") +
         "<td>" + fmtS(r.skipped_s) + " s</td><td>" + (r.plate ? r.plate.fps + " fps" + (r.plate.stalled ? " STALLED" : "") : "—") + "</td>" +
@@ -2154,8 +2186,18 @@ window.ocIntakeReady = (async function () {
         if (overlay) { status("the plate window did not confirm the overlay — open it and click inside it first; with an overlay the two sides must agree", "bad"); return; }
         status("no plate window answered — assuming an emitter armed by hand with this settings string", "warn");
       }
-      if (!stream) { status("starting the camera…", "warn"); try { await $("camBtn").onclick(); } catch (e) {} }
-      if (!stream) { status("no camera — pick one in the metadata row and Start camera first", "bad"); return; }
+      // The camera, at the emission's capture fps on a LIVE track: started or
+      // restarted here, so a Start camera pressed before Apply (at 30 fps, the
+      // first photon session's row) does not ride into the trials.
+      const wantFps = captureFps();
+      const trk0 = stream && stream.getVideoTracks()[0], cam0 = window.ocCamera;
+      if (!trk0 || trk0.readyState !== "live" || !cam0 || !cam0.requested || cam0.requested.fps !== wantFps) {
+        status((trk0 ? "restarting" : "starting") + " the camera at " + wantFps + " fps…", "warn");
+        try { await $("camBtn").onclick(); } catch (e) {}
+      }
+      if (!stream) { status("no camera — pick one in the metadata row (and its size), then Apply & run again", "bad"); return; }
+      camLine();
+      if (document.visibilityState === "hidden") status("this window is hidden or covered — the camera frames stop when it is; bring it beside the plate window", "warn");
     }
     B.label = label; B.settings = settings; B.msg = msg; B.overlay = overlay; B.loopS = loopS; B.trial = 0;
     B.active = true;
@@ -2166,15 +2208,29 @@ window.ocIntakeReady = (async function () {
         store = null; ledgerInfo(); $("harvest").innerHTML = "";
         window.ocBench = { label, trial: B.trial, overlay: overlay || undefined, plate_px: +$("b_px").value, surround: $("b_sur").value,
                            plate: plate.digest || undefined, settings };
+        // a camera whose track has ended cannot feed a trial: say so and stop,
+        // rather than logging stall after stall
+        const trkT = synthCode ? null : (stream && stream.getVideoTracks()[0]);
+        if (!synthCode && (!trkT || trkT.readyState !== "live")) {
+          status("the camera track has " + (trkT ? trkT.readyState : "gone") + " — the camera stopped streaming; Start camera again, then Apply & run", "bad");
+          camLine(); B.active = false; break;
+        }
+        B.lastError = null; B.curWins = [];
         const src = makeSource(msg, loopS);
         window.ocSource = src; window.ocLiveStats = synthCode ? null : liveStats;
         B.src = src; B.capped = false;
         const capTimer = setTimeout(() => { if (B.src === src) { B.capped = true; src.end(); } }, capS * 1000);
+        // the first photon session's symptom: a trial that never sees a frame —
+        // the window covered by the plate window, or the camera stopped
+        const wd = synthCode ? null : setTimeout(() => {
+          if (B.src === src && !(B.gstats.grabs > 0))
+            status("trial " + B.trial + ": no frames from the camera in 6 s — is this window unobscured, and is the preview above still moving? (the trial ends as stalled after 30 s)", "warn");
+        }, 6000);
         status("trial " + B.trial + " — " + label + " — running (cap " + capS + " s)", "ok");
         let log = null;
         try { log = await harvestDecode({ duration: synthCode ? loopS : Infinity }, null, { name: "bench:" + label + ":t" + B.trial }); }
-        catch (e) { status("trial " + B.trial + " failed: " + e.message, "bad"); console.error(e); }
-        clearTimeout(capTimer);
+        catch (e) { B.lastError = String((e && e.message) || e).slice(0, 300); status("trial " + B.trial + " failed: " + B.lastError, "bad"); console.error(e); }
+        clearTimeout(capTimer); if (wd) clearTimeout(wd);
         window.ocSource = null; window.ocLiveStats = null; window.ocSynth = null; B.sink = null; B.src = null;
         const row = summarize(log, B.capped);
         B.rows.push(row); renderTable(); postSession();

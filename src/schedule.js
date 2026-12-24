@@ -85,7 +85,15 @@
         span = HV().nextUnvisited(s.visited, 0, availF, c.chunkF, c.overlapF);
         kind = "sweep";
       }
-      if (!span) return null;
+      if (!span) {
+        // LIVE: nothing unvisited in what has arrived is not exhaustion — the
+        // camera is still running; wait for the next window's worth of frames.
+        // (The first camera trial, 2026-12-24: one frame at 484 s of camera
+        // time, the sweep found nothing past the skip, and the harvest quit
+        // "exhausted" eleven seconds in.)
+        if (c.live) return { wait: true, needF: Math.max(availF, lowF) + c.minWinF };
+        return null;
+      }
       f0 = span[0]; f1 = Math.min(span[1], availF);
       if (f0 >= lowF) break;
       if (f1 <= lowF) { forget(f0, lowF); continue; }   // wholly forgotten, and everything up to the mark with it

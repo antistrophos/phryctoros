@@ -484,11 +484,22 @@ async function main() {
     const quiet = (f0, f1) => S.schedObserve(s5, { f0, f1, kind: "grow" }, { lockedAny: false, added: 0, peelDone: false, bankLive: false, availF: 9000 });
     const q1 = quiet(300, 600), q2 = quiet(600, 900), q3 = quiet(900, 1200), q4 = quiet(1200, 1500);
     const deadOk = !q1.exit && !q2.exit && !q3.exit && q4.exit === true && s5.exitReason === "dead-air" && s5.deadF === 1200;
-    record("TR11 the scheduler: boot → one growth on a lock-less window (never marked visited) → the grown window → an overlap-padded sweep; a completed peel with a progressing bank holds exactly the budget then exits early; an exhausted run re-opens for the cure worklist (capped, in order) and exits when the peel validates; a live source that lacks the frames gets WAIT with the count needed; behind a live camera the forgotten stretch is skipped (marked visited, counted, a queued re-visit of it dropped) and the span moves up to the oldest retained frame; dead air is 30 s of decoded media without a lock, not availability running ahead",
-      flowOk && cureOk && liveOk && skipOk && deadOk,
+    // a live source whose arrived media is all visited is NOT exhausted — the
+    // camera is still running, so the answer is WAIT for the next window's
+    // worth; a recording in the same state is done (the first camera trial:
+    // one frame at 484 s, nothing to sweep past the skip, "exhausted" in 11 s)
+    const s6 = S.schedCreate(Object.assign({}, cfg, { live: true }));
+    s6.queue.length = 0; s6.visited.push([0, 300]);
+    const w6 = S.schedNext(s6, null, 300, 0);
+    const s7 = S.schedCreate(Object.assign({}, cfg, { live: false }));
+    s7.queue.length = 0; s7.visited.push([0, 300]);
+    const w7 = S.schedNext(s7, null, 300, 0);
+    const liveEmptyOk = !!(w6 && w6.wait && w6.needF === 300 + s6.cfg.minWinF) && w7 === null;
+    record("TR11 the scheduler: boot → one growth on a lock-less window (never marked visited) → the grown window → an overlap-padded sweep; a completed peel with a progressing bank holds exactly the budget then exits early; an exhausted run re-opens for the cure worklist (capped, in order) and exits when the peel validates; a live source that lacks the frames gets WAIT with the count needed; behind a live camera the forgotten stretch is skipped (marked visited, counted, a queued re-visit of it dropped) and the span moves up to the oldest retained frame; dead air is 30 s of decoded media without a lock, not availability running ahead; a live source with nothing unvisited in what has arrived WAITS for the next window's worth where a recording is exhausted",
+      flowOk && cureOk && liveOk && skipOk && deadOk && liveEmptyOk,
       "flow " + trail.join(" ") + " holds " + holds + " exit " + sum.exit + " · cure " + queued + "/" + s2.cures + " " + s2.exitReason +
       " · live wait " + JSON.stringify(wl) + " · skip " + skipOk + " " + JSON.stringify(w4) + " " + JSON.stringify(skips4) + " then " + JSON.stringify(w4b) +
-      " · dead " + deadOk + " (deadF " + s5.deadF + ", " + s5.exitReason + ")");
+      " · dead " + deadOk + " (deadF " + s5.deadF + ", " + s5.exitReason + ") · live-empty waits " + liveEmptyOk + " " + JSON.stringify(w6) + " rec " + JSON.stringify(w7));
   }
 
   // ——— TR12: the source interface — recording, synthetic-live, the live ring buffer ———
@@ -529,6 +540,17 @@ async function main() {
     // a synthetic-live source with retention forgets the same way
     const synR = SRC.sourceSynth(60, (tA, tB) => ({ frames: [], seeks: 0, fBase: Math.round(tA * 30) }), { live: true, retentionS: 30, latencyS: 0 });
     const retainOk = synR.oldestS() === 0 && typeof synR.oldestS === "function";
+    // the ring buffer hands out COPIES: a window's pixel buffers go to the
+    // decode worker by transfer, which detaches them, and the buffer's own
+    // frames must survive for the overlap pad, a grown retry, a cure
+    const live3 = SRC.sourceLive(30, { looks: 1 });
+    const own = new Uint8Array(16); own[3] = 7;
+    live3.push({ t: 0.5, img: { w: 4, h: 4, data: own, norm: 255 } });
+    const h1 = live3.window(0, 1).frames[0].img;
+    const distinct = h1.data.buffer !== own.buffer && h1.data[3] === 7 && h1.w === 4 && h1.norm === 255;
+    try { structuredClone(h1.data.buffer, { transfer: [h1.data.buffer] }); } catch (e) {}   // detach the handed-out copy, as the worker would
+    const h2 = live3.window(0, 1).frames[0].img;
+    const copyOk = distinct && own.byteLength === 16 && h2.data.byteLength === 16 && h2.data[3] === 7;
     // synthetic live: availability rides the wall clock at the emission rate.
     // Compared against the MEASURED elapsed time, not an assumed sleep — a
     // background tab's throttled timers stretch a 120-ms sleep to tens of
@@ -541,11 +563,11 @@ async function main() {
     const a1 = syn.availS();
     const synOk = syn.live && a0 < 0.05 && a1 > a0 && Math.abs(a1 - Math.min(10, elapsed)) < 0.05 &&
       (elapsed >= 10 ? syn.ended === true : syn.ended === false);
-    record("TR12 the source interface: a recording exists at once; the live ring buffer maps media time to local emission indices at the emission rate (≤2 looks per frame), reports grabs not seeks, waitFor resolves only once the frames have arrived, the oldest retained frame is reported, and a wait with no new frame for stallS resolves false while the source still runs; a synthetic-live source advances its availability on the wall clock and can forget like the ring buffer",
-      recOk && liveOk && waitOk && endOk && synOk && oldestOk && stallOk && retainOk,
+    record("TR12 the source interface: a recording exists at once; the live ring buffer maps media time to local emission indices at the emission rate (≤2 looks per frame), reports grabs not seeks, waitFor resolves only once the frames have arrived, the oldest retained frame is reported, and a wait with no new frame for stallS resolves false while the source still runs; a synthetic-live source advances its availability on the wall clock and can forget like the ring buffer; a window hands out copies of the ring buffer's frames, so a transfer to the decode worker detaches nothing the buffer still holds",
+      recOk && liveOk && waitOk && endOk && synOk && oldestOk && stallOk && retainOk && copyOk,
       "rec " + recOk + " · live " + liveOk + " (idx " + Math.min.apply(null, idxs) + ".." + Math.max.apply(null, idxs) + ", " + lw.frames.length + " frames) · wait " + waitOk +
       " · end " + endOk + " · synth-live " + synOk + " (" + a0.toFixed(3) + "→" + a1.toFixed(3) + ")" +
-      " · oldest " + oldestOk + " (" + live2.oldestS().toFixed(2) + ") · stall " + stallOk + " · retain " + retainOk);
+      " · oldest " + oldestOk + " (" + live2.oldestS().toFixed(2) + ") · stall " + stallOk + " · retain " + retainOk + " · copies " + copyOk);
   }
 }
 

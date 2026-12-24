@@ -149,8 +149,15 @@ on the right half of the screen; keep the receiver on the left, both visible
 (a hidden window is throttled). Click inside the plate window once: that click
 is the operator's consent to emit, and the photosensitivity notice is on it.
 After that, every **Apply & run** in the bench re-arms the plate without another
-click. Point the camera at the plate, pick it in the metadata row, and set the
-body as you want it (auto, or manual); the bench never touches the camera.
+click. Point the camera at the plate and pick it and its size in the metadata
+row (1920×1080 for the α6700). **Apply & run** starts the camera, or restarts
+it, at the emission's capture fps, so a camera started earlier at 30 fps does
+not ride into the trials; the panel's camera line says what it delivers and
+flags a rate or size below what the emission wants. Set the body as you want
+it, auto or manual: the bench never touches exposure. The camera preview must
+keep moving and this window must stay unobscured by the plate window; a trial
+that sees no frames for 30 s ends as stalled, and a camera whose track has
+ended stops the run with a message.
 
 The knobs are the settings string's keys (D-ring code, profile, tiling, corners,
 loop, payload) and an **overlay**: dotted profile paths applied after the code
@@ -174,7 +181,9 @@ beacon, media skipped, the plate's rendered fps, the camera's mode. Trials
 repeat until **Stop** or the trial count. The rows post to
 `harness/results/bench-<stamp>.json` as they land, and each row names the full
 harvest log it came from (`log_name`), which carries the overlay and the plate's
-digest under `bench`. A trial whose plate row says STALLED is not evidence.
+digest under `bench`. A trial whose harvest raised an error carries the error
+text and whatever windows it had decoded; one whose plate row says STALLED is
+not evidence.
 
 Changing the code resets the knobs to the new preset and drops the overlay keys
 they own; keys typed by hand for other fields stay. The bench is a harness

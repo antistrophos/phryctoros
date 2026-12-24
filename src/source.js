@@ -116,7 +116,14 @@
           var idx = Math.floor(fr.t * emitFps) - fBase;
           if ((perIdx[idx] || 0) >= looks) continue;
           perIdx[idx] = (perIdx[idx] || 0) + 1;
-          frames.push({ f: idx, img: fr.img });
+          // A COPY, never the buffer's own frame: the decode worker takes a
+          // window's pixel buffers by TRANSFER (zero-copy), which detaches
+          // them — and the ring buffer must keep its frames for the overlap
+          // pad, a grown retry, a cure. The first camera trial (2026-12-24)
+          // threw on a retry over detached frames; the twins never could,
+          // since they render every window fresh.
+          var img = fr.img;
+          frames.push({ f: idx, img: img && img.data && img.data.slice ? { w: img.w, h: img.h, norm: img.norm, data: img.data.slice() } : img });
         }
         return { frames: frames, seeks: 0, grabs: frames.length, fBase: fBase };
       },
