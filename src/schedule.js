@@ -70,7 +70,13 @@
       var q = s.queue.shift();
       if (q.f1 <= lowF) { forget(q.f0, q.f1, q.kind); continue; }
       var qf0 = q.f0, qf1 = q.f1;
-      if (qf0 < lowF) { forget(qf0, lowF); qf0 = lowF; }
+      if (qf0 < lowF) {
+        forget(qf0, lowF); qf0 = lowF;
+        // the floor holds after the clamp: what the mark took, the far end
+        // gives back — a 2-s remainder decodes nothing (the third photon
+        // session's trial 5, windows 2 and 3). A cure re-visits its own span.
+        if (q.kind !== "cure" && qf1 - qf0 < c.minWinF) qf1 = qf0 + c.minWinF;
+      }
       if (c.live && qf1 > availF) {
         if (availF - qf0 < c.minWinF) { s.queue.unshift({ f0: qf0, f1: qf1, kind: q.kind, ep: q.ep }); return { wait: true, needF: qf0 + c.minWinF }; }
         qf1 = availF;
@@ -98,12 +104,16 @@
       if (f0 >= lowF) break;
       if (f1 <= lowF) { forget(f0, lowF); continue; }   // wholly forgotten, and everything up to the mark with it
       forget(f0, lowF); f0 = lowF;
+      if (f1 - f0 < c.minWinF) f1 = Math.min(f0 + c.minWinF, availF);   // the floor holds after the clamp
       break;
     }
     if (tries >= 64) return null;
-    if (f1 - f0 < Math.round(2 * c.R) && f1 - f0 < c.minWinF) {
+    if (f1 - f0 < c.minWinF) {
+      // LIVE: the floor holds — a window short of it is waited for, never
+      // decoded short. A recording's short tail is still decoded unless it
+      // is under 2 s.
       if (c.live) return { wait: true, needF: f0 + c.minWinF };
-      return null;
+      if (f1 - f0 < Math.round(2 * c.R)) return null;
     }
     return { f0: f0, f1: f1, kind: kind };
   }
@@ -134,8 +144,11 @@
     // Adaptive growth (run-1's lock-failure lesson): a window that locks
     // NOTHING gets one doubled retry before its stretch is declared dead;
     // the failed window is NOT marked visited (the grown one marks both).
-    // Cure windows are re-visits by construction and never grow.
-    if (!obs.lockedAny && !obs.peelDone && !s.grown[win.f0] && win.f1 < availF && win.kind !== "cure" && win.kind !== "grow") {
+    // Cure windows are re-visits by construction and never grow. Neither
+    // does an EMPTY stage (obs.noEmitter: no plate registered in any frame):
+    // more frames of nothing cannot lock, and on the field laptop they cost
+    // the registration minutes (the third photon session's trials 2–4).
+    if (!obs.lockedAny && !obs.peelDone && !obs.noEmitter && !s.grown[win.f0] && win.f1 < availF && win.kind !== "cure" && win.kind !== "grow") {
       s.grown[win.f0] = 1;
       var g1 = Math.min(win.f0 + 2 * (win.f1 - win.f0), availF);
       s.queue.unshift({ f0: win.f0, f1: g1, kind: "grow" });

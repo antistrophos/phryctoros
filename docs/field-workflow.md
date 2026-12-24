@@ -159,7 +159,11 @@ flags a rate or size below what the emission wants. Set the body as you want
 it, auto or manual: the bench never touches exposure. The camera preview must
 keep moving and this window must stay unobscured by the plate window; a trial
 that sees no frames for 30 s ends as stalled, and a camera whose track has
-ended stops the run with a message. The camera's frames are read off the main
+ended stops the run with a message. A live window is probed before it is
+decoded: three frames across it are registered alone, and a window in which
+no plate appears is reported empty at once rather than searched frame by
+frame (an empty 10-second window once cost the field laptop nine minutes), and
+the scheduler does not grow it. The camera's frames are read off the main
 thread where the browser allows it (a worker takes the luma plane straight
 from the track; the gauge says `grab worker` and the rate), else by a canvas
 grab on the page (`grab canvas`), which on a small machine costs the plate and
@@ -181,8 +185,9 @@ screen is a distance lever that needs no tripod move, and the surround is what
 the camera's exposure sees around the plate.
 
 **Apply & run** arms both sides and runs trials: each trial is a live harvest
-on a fresh store, capped by the trial cap or ended by the driver (payload
-validated, dead air, camera stopped), and lands as one row — time to lock, time
+on a fresh store, capped by the trial cap (the source ends and the harvest
+stops at the next window boundary; the row's exit says `capped`) or ended by
+the driver (payload validated, dead air, camera stopped), and lands as one row — time to lock, time
 to payload, windows locked, blocks recovered, mean SNR per ring and for the
 beacon, media skipped, the plate's rendered fps, the camera's mode. Trials
 repeat until **Stop** or the trial count. The rows post to

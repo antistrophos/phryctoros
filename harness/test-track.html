@@ -495,11 +495,33 @@ async function main() {
     s7.queue.length = 0; s7.visited.push([0, 300]);
     const w7 = S.schedNext(s7, null, 300, 0);
     const liveEmptyOk = !!(w6 && w6.wait && w6.needF === 300 + s6.cfg.minWinF) && w7 === null;
-    record("TR11 the scheduler: boot → one growth on a lock-less window (never marked visited) → the grown window → an overlap-padded sweep; a completed peel with a progressing bank holds exactly the budget then exits early; an exhausted run re-opens for the cure worklist (capped, in order) and exits when the peel validates; a live source that lacks the frames gets WAIT with the count needed; behind a live camera the forgotten stretch is skipped (marked visited, counted, a queued re-visit of it dropped) and the span moves up to the oldest retained frame; dead air is 30 s of decoded media without a lock, not availability running ahead; a live source with nothing unvisited in what has arrived WAITS for the next window's worth where a recording is exhausted",
-      flowOk && cureOk && liveOk && skipOk && deadOk && liveEmptyOk,
+    // the floor holds after a clamp: a queued live window that the oldest-
+    // retained mark cuts to a 2-s remainder is extended back to minWinF (or
+    // waited for when the frames are not there yet); a cure keeps its span
+    const s8 = S.schedCreate(Object.assign({}, cfg, { live: true }));
+    s8.queue.length = 0; s8.queue.push({ f0: 0, f1: 300, kind: "plan" });
+    const w8 = S.schedNext(s8, null, 2000, 240);           // 240 is the mark: 60 frames would remain
+    const s9 = S.schedCreate(Object.assign({}, cfg, { live: true }));
+    s9.queue.length = 0; s9.queue.push({ f0: 0, f1: 300, kind: "plan" });
+    const w9 = S.schedNext(s9, null, 400, 240);            // extended to 480, but only 400 exist → wait
+    const s10 = S.schedCreate(Object.assign({}, cfg, { live: true }));
+    s10.queue.length = 0; s10.queue.push({ f0: 0, f1: 300, kind: "cure", ep: 1 });
+    const w10 = S.schedNext(s10, null, 2000, 240);         // a cure keeps its own remainder
+    const floorOk = !!(w8 && !w8.wait && w8.f0 === 240 && w8.f1 === 240 + cfg.minWinF) &&
+                    !!(w9 && w9.wait && w9.needF === 240 + cfg.minWinF) &&
+                    !!(w10 && !w10.wait && w10.f0 === 240 && w10.f1 === 300 && w10.kind === "cure");
+    // an empty stage never grows: a lock-less window that registered no plate
+    // in any frame is marked visited and the planner moves on
+    const s11 = S.schedCreate(Object.assign({}, cfg, { live: true }));
+    const b11 = S.schedNext(s11, null, 9000, 0);
+    const v11 = S.schedObserve(s11, b11, { lockedAny: false, added: 0, peelDone: false, bankLive: false, availF: 9000, noEmitter: true });
+    const noEmitterOk = !v11.grew && s11.queue.length === 0 && s11.visited.some(sp => sp[0] <= b11.f0 && sp[1] >= b11.f1);
+    record("TR11 the scheduler: boot → one growth on a lock-less window (never marked visited) → the grown window → an overlap-padded sweep; a completed peel with a progressing bank holds exactly the budget then exits early; an exhausted run re-opens for the cure worklist (capped, in order) and exits when the peel validates; a live source that lacks the frames gets WAIT with the count needed; behind a live camera the forgotten stretch is skipped (marked visited, counted, a queued re-visit of it dropped) and the span moves up to the oldest retained frame; dead air is 30 s of decoded media without a lock, not availability running ahead; a live source with nothing unvisited in what has arrived WAITS for the next window's worth where a recording is exhausted; the window floor holds after a clamp (extended, or waited for; a cure keeps its span); an empty stage never grows",
+      flowOk && cureOk && liveOk && skipOk && deadOk && liveEmptyOk && floorOk && noEmitterOk,
       "flow " + trail.join(" ") + " holds " + holds + " exit " + sum.exit + " · cure " + queued + "/" + s2.cures + " " + s2.exitReason +
       " · live wait " + JSON.stringify(wl) + " · skip " + skipOk + " " + JSON.stringify(w4) + " " + JSON.stringify(skips4) + " then " + JSON.stringify(w4b) +
-      " · dead " + deadOk + " (deadF " + s5.deadF + ", " + s5.exitReason + ") · live-empty waits " + liveEmptyOk + " " + JSON.stringify(w6) + " rec " + JSON.stringify(w7));
+      " · dead " + deadOk + " (deadF " + s5.deadF + ", " + s5.exitReason + ") · live-empty waits " + liveEmptyOk + " " + JSON.stringify(w6) + " rec " + JSON.stringify(w7) +
+      " · floor " + floorOk + " " + JSON.stringify(w8) + " " + JSON.stringify(w9) + " " + JSON.stringify(w10) + " · no-emitter no growth " + noEmitterOk);
   }
 
   // ——— TR12: the source interface — recording, synthetic-live, the live ring buffer ———

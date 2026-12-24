@@ -881,6 +881,12 @@ async function harvestDecode(v, geo, file) {
   });
   let curePoses = null;
   while (true) {
+    // THE HARNESS STOP (the bench's trial cap, with teeth): a hook that says
+    // stop ends the harvest at the next window boundary. A source that has
+    // merely ended still leaves its last 30 s in the ring buffer, and a slow
+    // decoder chewed on them for twenty minutes past one cap (the second
+    // photon session, trials 2–4).
+    if (window.ocHarvestStop && window.ocHarvestStop()) { OC.schedule.schedStop(sched, "capped"); break; }
     // what exists so far: the whole clip for a recording, the ring buffer's
     // high-water mark for live (the planner's horizon follows it)
     const availF = source.live ? Math.round(source.availS() * R) : durF;
@@ -965,10 +971,35 @@ async function harvestDecode(v, geo, file) {
     // one live announced context, ask the beacon channel to confirm its tag
     // between envelope seals.
     const liveTags = Object.keys(st.contexts).filter(t => st.contexts[t].state !== "clipped");
+    const isV3h = !!(profile.bands && profile.plate);
+    const copyFrames = (frs) => frs.map(fr => ({ f: fr.f, img: { w: fr.img.w, h: fr.img.h, norm: fr.img.norm, data: fr.img.data.slice() } }));
+    // Frames go to the decode worker by TRANSFER and come back detached, so
+    // a retry under the track's pose (below) needs copies made BEFORE the
+    // first decode — taken only when a retry is possible, i.e. the track
+    // holds a pose. Trials 1 and 7 of the third photon session died here:
+    // "ArrayBuffer at index 0 is already detached".
+    const retryFrames = OC.track.trackPoses(track).length ? copyFrames(cap.frames) : null;
+    // THE LIVE PROBE: a window where the plate is not in view costs the
+    // registration its exhaustive search on every frame — five to nine
+    // minutes for a 10-s window on the field laptop (the third photon
+    // session's trials 2–4, while the rig was being arranged). A live window
+    // is probed first: three frames across it, registered alone. No emitter
+    // in all three → the window is reported empty without the full decode,
+    // and the scheduler moves on without growing it.
+    let probeEmpty = null;
+    if (source.live && cap.frames.length >= 6) {
+      setStatus("harvest w" + wrun + ": probing for the plate…", "warn");
+      const pick = [0, Math.floor(cap.frames.length / 2), cap.frames.length - 1].map(i => cap.frames[i]);
+      const probe = await decodeAsync(copyFrames(pick), profile, {
+        aligned: false, handheld: $("m_hand").checked, loopSeconds: +$("m_loop").value || 60,
+        mirror: { receive: false }, maxEmitters: isV3h ? 6 : 4, payload: false,
+        plateSolve: isV3h && $("m_solve").checked, beacon: false
+      });
+      if (probe && probe.error && /^no emitter found/.test(probe.error)) probeEmpty = probe.error + " (probed 3 frames)";
+    }
     setStatus("harvest w" + wrun + ": decoding " + cap.frames.length + " frames" +
       (getWorker() ? " (off-thread)" : "") + "…", "warn");
-    const isV3h = !!(profile.bands && profile.plate);
-    const decodeP = decodeAsync(cap.frames, profile, {
+    const decodeP = probeEmpty ? Promise.resolve({ error: probeEmpty, probed: true }) : decodeAsync(cap.frames, profile, {
       aligned: false, handheld: $("m_hand").checked,
       loopSeconds: +$("m_loop").value || 60,
       mirror: { receive: false },
@@ -1028,10 +1059,10 @@ async function harvestDecode(v, geo, file) {
     // nothing retries once under the track's adopted poses — the prior
     // seeds, the per-frame solve re-earns. An occlusion or blur stretch
     // stops costing the whole window.
-    if (res.error && OC.track.trackPoses(track).length) {
+    if (res.error && !res.probed && retryFrames) {
       const poses = OC.track.trackPoses(track);
       setStatus("harvest w" + wrun + ": no registration — retrying under the track's pose…", "warn");
-      const res2 = await decodeAsync(cap.frames, profile, {
+      const res2 = await decodeAsync(retryFrames, profile, {
         aligned: false, handheld: $("m_hand").checked,
         loopSeconds: +$("m_loop").value || 60, mirror: { receive: false },
         maxEmitters: isV3h ? 6 : 4, payload: true,
@@ -1174,7 +1205,9 @@ async function harvestDecode(v, geo, file) {
     const verdict = OC.schedule.schedObserve(sched, win, {
       lockedAny, added: wRec.added || 0, peelDone: pa.any && pa.allOk,
       bankLive: (pa.any && pa.allOk) ? bankLiveNow(wf1 / R) : false,
-      availF: source.live ? Math.round(source.availS() * R) : durF
+      availF: source.live ? Math.round(source.availS() * R) : durF,
+      // an empty stage is not a lock failure: growth cannot help it
+      noEmitter: !!(res.error && /^no emitter found/.test(res.error))
     });
     // the event stream: this window, then the receipts it produced
     fieldLog.events.push({ ev: "window", w: wrun, t0: +(wf0 / R).toFixed(1), t1: +(wf1 / R).toFixed(1), kind: win.kind,
@@ -2289,8 +2322,12 @@ window.ocIntakeReady = (async function () {
         B.lastError = null; B.curWins = [];
         const src = makeSource(msg, loopS);
         window.ocSource = src; window.ocLiveStats = synthCode ? null : liveStats;
-        B.src = src; B.capped = false;
-        const capTimer = setTimeout(() => { if (B.src === src) { B.capped = true; src.end(); } }, capS * 1000);
+        B.src = src; B.capped = false; B.capHit = false;
+        // the cap with teeth: end the source AND tell the harvest to stop at
+        // the next window boundary (a slow decoder once chewed twenty
+        // minutes on the ring buffer's remainder past the cap)
+        window.ocHarvestStop = () => B.capHit;
+        const capTimer = setTimeout(() => { if (B.src === src) { B.capped = true; B.capHit = true; src.end(); status("trial " + B.trial + ": cap reached — ending at the next window boundary", "warn"); } }, capS * 1000);
         // the first photon session's symptom: a trial that never sees a frame —
         // the window covered by the plate window, or the camera stopped
         const wd = synthCode ? null : setTimeout(() => {
@@ -2302,6 +2339,7 @@ window.ocIntakeReady = (async function () {
         try { log = await harvestDecode({ duration: synthCode ? loopS : Infinity }, null, { name: "bench:" + label + ":t" + B.trial }); }
         catch (e) { B.lastError = String((e && e.message) || e).slice(0, 300); status("trial " + B.trial + " failed: " + B.lastError, "bad"); console.error(e); }
         clearTimeout(capTimer); if (wd) clearTimeout(wd);
+        window.ocHarvestStop = null;
         window.ocSource = null; window.ocLiveStats = null; window.ocSynth = null; B.sink = null; B.src = null;
         const row = summarize(log, B.capped);
         B.rows.push(row); renderTable(); postSession();
