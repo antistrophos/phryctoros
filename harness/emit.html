@@ -588,7 +588,13 @@ function renderV3(now) {
   const freezeF = Math.round(profile.countdown.freeze_s * fps);
   const fTot = Math.floor((now - t0) / 1000 * fps);
   const tl = OC.emission.timeline(profile, fTot);
-  if (fTot !== lastF) {
+  // MONOTONIC (2026-12-24, the first bench session on photons): the rAF
+  // timestamp is the vsync's, the ticker's is the moment it fires, and on a
+  // loaded main thread they straddle a frame boundary — the old `!==` then
+  // drew frame N−1 after frame N, a phase step backwards on the screen, and
+  // the HUD counted 41 "drawn" fps while 29% of frames were never shown. A
+  // frame index at or below the last drawn is simply not a new frame.
+  if (fTot > lastF) {
     if (lastF >= 0 && fTot > lastF + 1) skippedF += fTot - lastF - 1;
     lastF = fTot; drawn++;
     fpsWindow.push(now);
@@ -1150,11 +1156,13 @@ function ocArmFromSettings(s, msg) {
   document.body.classList.add("bench");
   document.title = "plate — bench";
   const chan = ("BroadcastChannel" in window) ? new BroadcastChannel("oc-bench") : null;
-  const post = (m) => { if (chan) try { chan.postMessage(m); } catch (e) {} };
+  // every message names this window, so the bench can tell two plate windows apart
+  const plateId = Math.random().toString(36).slice(2, 8);
+  const post = (m) => { if (chan) try { chan.postMessage(Object.assign({ plate: plateId }, m)); } catch (e) {} };
   let clicked = false, pending = null, plateW = 0;
   const face = document.createElement("div");
   face.id = "benchArm";
-  face.innerHTML = "<div><b>Plate window</b> — armed by the bench.<br><br>" +
+  face.innerHTML = "<div><b>Plate window " + plateId + "</b> — armed by the bench.<br><br>" +
     "<span class='dim'>Photosensitivity: the emission is a rotating concentric pattern at low contrast. Nobody needs to watch it; the camera does.</span><br><br>" +
     "<b>Click here once to let this window emit.</b><br><span class='dim'>After that, every Apply in the bench re-arms it without another click. Keep this window visible; a hidden window is throttled.</span></div>";
   document.body.appendChild(face);

@@ -150,6 +150,7 @@ The field pages check themselves when opened with `?selftest=1` and post
 | `orders.html?selftest=1` | the ticket matcher and completion logic (5) |
 | `emit.html?settings=<string>&selftest=1` | the profile validates as armed, and the settings string round-trips exactly (2) |
 | `emit.html?bench=1&selftest=1` | the plate window: an arm over the bench channel emits with the overlay in the profile and in its reported digest, the look applies, stop stops, a re-arm without an overlay restores the code's preset, and an overlay that breaks the profile is refused with the validator's reason (8); posts `emit-bench-selftest.json` |
+| `receive.html?bench=1&grabtest=1` | the camera grabber on a synthetic 1080p60 canvas stream: 640×360 luma frames at the stream's rate, increasing timestamps, a painted gray at its luma, the worker path where the browser has it (6); posts `grab-selftest.json` |
 
 The registry and order window need the server, and a few seconds to post. The
 runner takes a `results` field on a suite job when a lane posts under a name

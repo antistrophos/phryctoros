@@ -9738,56 +9738,111 @@ $("capBtn").onclick = () => {
    are full-frame 640-px luma (the recording path's pre-scan crop is a later
    refinement for live); retention 30 s covers the scheduler's lag. Stop ends
    the source: the driver drains what remains and exits. */
+/* THE GRABBER (2026-12-24, after the first photon session): camera frames →
+   640-px luma frames stamped with the capture's own clock, OFF the main
+   thread when the browser allows. A MediaStreamTrackProcessor turns the
+   camera track into VideoFrames; its readable stream is transferred to
+   grab-worker.js, which copies each frame once, box-downsamples its luma
+   plane, and posts one Uint8 frame back by transfer. The main thread only
+   pushes into the ring buffer. Without the API (or under file://) the old
+   canvas grab runs here: drawImage + getImageData per presented frame.
+   Why: the canvas grab at 1080p60 held the main thread so hard that the
+   plate window sharing its process skipped 29% of its frames and the grab
+   itself managed 27 of 60 — no carrier survives that on either side.
+   `onFrame(t, img)` gets seconds on the camera's clock (normalize to the
+   first frame yourself) and { w, h, data, norm }. Returns { mode, frames,
+   src, fmt, error, stop }. */
+function ocGrabber(stream, video, onFrame, opts) {
+  opts = opts || {};
+  const targetW = opts.targetW || 640;
+  let stopped = false;
+  const track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+  if (track && window.MediaStreamTrackProcessor && window.Worker && location.protocol !== "file:" && !opts.canvasOnly) {
+    try {
+      const proc = new MediaStreamTrackProcessor({ track });
+      const w = new Worker("grab-worker.js");
+      const g = { mode: "worker", frames: 0, src: null, fmt: null, error: null, ms: null,
+        stop() { if (stopped) return; stopped = true; try { w.postMessage({ stop: true }); } catch (e) {} setTimeout(() => { try { w.terminate(); } catch (e) {} }, 300); } };
+      w.onmessage = (ev) => {
+        const m = ev.data || {};
+        if (m.error) { g.error = m.error; if (opts.onError) opts.onError(m.error); return; }
+        if (m.ended || stopped || !m.data) return;
+        g.frames++; g.src = m.src; g.fmt = m.fmt;
+        if (m.ms != null) g.ms = g.ms === null ? m.ms : +(g.ms * 0.95 + m.ms * 0.05).toFixed(1);   // the worker's cost per frame, smoothed
+        onFrame(m.t, { w: m.w, h: m.h, data: new Uint8Array(m.data), norm: 255 });
+      };
+      w.onerror = (ev) => { g.error = String((ev && ev.message) || "grab worker failed"); if (opts.onError) opts.onError(g.error); };
+      w.postMessage({ readable: proc.readable, targetW }, [proc.readable]);
+      return g;
+    } catch (e) { /* fall through to the canvas grab */ }
+  }
+  const v = video;
+  const W = targetW, H = Math.round(targetW * v.videoHeight / v.videoWidth) || Math.round(targetW * 9 / 16);
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  const t0Wall = performance.now();
+  const g = { mode: "canvas", frames: 0, src: v.videoWidth + "×" + v.videoHeight, fmt: "canvas", error: null, ms: null, stop() { stopped = true; } };
+  const grab = (now, meta) => {
+    if (stopped) return;
+    const t = meta ? meta.mediaTime : (now - t0Wall) / 1000;
+    const tA = performance.now();
+    ctx.drawImage(v, 0, 0, W, H);
+    const img = toLumFromCanvas(ctx, W, H);
+    const ms = performance.now() - tA;
+    g.ms = g.ms === null ? +ms.toFixed(1) : +(g.ms * 0.95 + ms * 0.05).toFixed(1);   // the main thread's cost per frame
+    g.frames++;
+    onFrame(t, img);
+    if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(grab); else requestAnimationFrame(grab);
+  };
+  if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(grab); else requestAnimationFrame(grab);
+  return g;
+}
+
 let liveSrc = null, liveGrabbing = false;
 $("liveBtn").onclick = async () => {
   const v = $("vid");
   if (!v.srcObject) { setStatus("start the camera first", "warn"); return; }
   if (!payloadMode()) { setStatus("live harvest needs a “+ payload” profile", "bad"); return; }
   const R = currentProfile().frame_rate_hz;
-  const W = 640, H = Math.round(640 * v.videoHeight / v.videoWidth) || 360;
-  const c = document.createElement("canvas"); c.width = W; c.height = H;
-  const ctx = c.getContext("2d", { willReadFrequently: true });
   liveSrc = OC.source.sourceLive(R, { retentionS: 30, looks: 2 });
   liveGrabbing = true;
   $("liveBtn").disabled = true; $("liveStopBtn").disabled = false;
-  const t0Wall = performance.now();
   // The capture's own receipt — frames grabbed, the rate they arrived at,
-  // the ring buffer's size — shown once a second and logged with the final.
-  // The live take prices these.
-  const stats = { grabs: 0, t0: null, tLast: null, nextGauge: 0 };
-  // Media time on a camera element is the CAMERA'S uptime (minutes, if the
-  // camera was started before the harvest); the harvest's axis starts at its
-  // first frame, or the scheduler "skips" the camera's whole past first.
-  let tBase = null;
+  // the ring buffer's size, the grab's mode — shown once a second and logged
+  // with the final. The live take prices these.
+  const stats = { grabs: 0, t0: null, tLast: null, nextGauge: 0, W: 640, H: 360 };
+  // The camera's clock is its uptime (minutes, if the camera was started
+  // before the harvest); the harvest's axis starts at its first frame, or
+  // the scheduler "skips" the camera's whole past first.
+  let tBase = null, grabber = null;
   const liveStats = () => ({
     grabs: stats.grabs,
     span_s: stats.t0 === null ? 0 : +(stats.tLast - stats.t0).toFixed(1),
     fps: stats.grabs > 1 && stats.tLast > stats.t0 ? +((stats.grabs - 1) / (stats.tLast - stats.t0)).toFixed(1) : null,
-    buffered: liveSrc.buffered(), frame_px: W + "×" + H,
-    buffer_mb: +((liveSrc.buffered() * W * H) / 1048576).toFixed(0)
+    buffered: liveSrc.buffered(), frame_px: stats.W + "×" + stats.H,
+    buffer_mb: +((liveSrc.buffered() * stats.W * stats.H) / 1048576).toFixed(0),
+    grab: grabber ? grabber.mode : undefined, grab_src: grabber ? grabber.src : undefined, grab_fmt: grabber ? grabber.fmt : undefined, grab_ms: grabber ? grabber.ms : undefined
   });
   window.ocLiveStats = liveStats;
-  const grab = (now, meta) => {
+  grabber = ocGrabber(stream, v, (tm, img) => {
     if (!liveGrabbing) return;
-    const tm = meta ? meta.mediaTime : (now - t0Wall) / 1000;
     if (tBase === null) tBase = tm;
     const t = tm - tBase;
-    ctx.drawImage(v, 0, 0, W, H);
-    liveSrc.push({ t, img: toLumFromCanvas(ctx, W, H) });
+    stats.W = img.w; stats.H = img.h;
+    liveSrc.push({ t, img });
     stats.grabs++; if (stats.t0 === null) stats.t0 = t; stats.tLast = t;
+    const now = performance.now();
     if (now >= stats.nextGauge && $("liveGauge")) {
       stats.nextGauge = now + 1000;
       const ls = liveStats();
-      $("liveGauge").textContent = "live: " + (ls.fps === null ? "…" : ls.fps + " fps") + " · " + ls.buffered + " frames buffered (" + ls.buffer_mb + " MB)";
+      $("liveGauge").textContent = "live: " + (ls.fps === null ? "…" : ls.fps + " fps") + " · " + ls.buffered + " frames buffered (" + ls.buffer_mb + " MB) · grab " + ls.grab;
     }
-    if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(grab); else requestAnimationFrame(grab);
-  };
-  if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(grab); else requestAnimationFrame(grab);
+  }, { onError: (err) => setStatus("grab worker: " + err, "bad") });
   window.ocSource = liveSrc;
-  setStatus("live harvest — the receiver follows the camera; Stop live to end", "ok");
+  setStatus("live harvest — the receiver follows the camera (grab: " + grabber.mode + "); Stop live to end", "ok");
   try { await harvestDecode({ duration: Infinity }, null, { name: "camera-live" }); }
   catch (e) { setStatus("live harvest failed: " + e.message, "bad"); console.error(e); }
-  finally { liveGrabbing = false; window.ocSource = null; window.ocLiveStats = null; $("liveBtn").disabled = false; $("liveStopBtn").disabled = true; }
+  finally { liveGrabbing = false; if (grabber) grabber.stop(); window.ocSource = null; window.ocLiveStats = null; $("liveBtn").disabled = false; $("liveStopBtn").disabled = true; }
 };
 $("liveStopBtn").onclick = () => { liveGrabbing = false; if (liveSrc) liveSrc.end(); };
 
@@ -11276,13 +11331,29 @@ window.ocIntakeReady = (async function () {
   // ——— the plate window and its channel ———
   $("b_open").onclick = () => {
     const w = Math.floor(screen.availWidth / 2), h = Math.max(400, screen.availHeight - 60);
-    B.win = window.open("emit.html?bench=1", "oc-plate", "popup=yes,width=" + w + ",height=" + h + ",left=" + w + ",top=0");
+    // noopener: a browsing context of its own, so the browser can give the
+    // plate a renderer process — and a main thread — of its own. The first
+    // photon session's plate shared the receiver's thread and skipped 29% of
+    // its frames. The channel does not care which process answers.
+    window.open("emit.html?bench=1", "oc-plate", "popup=yes,noopener=yes,width=" + w + ",height=" + h + ",left=" + w + ",top=0");
     plateText("plate: opening — click inside it once to let it emit");
   };
   $("b_ping").onclick = () => post({ type: "ping", id: "ping" });
+  // Every plate message names its window; a heartbeat arrives once a second
+  // while one is open. The Open button sleeps while a plate is alive (with
+  // noopener the bench cannot find an existing window by name, so a second
+  // click would open a second plate — and two plates both answer every arm).
+  B.plates = {};
+  setInterval(() => {
+    const now = Date.now(), live = Object.keys(B.plates).filter(id => now - B.plates[id] < 3500);
+    $("b_open").disabled = live.length > 0;
+    $("b_open").title = live.length ? "a plate window is open: " + live.join(", ") : "";
+    if (live.length > 1) status("TWO plate windows are answering (" + live.join(", ") + ") — close one: both emit, and both answer every arm", "bad");
+  }, 1000);
   if (chan) chan.onmessage = (ev) => {
     const m = ev.data || {};
-    if (m.type === "plate-hello") { B.plateSeen = true; plateText("plate: open — click inside it once to let it emit"); }
+    if (m.plate) B.plates[m.plate] = Date.now();
+    if (m.type === "plate-hello") { B.plateSeen = true; plateText("plate " + (m.plate || "") + ": open — click inside it once to let it emit"); }
     else if (m.type === "plate-state") {
       B.plateSeen = true; B.plateState = m;
       if (B.armWaiter && m.id === B.armId) B.armWaiter(m);
@@ -11310,43 +11381,41 @@ window.ocIntakeReady = (async function () {
     post({ type: "arm", id, settings, msg, overlay, plate_px: +$("b_px").value, surround: $("b_sur").value });
   });
 
-  // ——— the camera grab loop (the bench's own: it outlives trials, each trial gets a fresh ring buffer) ———
+  // ——— the camera grab (the bench's own: it outlives trials, each trial gets a fresh ring buffer) ———
+  // ocGrabber: the camera's frames off the main thread where the browser
+  // allows (grab-worker.js), else the canvas grab; restarted when the camera
+  // stream is a new one (Apply & run may have restarted the camera).
   function grabStart() {
-    if (B.grabbing) return;
-    const v = $("vid");
-    const W = 640, H = Math.round(640 * v.videoHeight / v.videoWidth) || 360;
-    const c = document.createElement("canvas"); c.width = W; c.height = H;
-    const ctx = c.getContext("2d", { willReadFrequently: true });
-    B.grabbing = true;
-    B.gstats.W = W; B.gstats.H = H; B.gstats.next = 0;
-    const t0Wall = performance.now();
-    const grab = (now, meta) => {
-      if (!B.grabbing) return;
-      const tm = meta ? meta.mediaTime : (now - t0Wall) / 1000;
+    if (B.grabber && B.grabStream === stream && !B.grabber.error) return;
+    if (B.grabber) { try { B.grabber.stop(); } catch (e) {} }
+    B.grabStream = stream;
+    B.gstats.next = 0;
+    B.grabber = ocGrabber(stream, $("vid"), (tm, img) => {
       if (B.sink && !B.sink.ended) {
-        // the trial's axis starts at its first frame — media time on a camera
-        // element is the camera's uptime, which would read as skipped media
+        // the trial's axis starts at its first frame — the camera's clock is
+        // its uptime, which would read as skipped media
         if (B.gstats.tBase === null || B.gstats.tBase === undefined) B.gstats.tBase = tm;
         const t = tm - B.gstats.tBase;
-        ctx.drawImage(v, 0, 0, W, H);
-        B.sink.push({ t, img: toLumFromCanvas(ctx, W, H) });
+        B.gstats.W = img.w; B.gstats.H = img.h;
+        B.sink.push({ t, img });
         const s = B.gstats; s.grabs = (s.grabs || 0) + 1; if (s.t0 == null) s.t0 = t; s.tLast = t;
       }
+      const now = performance.now();
       if (now >= B.gstats.next) {
         B.gstats.next = now + 1000;
         const ls = liveStats();
-        $("b_gauge").textContent = B.sink ? "camera: " + (ls.fps === null ? "…" : ls.fps + " fps") + " · " + ls.buffered + " frames buffered (" + ls.buffer_mb + " MB)" : "";
+        $("b_gauge").textContent = B.sink ? "camera: " + (ls.fps === null ? "…" : ls.fps + " fps") + " · " + ls.buffered + " frames buffered (" + ls.buffer_mb + " MB) · grab " + ls.grab + (ls.grab_src ? " from " + ls.grab_src + " " + (ls.grab_fmt || "") : "") + (ls.grab_ms != null ? " · " + ls.grab_ms + " ms/frame" : "") : "";
       }
-      if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(grab); else requestAnimationFrame(grab);
-    };
-    if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(grab); else requestAnimationFrame(grab);
+    }, { onError: (err) => status("grab worker: " + err + " — frames stop; Stop, reload, and try again", "bad") });
+    B.grabbing = true;
   }
   const liveStats = () => {
-    const s = B.gstats || {};
+    const s = B.gstats || {}, g = B.grabber;
     return { grabs: s.grabs || 0, span_s: s.t0 == null ? 0 : +(s.tLast - s.t0).toFixed(1),
       fps: s.grabs > 1 && s.tLast > s.t0 ? +((s.grabs - 1) / (s.tLast - s.t0)).toFixed(1) : null,
-      buffered: B.sink ? B.sink.buffered() : 0, frame_px: s.W + "×" + s.H,
-      buffer_mb: B.sink && s.W ? +((B.sink.buffered() * s.W * s.H) / 1048576).toFixed(0) : 0 };
+      buffered: B.sink ? B.sink.buffered() : 0, frame_px: (s.W || 640) + "×" + (s.H || 360),
+      buffer_mb: B.sink && s.W ? +((B.sink.buffered() * s.W * s.H) / 1048576).toFixed(0) : 0,
+      grab: g ? g.mode : undefined, grab_src: g ? g.src : undefined, grab_fmt: g ? g.fmt : undefined, grab_ms: g ? g.ms : undefined };
   };
   function makeSource(msg, loopS) {
     const R = currentProfile().frame_rate_hz;
@@ -11440,15 +11509,16 @@ window.ocIntakeReady = (async function () {
     if (!B.rows.length) { $("b_table").innerHTML = ""; return; }
     const keys = ["a0", "a1", "a2", "a3", "beacon"];
     let h = "<table><tr><th>#</th><th>label</th><th>code</th><th>exit</th><th>t lock</th><th>t payload</th><th>windows</th><th>blocks</th>" +
-      keys.map(k => "<th>" + k + " dB</th>").join("") + "<th>skipped</th><th>plate</th><th>camera</th></tr>";
+      keys.map(k => "<th>" + k + " dB</th>").join("") + "<th>skipped</th><th>plate</th><th>camera · grab</th></tr>";
     B.rows.forEach(r => {
       const cls = r.done ? "ok" : (r.exit === "dead-air" || r.exit === "dead-clip" ? "bad" : "warn");
       h += "<tr><td>" + r.trial + "</td><td title='" + String(r.overlay ? JSON.stringify(r.overlay) : "no overlay").replace(/'/g, "&#39;") + "'>" + (r.label || "") + (r.overlay ? " <span class='dim'>+overlay</span>" : "") + "</td><td>" + r.dring + "</td>" +
         "<td class='" + cls + "' title='" + String(r.error || "").replace(/'/g, "&#39;") + "'>" + r.exit + (r.capped ? " (cap)" : "") + (r.error ? " ✖ " + String(r.error).slice(0, 70) : "") + "</td><td>" + fmtS(r.t_lock_s) + "</td><td>" + fmtS(r.t_payload_s) + "</td>" +
         "<td>" + r.locked_windows + "/" + (r.windows || 0) + "</td><td>" + (r.recovered != null ? r.recovered + "/" + (r.K || "?") : "—") + "</td>" +
         keys.map(k => "<td>" + (r.snr_db && r.snr_db[k] != null ? r.snr_db[k] : "—") + "</td>").join("") +
-        "<td>" + fmtS(r.skipped_s) + " s</td><td>" + (r.plate ? r.plate.fps + " fps" + (r.plate.stalled ? " STALLED" : "") : "—") + "</td>" +
-        "<td class='dim'>" + (r.camera ? (r.camera.width + "×" + r.camera.height + "@" + Math.round(r.camera.fps || 0)) : (synthCode ? "synth" : "—")) + "</td></tr>";
+        "<td>" + fmtS(r.skipped_s) + " s</td><td class='" + (r.plate && (r.plate.stalled || r.plate.skipped_pct > 5) ? "bad" : "") + "'>" + (r.plate ? r.plate.fps + " fps · skipped " + r.plate.skipped_pct + "%" + (r.plate.stalled ? " STALLED" : "") : "—") + "</td>" +
+        "<td class='dim'>" + (r.camera ? (r.camera.width + "×" + r.camera.height + "@" + Math.round(r.camera.fps || 0)) : (synthCode ? "synth" : "—")) +
+        (r.live_capture && r.live_capture.grab ? " · grab " + r.live_capture.grab + " " + (r.live_capture.fps === null ? "…" : r.live_capture.fps + " fps") : "") + "</td></tr>";
     });
     h += "</table>";
     $("b_table").innerHTML = h + "<span class='dim'>posted as results/bench-" + B.stamp + ".json · each row's full log is its field-&lt;stamp&gt;.json</span> ";
@@ -11543,6 +11613,7 @@ window.ocIntakeReady = (async function () {
         if (nMax === 0 || B.trial < nMax) { status("trial " + B.trial + " done (" + row.exit + ") — the next starts in 2 s", "ok"); await new Promise(r2 => setTimeout(r2, 2000)); }
       }
       B.active = false; window.ocBench = null; B.grabbing = false; $("b_gauge").textContent = "";
+      if (B.grabber) { try { B.grabber.stop(); } catch (e) {} B.grabber = null; }
       $("b_run").disabled = false; $("b_stop").disabled = true;
       status("stopped after " + B.trial + " trial" + (B.trial === 1 ? "" : "s") + " — rows posted as bench-" + B.stamp + ".json", "ok");
     })();
@@ -11558,6 +11629,59 @@ window.ocIntakeReady = (async function () {
   $("b_run").onclick = () => { run(); };
   $("b_stop").onclick = () => { stop(); };
   $("b_clear").onclick = () => { B.rows = []; renderTable(); $("b_live").textContent = ""; };
+
+  /* GRAB SELFTEST (?bench=1&grabtest=1): the grabber on a synthetic camera —
+     a 1920×1080 canvas stream at 60 fps painting a known gray with a moving
+     bar — must deliver 640×360 luma frames at the camera's rate with
+     increasing timestamps and the gray within tolerance of its luma (160 as
+     RGB luma; 153 on a limited-range Y plane if the browser hands the
+     canvas stream over as YUV); the worker path is asserted wherever the
+     browser has MediaStreamTrackProcessor. Posts grab-selftest.json. The
+     camera itself cannot be exercised here — this proves the plumbing. */
+  if (q.get("grabtest")) {
+    window.addEventListener("load", async () => {
+      const asserts = [], info = {};
+      try {
+        const cv = document.createElement("canvas"); cv.width = 1920; cv.height = 1080;
+        const cx = cv.getContext("2d");
+        let k = 0;
+        const paint = () => { cx.fillStyle = "rgb(160,160,160)"; cx.fillRect(0, 0, 1920, 1080); cx.fillStyle = "#000"; cx.fillRect((k * 20) % 1920, 0, 60, 1080); k++; };
+        paint();
+        const ms = cv.captureStream(60);
+        const vid = document.createElement("video"); vid.muted = true; vid.playsInline = true; vid.srcObject = ms; await vid.play();
+        const timer = setInterval(paint, 16);
+        const frames = [];
+        const g = ocGrabber(ms, vid, (t, img) => { if (frames.length < 2000) frames.push({ t, w: img.w, h: img.h, data: img.data }); }, { onError: (e) => { info.error = e; } });
+        info.mode = g.mode;
+        await new Promise(r => setTimeout(r, 3000));
+        g.stop(); clearInterval(timer); ms.getTracks().forEach(t => t.stop());
+        const n = frames.length;
+        const span = n > 1 ? frames[n - 1].t - frames[0].t : 0;
+        const mono = frames.every((f, i) => i === 0 || f.t > frames[i - 1].t);
+        const sized = frames.every(f => f.w === 640 && f.h === 360);
+        let gray = -1;
+        if (n) {   // the median of the frame's right half, clear of the bar most of the time
+          const d = frames[Math.floor(n / 2)].data, vals = [];
+          for (let i = 0; i < 3000; i++) vals.push(d[Math.floor(Math.random() * 360) * 640 + 320 + Math.floor(Math.random() * 320)]);
+          vals.sort((a, b) => a - b); gray = vals[1500];
+        }
+        const planar = /^(I4|NV)/.test(String(g.fmt || ""));
+        const expect = planar ? 153 : 160;
+        info.frames = n; info.span_s = +span.toFixed(2); info.fps = span > 0 ? +((n - 1) / span).toFixed(1) : 0; info.gray = gray; info.expect = expect; info.src = g.src; info.fmt = g.fmt; info.ms_per_frame = g.ms; info.error = info.error || g.error || undefined;
+        asserts.push({ name: "frames arrived from the synthetic camera (≥ 60 in 3 s)", ok: n >= 60 });
+        asserts.push({ name: "frames are 640×360 luma", ok: n > 0 && sized });
+        asserts.push({ name: "timestamps increase", ok: n > 1 && mono });
+        asserts.push({ name: "the painted gray comes through as its luma (±5)", ok: Math.abs(gray - expect) <= 5 });
+        asserts.push({ name: "the grab ran off the main thread where the browser allows it", ok: !window.MediaStreamTrackProcessor || g.mode === "worker" });
+        asserts.push({ name: "no grab error", ok: !info.error });
+      } catch (e) { asserts.push({ name: "grab selftest ran", ok: false }); info.error = String(e.stack || e).slice(0, 600); }
+      const fails = asserts.filter(a => !a.ok).length;
+      const body = JSON.stringify({ selftest: true, grab: true, passes: asserts.length - fails, fails, asserts, info }, null, 1);
+      try { await fetch("/harness-result?page=grab-selftest", { method: "POST", body }); } catch (e) {}
+      status("grab selftest: " + (asserts.length - fails) + "/" + asserts.length + " — " + JSON.stringify(info), fails ? "bad" : "ok");
+      if (q.get("return") === "runner") setTimeout(() => { location.href = "runner.html"; }, 1200);
+    });
+  }
 
   /* SELFTEST (?bench=1&synth=<code>&selftest=1): the bench twin — one trial
      through the trial loop on the synthetic live source, with an overlay

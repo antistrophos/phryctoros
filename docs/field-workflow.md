@@ -145,8 +145,10 @@ the live twin with photons in the middle. Open
 `receive.html?bench=1`. The bench panel sits at the top of the receiver.
 
 **Open plate window** opens the emitter as a bare plate (`emit.html?bench=1`)
-on the right half of the screen; keep the receiver on the left, both visible
-(a hidden window is throttled). Click inside the plate window once: that click
+on the right half of the screen, in a browsing context of its own so the
+browser can give it its own process; keep the receiver on the left, both
+visible (a hidden window is throttled). The button sleeps while a plate window
+is alive, since two plates would both answer every arm. Click inside the plate window once: that click
 is the operator's consent to emit, and the photosensitivity notice is on it.
 After that, every **Apply & run** in the bench re-arms the plate without another
 click. Point the camera at the plate and pick it and its size in the metadata
@@ -157,7 +159,12 @@ flags a rate or size below what the emission wants. Set the body as you want
 it, auto or manual: the bench never touches exposure. The camera preview must
 keep moving and this window must stay unobscured by the plate window; a trial
 that sees no frames for 30 s ends as stalled, and a camera whose track has
-ended stops the run with a message.
+ended stops the run with a message. The camera's frames are read off the main
+thread where the browser allows it (a worker takes the luma plane straight
+from the track; the gauge says `grab worker` and the rate), else by a canvas
+grab on the page (`grab canvas`), which on a small machine costs the plate and
+the grab their frames. The row's plate column carries the share of emission
+frames the plate never drew; above a few percent, the trial is not evidence.
 
 The knobs are the settings string's keys (D-ring code, profile, tiling, corners,
 loop, payload) and an **overlay**: dotted profile paths applied after the code
