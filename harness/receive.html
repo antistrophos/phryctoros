@@ -2468,13 +2468,21 @@ window.ocIntakeReady = (async function () {
       try {
         await run();
         const row = B.rows[0] || {};
-        const want = (B.overlay || {})["beacon.amplitudes"] || null;
-        const got = B.lastSynthProfile && B.lastSynthProfile.beacon && B.lastSynthProfile.beacon.amplitudes;
+        // Every overlay path is checked against the profile the twin rendered
+        // (not only the default beacon.amplitudes move): the same dotted
+        // paths applyOverlay writes, read back and compared value by value.
+        const dget = (o, path) => path.split(".").reduce((x, k) => (x == null ? undefined : x[k]), o);
+        const same = (a, b) => Array.isArray(a) ? (Array.isArray(b) && a.length === b.length && a.every((x, i) => same(x, b[i])))
+                              : (typeof a === "number" && typeof b === "number") ? Math.abs(a - b) < 1e-9 : a === b;
+        const want = B.overlay || {};
+        const got = {};
+        for (const k in want) got[k] = dget(B.lastSynthProfile, k);
+        const overlayOk = Object.keys(want).length > 0 && !!B.lastSynthProfile && Object.keys(want).every(k => same(want[k], got[k]));
         const asserts = [
           { name: "one trial ran through the bench loop", ok: B.rows.length === 1 },
           { name: "the trial ended by early exit with the payload validated", ok: row.done === true && row.exit === "early-exit" },
           { name: "time to lock and time to payload were measured", ok: row.t_lock_s > 0 && row.t_payload_s >= row.t_lock_s },
-          { name: "the overlay reached the receiver's profile (the twin rendered it)", ok: !!(want && got && want.length === got.length && want.every((a, i) => Math.abs(a - got[i]) < 1e-9)) },
+          { name: "the overlay reached the receiver's profile (the twin rendered it)", ok: overlayOk },
           { name: "the decoded text is the payload byte-for-byte", ok: row.text === B.msg },
           { name: "per-ring SNR was summarized", ok: !!(row.snr_db && Object.keys(row.snr_db).length >= 2) },
           { name: "the trial's log carries the bench record", ok: !!(row.overlay && row.plate_px) }
