@@ -87,14 +87,118 @@
      RETAINED as witnesses (ledger.alts[seed][c] = [{x, ep}]) — first-seen
      still wins the ring, but exclusion can later re-project the slot from a
      non-excluded witness: the first-seen-poison-blocks-forever disease dies
-     here. Exclusion is a VIEW (ringsFor), never a deletion. */
-  function absorb(ledger, res, profile, ep) {
+     here. Exclusion is a VIEW (ringsFor), never a deletion.
+
+     THE PHASE LEDGER (2026-12-25, the liar convicted). Every liar in the
+     first photon session was a FALSE CRC LOCK: a ring whose alignment scan
+     chose a wrong lag on exactly two chance CRC passes, the two passers
+     banked as droplets at wrong slots, in a window where no sibling ring
+     agreed — so the lag consensus had nothing to judge against (53 of 53
+     liars; 0 of 272 honest locks disagreed with a sibling). The emitter's
+     loop pins every honest lock of a clip to ONE phase: frameOfSymbol(lock,
+     0) mod loopF — the absolute emission frame of the loop's start — is the
+     same number for every honest ring in every window, while a false lock's
+     is uniformly elsewhere (measured honest spread ≤ 13 frames; a 30-frame
+     gate admits a false lock by chance 1 time in 90 at a 180-s loop). So:
+       · a window where ≥2 rings agree (the consensus) banks them and SETS
+         ledger.phase (a later consensus elsewhere resets it: the plate
+         restarted);
+       · a LONELY lock at the bare 2-pass minimum is HELD (ledger.pending)
+         until the phase is known, then banked if it matches and discarded
+         if not; once the phase is known a lonely lock is judged at once;
+         two lonely locks that agree on the phase establish it;
+       · a lonely lock at ≥3 passes banks as before (a false triple is ~25×
+         rarer than a false double) and votes for the phase.
+     lk = { fBase, loopF, tol } from the caller: the window's absolute first
+     emission frame, the loop in emission frames, the tolerance in frames.
+     Without it (legacy callers; no loop known) the phase is unknowable and
+     every lock banks as before — the hold needs the clock. Each banked
+     group's lock quality lands in ledger.locks[seed][ep] for the eliminator
+     (fountain.assembleEliminating searches lonely groups first). */
+  var PHASE_TOL_F = 30;        // frames of emission: 1 s at 30 fps
+  var LONELY_BANK_PASSES = 3;  // a lonely lock below this is held, not banked
+  var PENDING_CAP = 64;        // held groups per ledger (oldest dropped)
+
+  function absorb(ledger, res, profile, ep, lk) {
     var g = F().geom(profile);
     if (ledger.droplet_bits !== g.dropletBits)
       return { added: 0, dup: 0, conflicts: 0, quarantined: 0, mismatch: true };
     var added = 0, dup = 0, conflicts = 0, quarantined = 0, consensus = null, unplaced = 0;
+    var held = 0, promoted = 0, discarded = 0, phaseEvent = null;
     if (!res || res.error || !res.emitters)
       return { added: 0, dup: 0, conflicts: 0, quarantined: 0, lagConsensus: null };
+    var clock = !!(lk && lk.fBase != null && lk.loopF > 0);
+    var loopF = clock ? lk.loopF : 0;
+    var tol = (lk && lk.tol > 0) ? lk.tol : PHASE_TOL_F;
+    var phaseOf = function (a, pa) {
+      if (!clock) return null;
+      var lock = lockFrom(a, pa, profile, lk.fBase);
+      if (!lock) return null;
+      return ((frameOfSymbol(lock, 0) % loopF) + loopF) % loopF;
+    };
+    var phaseDist = function (p, q) {
+      var d = Math.abs(p - q) % loopF;
+      return Math.min(d, loopF - d);
+    };
+    var setPhase = function (f, by, n) {
+      if (ledger.phase && phaseDist(f, ledger.phase.f) <= tol) { ledger.phase.n += n; return; }
+      phaseEvent = ledger.phase ? { ev: "phase-reset", from: ledger.phase.f, to: f, by: by } : { ev: "phase", f: f, by: by };
+      ledger.phase = { f: f, n: n, by: by };
+    };
+    // Bank one lock's droplets (first-seen wins; conflicts and cross-epoch
+    // duplicates retained as witnesses) and record the lock's quality.
+    var bankRows = function (seed, droplets, epX, q) {
+      var ring = ledger.rings[seed] || (ledger.rings[seed] = {});
+      for (var d = 0; d < droplets.length; d++) {
+        var dr = droplets[d]; // { c, hex }
+        if (ring[dr.c] !== undefined) {
+          if (ring[dr.c] !== dr.hex) conflicts++; // same slot, different bytes — surfaced, never silent
+          dup++;
+          // Witness retention: a conflicting read, or the SAME bytes seen
+          // under a DIFFERENT epoch, is evidence a later exclusion can
+          // re-project from. Capped — a slot at war is already surfaced
+          // through the conflict count, and four witnesses decide it.
+          var bankedEp = ledger.eps && ledger.eps[seed] && ledger.eps[seed][dr.c];
+          if (ring[dr.c] !== dr.hex || (epX != null && epX !== bankedEp)) {
+            var alts = ledger.alts || (ledger.alts = {});
+            var aSlot = (alts[seed] || (alts[seed] = {}))[dr.c] || (alts[seed][dr.c] = []);
+            var have = false;
+            for (var wq = 0; wq < aSlot.length; wq++)
+              if (aSlot[wq].x === dr.hex && aSlot[wq].ep === epX) { have = true; break; }
+            if (!have && aSlot.length < 4) aSlot.push(epX != null ? { x: dr.hex, ep: epX } : { x: dr.hex });
+          }
+          continue;
+        }
+        ring[dr.c] = dr.hex;
+        added++;
+        if (epX != null) {
+          var eps = ledger.eps || (ledger.eps = {});
+          (eps[seed] || (eps[seed] = {}))[dr.c] = epX;
+        }
+        if (!ledger.header && F().isHeaderSlot(dr.c)) {
+          var h = F().parseHeader(hexToBytes(dr.hex), g);
+          if (h) ledger.header = { K: h.K, len: h.len, hex: dr.hex };
+        }
+      }
+      if (epX != null && q) {
+        var locks = ledger.locks || (ledger.locks = {});
+        (locks[seed] || (locks[seed] = {}))[epX] = q;
+      }
+    };
+    // Judge every held group against the known phase: promote or discard.
+    var sweepPending = function () {
+      if (!ledger.pending || !ledger.pending.length || !ledger.phase) return;
+      var keep = [];
+      for (var pi = 0; pi < ledger.pending.length; pi++) {
+        var pg = ledger.pending[pi];
+        if (phaseDist(pg.phase, ledger.phase.f) <= tol) {
+          bankRows(pg.seed, pg.droplets, pg.ep, { passes: pg.passes, lonely: true, by: "promoted" });
+          promoted += pg.droplets.length;
+        } else discarded += pg.droplets.length;
+      }
+      ledger.pending = keep;
+      if (!keep.length) delete ledger.pending;
+    };
     for (var e = 0; e < res.emitters.length; e++) {
       var annuli = res.emitters[e].annuli || [];
       var tile = res.emitters[e].tile;
@@ -140,54 +244,95 @@
         }
         if (bestN < 2) consensus = null; // no two rings agree — judge nothing
       }
+      // This window's locks with their phases. A ring without droplets has
+      // nothing to bank; a ring without a lag (or without the clock) cannot
+      // be placed on the loop and banks under the pre-phase contract.
+      var locksW = [];
       for (var ai = 0; ai < annuli.length; ai++) {
         var a = annuli[ai];
         if (!a || !a.droplets || !a.droplets.length) continue;
-        if (consensus !== null && a.alignLag != null) {
-          var Fa = fpsOf(a.annulus);
-          if (Math.abs(a.alignLag * Fa - consensus) > Fa) {
-            quarantined += a.droplets.length;
-            continue;
-          }
-        }
         var pa = annulusByIndex(profile, a.annulus);
         if (!pa) continue;
-        var seed = F().tileSeed(pa.rotation.seed, tileIdx);
-        var ring = ledger.rings[seed] || (ledger.rings[seed] = {});
-        for (var d = 0; d < a.droplets.length; d++) {
-          var dr = a.droplets[d]; // { c, hex }
-          if (ring[dr.c] !== undefined) {
-            if (ring[dr.c] !== dr.hex) conflicts++; // same slot, different bytes — surfaced, never silent
-            dup++;
-            // Witness retention: a conflicting read, or the SAME bytes seen
-            // under a DIFFERENT epoch, is evidence a later exclusion can
-            // re-project from. Capped — a slot at war is already surfaced
-            // through the conflict count, and four witnesses decide it.
-            var bankedEp = ledger.eps && ledger.eps[seed] && ledger.eps[seed][dr.c];
-            if (ring[dr.c] !== dr.hex || (ep != null && ep !== bankedEp)) {
-              var alts = ledger.alts || (ledger.alts = {});
-              var aSlot = (alts[seed] || (alts[seed] = {}))[dr.c] || (alts[seed][dr.c] = []);
-              var have = false;
-              for (var wq = 0; wq < aSlot.length; wq++)
-                if (aSlot[wq].x === dr.hex && aSlot[wq].ep === ep) { have = true; break; }
-              if (!have && aSlot.length < 4) aSlot.push(ep != null ? { x: dr.hex, ep: ep } : { x: dr.hex });
-            }
+        var Fa = fpsOf(a.annulus);
+        locksW.push({ a: a, seed: F().tileSeed(pa.rotation.seed, tileIdx), F: Fa,
+                      lagF: a.alignLag != null ? a.alignLag * Fa : null,
+                      phase: a.alignLag != null ? phaseOf(a, pa) : null,
+                      passes: a.droplets.length });
+      }
+      if (consensus !== null) {
+        // The consensus window: the agreeing rings bank and set the phase; a
+        // ring elsewhere is a chance double-pass wearing a lock — quarantined.
+        var consPhase = null, consN = 0;
+        for (var ci = 0; ci < locksW.length; ci++) {
+          var L = locksW[ci];
+          if (L.lagF !== null && Math.abs(L.lagF - consensus) > L.F) { quarantined += L.passes; continue; }
+          bankRows(L.seed, L.a.droplets, ep, { passes: L.passes, lonely: false, by: "consensus" });
+          if (L.phase !== null) { if (consPhase === null) consPhase = L.phase; consN++; }
+        }
+        if (consPhase !== null) setPhase(consPhase, "consensus", consN);
+      } else {
+        // No two rings agree: every lock is lonely.
+        var votes = [];
+        for (var li = 0; li < locksW.length; li++) {
+          var Lo = locksW[li];
+          if (Lo.phase === null) {
+            bankRows(Lo.seed, Lo.a.droplets, ep, { passes: Lo.passes, lonely: true, by: "legacy" });
             continue;
           }
-          ring[dr.c] = dr.hex;
-          added++;
-          if (ep != null) {
-            var eps = ledger.eps || (ledger.eps = {});
-            (eps[seed] || (eps[seed] = {}))[dr.c] = ep;
+          if (ledger.phase) {
+            // the phase is known: judged at once
+            if (phaseDist(Lo.phase, ledger.phase.f) <= tol) {
+              bankRows(Lo.seed, Lo.a.droplets, ep, { passes: Lo.passes, lonely: true, by: "phase" });
+              ledger.phase.n++;
+              if (consensus === null) consensus = Lo.lagF;   // callers gate their locks on it
+            } else quarantined += Lo.passes;
+            continue;
           }
-          if (!ledger.header && F().isHeaderSlot(dr.c)) {
-            var h = F().parseHeader(hexToBytes(dr.hex), g);
-            if (h) ledger.header = { K: h.K, len: h.len, hex: dr.hex };
+          if (Lo.passes >= LONELY_BANK_PASSES) {
+            bankRows(Lo.seed, Lo.a.droplets, ep, { passes: Lo.passes, lonely: true, by: "passes" });
+            votes.push(Lo.phase);
+            continue;
+          }
+          // the bare lonely double: held until the phase is known
+          var pend = ledger.pending || (ledger.pending = []);
+          pend.push({ seed: Lo.seed, ep: ep != null ? ep : null, phase: Lo.phase, lagF: Lo.lagF, passes: Lo.passes,
+                      droplets: Lo.a.droplets.map(function (d) { return { c: d.c, hex: d.hex }; }) });
+          while (pend.length > PENDING_CAP) { discarded += pend[0].droplets.length; pend.shift(); }
+          held += Lo.passes;
+        }
+        // Lonely locks establishing the phase across windows (within one
+        // window, agreement IS the consensus). A vote (a lonely lock at ≥3
+        // passes) agreeing with any other candidate, or THREE bare doubles
+        // agreeing, sets it; two bare doubles alone do not — two false locks
+        // agree by chance about 1 time in 90, and a stage showing only false
+        // locks (the plate out of view) would otherwise crown one.
+        if (!ledger.phase && clock) {
+          var strong = votes.slice();
+          if (ledger.pvotes) strong = strong.concat(ledger.pvotes);
+          var weak = [];
+          if (ledger.pending) for (var pi = 0; pi < ledger.pending.length; pi++) weak.push(ledger.pending[pi].phase);
+          var all = strong.concat(weak), found = null;
+          for (var sx = 0; sx < strong.length && found === null; sx++)
+            for (var ay = 0; ay < all.length; ay++)
+              if (ay !== sx && phaseDist(strong[sx], all[ay]) <= tol) { found = strong[sx]; break; }
+          for (var w1 = 0; w1 < weak.length && found === null; w1++) {
+            var nAgree = 0;
+            for (var w2 = 0; w2 < weak.length; w2++) if (phaseDist(weak[w1], weak[w2]) <= tol) nAgree++;
+            if (nAgree >= 3) found = weak[w1];
+          }
+          if (found !== null) setPhase(found, "lonely", 2);
+          else if (votes.length) {
+            var pv = ledger.pvotes || (ledger.pvotes = []);
+            for (var vi = 0; vi < votes.length; vi++) pv.push(votes[vi]);
+            while (pv.length > 8) pv.shift();
           }
         }
       }
+      if (ledger.phase) { sweepPending(); delete ledger.pvotes; }
     }
-    return { added: added, dup: dup, conflicts: conflicts, quarantined: quarantined, unplaced: unplaced, lagConsensus: consensus };
+    return { added: added, dup: dup, conflicts: conflicts, quarantined: quarantined, unplaced: unplaced, lagConsensus: consensus,
+             held: held, promoted: promoted, discarded: discarded,
+             phase: ledger.phase ? ledger.phase.f : null, phaseEvent: phaseEvent };
   }
 
   /* The ledger in fountain.assemble's shape — the peel never knows whether a
@@ -209,15 +354,27 @@
       var eps = excluded && ledger.eps && ledger.eps[seedKey];
       var alts = excluded && ledger.alts && ledger.alts[seedKey];
       var droplets = [];
+      var epsAll = ledger.eps && ledger.eps[seedKey];
+      var locksAll = ledger.locks && ledger.locks[seedKey];
       for (var c in held) {
         var hex = held[c];
+        var epUse = epsAll && epsAll[c] != null ? epsAll[c] : null;
         if (excluded && eps && eps[c] != null && excluded[eps[c]]) {
-          hex = null;
+          hex = null; epUse = null;
           var aSlot = alts && alts[c];
           for (var w = 0; aSlot && w < aSlot.length; w++)
-            if (!(aSlot[w].ep != null && excluded[aSlot[w].ep])) { hex = aSlot[w].x; break; }
+            if (!(aSlot[w].ep != null && excluded[aSlot[w].ep])) { hex = aSlot[w].x; epUse = aSlot[w].ep != null ? aSlot[w].ep : null; break; }
         }
-        if (hex != null) droplets.push({ c: +c, bytes: hexToBytes(hex) });
+        if (hex != null) {
+          // The droplet carries its epoch and its lock's quality so the
+          // eliminator can search by LOCK GROUP (fountain.assembleEliminating).
+          var dd = { c: +c, bytes: hexToBytes(hex) };
+          if (epUse != null) {
+            dd.ep = epUse;
+            if (locksAll && locksAll[epUse]) dd.lock = locksAll[epUse];
+          }
+          droplets.push(dd);
+        }
       }
       out.push({ seed: +seedKey, droplets: droplets });
     }
@@ -425,6 +582,18 @@
             altPush(seed, c2, src.alts[seed][c2][a2].x, src.alts[seed][c2][a2].ep);
     }
     if (!dst.header && src.header) dst.header = src.header;
+    // The phase ledger rides along: lock quality per banked group, the held
+    // groups (judged against the destination's phase at its next absorb),
+    // and the phase itself when the destination has none.
+    if (src.locks) {
+      var dLocks = dst.locks || (dst.locks = {});
+      for (var ls in src.locks) {
+        var dl = dLocks[ls] || (dLocks[ls] = {});
+        for (var le in src.locks[ls]) if (!dl[le]) dl[le] = src.locks[ls][le];
+      }
+    }
+    if (src.pending && src.pending.length) dst.pending = (dst.pending || []).concat(src.pending);
+    if (!dst.phase && src.phase) dst.phase = src.phase;
     return { moved: moved, conflicts: conflicts };
   }
 
@@ -716,12 +885,20 @@
       }
       if (!target) return;
       var emB = tileForBank === o.em.tile ? o.em : Object.assign({}, o.em, { tile: tileForBank });
+      // The phase ledger's clock: the window's absolute first emission frame
+      // and the loop in emission frames (opts.fBase, opts.loopF). Without
+      // both, absorb banks under the pre-phase contract.
+      var lk = (opts && opts.fBase != null && opts.loopF > 0)
+        ? { fBase: opts.fBase, loopF: opts.loopF, tol: opts.phaseTol } : undefined;
       var got = absorb(target, { emitters: [emB] }, profile,
-        opts && opts.eps ? opts.eps[o.index] : undefined);
-      if (got.added || got.dup || got.conflicts || got.quarantined) {
+        opts && opts.eps ? opts.eps[o.index] : undefined, lk);
+      if (got.added || got.dup || got.conflicts || got.quarantined || got.held || got.promoted || got.discarded) {
         events.push({ ev: "bank", tag: o.ctx ? o.ctx.tag : null,
                       operator: o.operator || undefined, provisional: o.provId || null,
-                      added: got.added, dup: got.dup, conflicts: got.conflicts, quarantined: got.quarantined });
+                      added: got.added, dup: got.dup, conflicts: got.conflicts, quarantined: got.quarantined,
+                      held: got.held || undefined, promoted: got.promoted || undefined, discarded: got.discarded || undefined,
+                      phase: got.phase != null ? got.phase : undefined });
+        if (got.phaseEvent) events.push(Object.assign({ tag: o.ctx ? o.ctx.tag : null, operator: o.operator || undefined }, got.phaseEvent));
         if (o.ctx && got.added) bankedKeys[o.ctx.contentKey] = true;
         if (o.operator && got.added) bankedKeys[lease.operatorKey] = true;
       }

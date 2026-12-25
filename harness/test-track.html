@@ -186,16 +186,23 @@ async function main() {
       conflicts4 += got.conflicts;
     });
     const bare = HV.tryPeelStore(st4, lease4, key4, p4);
-    const bareBlocked = !(bare.ok === true && bare.validatedBy);
+    // The legacy peel never prints the poison: before the lock-group
+    // eliminator (2026-12-25) it could not validate at all; now the poison
+    // banked under one epoch per ring is a lock GROUP, and the eliminator
+    // reaches it — so the bare peel validates only by CONVICTION (excluded
+    // on the receipt), never by a plain print.
+    const bareHonest = bare.ok !== true || (!!bare.validatedBy && bare.text === msg4 && (bare.excluded || []).length > 0);
     const ladder4 = [{ name: "trusted", excluded: { "w2h9": true } }, { name: "all", excluded: {} }];
     const cured = HV.tryPeelStore(st4, lease4, key4, p4, { coalitions: ladder4 });
+    // the trusted coalition validates WITHOUT any conviction: exclusion as a
+    // view re-projects every slot from its retained witness
     const curedOk = cured.ok === true && !!cured.validatedBy && cured.text === msg4 &&
-      cured.coalition === "trusted" && (cured.excludedEps || []).join(",") === "w2h9";
-    record("TR4 the coalition peel: 12 poison droplets banked FIRST across every ring (past the droplet-eliminator's reach) block the honest bytes — the legacy peel cannot validate; the trusted coalition re-projects every slot from retained witnesses and validates byte-exact, with the winning coalition and its exclusions on the receipt",
-      conflicts4 === ringsHonest.length * 3 && bareBlocked && curedOk,
+      cured.coalition === "trusted" && (cured.excludedEps || []).join(",") === "w2h9" && !cured.excluded;
+    record("TR4 the coalition peel: 12 poison droplets banked FIRST across every ring block the honest bytes — the legacy peel validates only by convicting the poison groups (never a plain print); the trusted coalition re-projects every slot from retained witnesses and validates byte-exact with NO conviction, with the winning coalition and its exclusions on the receipt",
+      conflicts4 === ringsHonest.length * 3 && bareHonest && curedOk,
       "conflicts " + conflicts4 + " · bare ok=" + bare.ok + " validatedBy=" + (bare.validatedBy || "none") +
-      (bare.eliminationTried ? " elim-tried" : "") +
-      " · cured ok=" + cured.ok + " via " + cured.coalition + " excl [" + (cured.excludedEps || []).join(",") + "] text " + (cured.text === msg4));
+      (bare.eliminationTried ? " elim-tried " + bare.eliminationTried + " excl " + JSON.stringify(bare.excludedGroups || bare.excluded) : "") +
+      " · cured ok=" + cured.ok + " via " + cured.coalition + " excl [" + (cured.excludedEps || []).join(",") + "] text " + (cured.text === msg4) + " convictions " + JSON.stringify(cured.excluded || null));
   }
 
   // ——— TR5: THE SPECIMEN — the committed range-take fixture, replayed ———

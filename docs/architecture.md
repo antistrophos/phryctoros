@@ -228,6 +228,22 @@ live ───────┘     frames lag                                    
   until the next seal matches. Before any seal, the operator's declared profile
   stands in for the identity: droplets bank into one operator ledger, and each
   emitter's beacon chunks bank separately until its envelope seals.
+- **The phase ledger** (`src/harvest.js`, `absorb`). A ring's alignment is a
+  CRC scan over every lag, accepted at two passes; a wrong lag with two chance
+  passes is available in nearly every scan and wins whenever the true one
+  scores less. Its two passers bank as garbage droplets at wrong slots: the
+  liar, every one of the 53 in the first photon session. Rings that agree on
+  the window's start frame still quarantine the odd one out; a ring alone in
+  its window is now placed on the emitter's loop. Every honest lock of a clip
+  shares one loop phase (the absolute frame of the loop's start, modulo the
+  loop), so a lonely lock at the bare two passes is *held* until a consensus
+  window sets the phase, then banked if it matches and discarded if not; once
+  the phase is known a lonely lock is judged at once, and a lonely lock at
+  three or more passes banks and votes. The window line reports `held`,
+  `promoted` and `discarded`. Each banked group's lock quality is recorded,
+  and the peel's liar elimination searches by lock group first: a false
+  lock's pair convicts as one group in a few assembles where blind droplet
+  tries ran out (`fountain.assembleEliminating`, `excludedGroups`).
 
 **Time pricing** (the lease defaults, ruled 2026-09-01). Beacon-priced rules
 count envelope cycles; data-priced rules count seconds.

@@ -1335,6 +1335,154 @@ async function main() {
       " · majority K " + aH.K + "/" + encH.K + " outvoted " + aH.headerOutvoted + " ok " + aH.ok);
   }
 
+  // THE PHASE LEDGER (2026-12-25, the liar convicted). Every liar of the
+  // first photon session was a FALSE CRC LOCK: a ring whose alignment scan
+  // chose a wrong lag on exactly two chance passes, in a window where no
+  // sibling agreed. The emitter's loop pins every honest lock to one phase
+  // (frameOfSymbol(lock, 0) mod loopF), so a lonely bare lock is HELD until
+  // the phase vouches for it. Fixture: F 8/4/4 rings, loop 1800 frames,
+  // honest phase 1480; a row at phase φ for a window at fBase has
+  // lag = (fBase − φ + 2·loop) / F (offset 0).
+  await tick("TH12: the phase ledger — lonely bare locks held, promoted by the loop phase, discarded off it…");
+  {
+    const HV = OC.harvest;
+    const pP = OC.profile.defaultProfile({ carriage: { droplet_bits: 24 } });
+    pP.annuli[0].rotation.frames_per_symbol = 8;
+    const nR = pP.annuli.length;
+    const Fof = (i) => pP.annuli[i].rotation.frames_per_symbol;
+    const seedOf = (i) => pP.annuli[i].rotation.seed;
+    const LOOP = 1800, PHI = 1480;
+    const rowAt = (i, fBase, phi, cBase, n) => {
+      const lag = (fBase - phi + 2 * LOOP) / Fof(i);
+      if (lag !== Math.floor(lag)) throw new Error("TH12 fixture: lag not integral for ring " + i + " at fBase " + fBase);
+      const droplets = [];
+      for (let k = 0; k < n; k++) droplets.push({ c: cBase + k, hex: (0x1000 + i * 256 + ((cBase + k) & 255)).toString(16) });
+      return { annulus: i, alignLag: lag, alignOffset: 0, droplets };
+    };
+    const win = (rows) => ({ emitters: [{ annuli: rows }] });
+    const lk = (fBase) => ({ fBase, loopF: LOOP });
+    // (a) no clock: the pre-phase contract — a lonely bare double banks as before
+    const led0 = HV.createLedger(pP, "th12-legacy");
+    const gA = HV.absorb(led0, win([rowAt(1, 0, PHI, 100, 2)]), pP, "w1");
+    const okA = gA.added === 2 && !gA.held && HV.counts(led0).droplets === 2;
+    // (b) the hold: the same lock under the clock is held, not banked
+    const led1 = HV.createLedger(pP, "th12");
+    const gB = HV.absorb(led1, win([rowAt(1, 0, PHI, 100, 2)]), pP, "w1", lk(0));
+    const okB = gB.added === 0 && gB.held === 2 && led1.pending && led1.pending.length === 1 &&
+                HV.counts(led1).droplets === 0 && gB.phase === null;
+    // (c) a consensus window (every ring agreeing) banks, sets the phase and promotes the held group
+    const rowsC = []; for (let i = 0; i < nR; i++) rowsC.push(rowAt(i, 304, PHI, 200 + 10 * i, 2));
+    const gC = HV.absorb(led1, win(rowsC), pP, "w2", lk(304));
+    const okC = gC.added === 2 * nR + 2 && gC.promoted === 2 && gC.quarantined === 0 && gC.phase === PHI &&
+                !led1.pending && led1.rings[seedOf(1)] && led1.rings[seedOf(1)][100] !== undefined &&
+                led1.locks && led1.locks[seedOf(1)].w1 && led1.locks[seedOf(1)].w1.by === "promoted" && led1.locks[seedOf(1)].w1.lonely === true &&
+                led1.locks[seedOf(0)].w2.by === "consensus" && led1.phase && led1.phase.by === "consensus";
+    // (d) the phase known: a lonely bare lock ON it banks at once (and counts as the window's consensus for the caller's lock),
+    //     a lonely lock OFF it is quarantined
+    const gD1 = HV.absorb(led1, win([rowAt(2, 904, PHI, 300, 2)]), pP, "w3", lk(904));
+    const gD2 = HV.absorb(led1, win([rowAt(1, 904, PHI - 600, 400, 2)]), pP, "w4", lk(904));
+    const okD = gD1.added === 2 && !gD1.held && gD1.lagConsensus === rowAt(2, 904, PHI, 300, 2).alignLag * Fof(2) &&
+                gD2.added === 0 && gD2.quarantined === 2 && !gD2.held && led1.locks[seedOf(2)].w3.by === "phase";
+    // (e) a lonely lock at ≥3 passes banks (a false triple is ~25× rarer) and VOTES; a later bare double agreeing with the vote sets the phase
+    const led2 = HV.createLedger(pP, "th12-votes");
+    const gE1 = HV.absorb(led2, win([rowAt(1, 0, PHI, 100, 3)]), pP, "v1", lk(0));
+    const gE2 = HV.absorb(led2, win([rowAt(2, 304, PHI, 200, 2)]), pP, "v2", lk(304));
+    const okE = gE1.added === 3 && !gE1.held && gE1.phase === null && gE2.promoted === 2 && gE2.added === 2 &&
+                !!led2.phase && led2.phase.by === "lonely" && led2.phase.f === PHI && !led2.pending;
+    // (f) two bare doubles alone do NOT establish the phase (two false locks agree by chance ~1 in 90); a third does
+    const led3 = HV.createLedger(pP, "th12-three");
+    const gF1 = HV.absorb(led3, win([rowAt(1, 0, PHI, 100, 2)]), pP, "a1", lk(0));
+    const gF2 = HV.absorb(led3, win([rowAt(2, 304, PHI, 200, 2)]), pP, "a2", lk(304));
+    const pendAfterTwo = led3.pending ? led3.pending.length : 0, bankedAfterTwo = HV.counts(led3).droplets;
+    const gF3 = HV.absorb(led3, win([rowAt(1, 904, PHI, 300, 2)]), pP, "a3", lk(904));
+    const okF = gF1.held === 2 && gF2.held === 2 && gF2.phase === null && pendAfterTwo === 2 && bankedAfterTwo === 0 &&
+                gF3.promoted === 6 && gF3.added === 6 && gF3.phase === PHI && !led3.pending && HV.counts(led3).droplets === 6;
+    // (g) a consensus at another phase RESETS it (the plate restarted); held groups are judged against the new phase
+    const PHI2 = 504;
+    const rowsG = []; for (let i = 0; i < nR; i++) rowsG.push(rowAt(i, 0, PHI2, 500 + 10 * i, 2));
+    const gG = HV.absorb(led1, win(rowsG), pP, "w9", lk(0));
+    const okG = gG.phaseEvent && gG.phaseEvent.ev === "phase-reset" && led1.phase.f === PHI2 && gG.added === 2 * nR;
+    // (h) the ledger's phase book survives a JSON round trip and rides a merge
+    const led4 = HV.createLedger(pP, "th12-held");
+    HV.absorb(led4, win([rowAt(1, 0, PHI, 100, 2)]), pP, "h1", lk(0));
+    const rt = JSON.parse(JSON.stringify(led4));
+    const dst = HV.createLedger(pP, "th12-dst");
+    HV.mergeLedger(dst, rt); HV.mergeLedger(dst, JSON.parse(JSON.stringify(led2)));
+    const okH = rt.pending && rt.pending.length === 1 && dst.pending && dst.pending.length === 1 &&
+                dst.phase && dst.phase.f === PHI && dst.locks && dst.locks[seedOf(1)].v1 && dst.locks[seedOf(1)].v1.by === "passes";
+    record("TH12 the phase ledger: without the clock a lonely bare lock banks as before; with it the lock is HELD, a consensus window sets the loop phase and promotes it (lock quality recorded per group), a lonely lock on the known phase banks at once while one off it is quarantined, a lonely ≥3-pass lock banks and votes, two bare doubles alone never crown a phase but three agreeing do, a consensus elsewhere resets the phase, and the phase book survives serialization and merge",
+      okA && okB && okC && okD && okE && okF && okG && okH,
+      "legacy " + okA + " · hold " + okB + " (" + JSON.stringify({ added: gB.added, held: gB.held }) + ") · consensus " + okC + " (" + JSON.stringify({ added: gC.added, promoted: gC.promoted, phase: gC.phase }) + ")" +
+      " · judged " + okD + " (" + JSON.stringify({ on: gD1.added, off: gD2.quarantined, cons: gD1.lagConsensus }) + ") · votes " + okE + " · three " + okF + " (" + JSON.stringify({ held: gF2.held, promoted: gF3.promoted }) + ")" +
+      " · reset " + okG + " · roundtrip+merge " + okH);
+  }
+
+  // ELIMINATION BY LOCK GROUP (2026-12-25): a false lock's liars are its
+  // two chance passes, one (ring, window) group — the droplet carries its
+  // epoch (ledger.eps) and its lock's quality (ledger.locks), so exclusion
+  // is searched by group before by droplet. Two or three false locks cost
+  // 121–159 blind droplet tries in the field and still failed.
+  await tick("TH13: elimination by lock group — a false lock's chance-pass pair convicts as one group…");
+  {
+    const pG = OC.profile.profileV3();
+    const msgG = "THE LIAR CONVICTS ITSELF BY CHANGING THE SOLUTION";
+    const encG = OC.fountain.encodeCarousels(pG, OC.fountain.textToBytes(msgG));
+    const mkG = (withLocks) => pG.annuli.map((a, ri) => {
+      const dec = Array.from(encG.carousels[ri], (s, i) => ({ i, s, resid: 0 }));
+      const col = OC.fountain.collect(dec, pG.preamble_symbols, a, pG);
+      // honest windows of ten slots (the last slot folds into the sixth so no
+      // honest group is small enough to look like a bare lock)
+      return { seed: a.rotation.seed, droplets: col.passed.map(d => {
+        const o = { c: d.c, bytes: new Uint8Array(d.bytes), ep: "w" + Math.min(6, Math.floor(d.c / 10)) };
+        if (withLocks) o.lock = { passes: 10, lonely: false };
+        return o;
+      }) };
+    });
+    // a false lock: its droplets read garbage at wrong slots, banked LONELY at 2 passes
+    const falsify = (rings, ri, cs, ep, withLocks) => {
+      const ids = [];
+      for (const d of rings[ri].droplets) if (cs.indexOf(d.c) >= 0) {
+        d.bytes[0] ^= 0xE0; d.bytes[1] ^= 0x5D; d.ep = ep;
+        if (withLocks) d.lock = { passes: 2, lonely: true };
+        ids.push(rings[ri].seed + ":" + d.c);
+      }
+      return ids;
+    };
+    const sorted = (xs) => (xs || []).slice().sort();
+    // (a) two false locks on the base ring, both load-bearing (the forced singles c=1,2 and c=3 with c=5):
+    //     neither alone validates, the pair does — found in ≤3 group tries
+    const rA = mkG(true); falsify(rA, 0, [1, 2], "wA", true); falsify(rA, 0, [3, 5], "wB", true);
+    const plainA = OC.fountain.assemble(rA, pG, {});
+    const elA = OC.fountain.assembleEliminating(rA, pG, {});
+    const wantA = [rA[0].seed + "@wA", rA[0].seed + "@wB"];
+    const okA = plainA.ok === false && plainA.recovered === plainA.K && elA.ok === true && elA.text === msgG &&
+                elA.validatedBy === "frame-crc16" && JSON.stringify(sorted(elA.excludedGroups)) === JSON.stringify(wantA) &&
+                elA.eliminationTried <= 3;
+    // (b) the same corpus WITHOUT lock records (every pre-phase store): groups of ≤2 droplets are the suspects
+    const rB = mkG(false); falsify(rB, 0, [1, 2], "wA", false); falsify(rB, 0, [3, 5], "wB", false);
+    const elB = OC.fountain.assembleEliminating(rB, pG, {});
+    const okB = elB.ok === true && elB.text === msgG && JSON.stringify(sorted(elB.excludedGroups)) === JSON.stringify(wantA) &&
+                elB.eliminationTried <= 8;
+    // (c) three single-droplet false groups: all three convicted within the subset ladder
+    const rC = mkG(true); falsify(rC, 0, [1], "wA", true); falsify(rC, 0, [2], "wB", true); falsify(rC, 0, [3], "wC", true);
+    const elC = OC.fountain.assembleEliminating(rC, pG, {});
+    const okC = elC.ok === true && elC.text === msgG && (elC.excludedGroups || []).length === 3 && elC.eliminationTried <= 7;
+    // (d) an honest corpus is untouched: no tries, no exclusions
+    const elD = OC.fountain.assembleEliminating(mkG(true), pG, {});
+    const okD = elD.ok === true && elD.eliminationTried === undefined && !elD.excludedGroups;
+    // (e) no epochs at all: the droplet cascade of TH10, byte for byte
+    const rE = mkG(false); rE.forEach(r => r.droplets.forEach(d => { delete d.ep; }));
+    const idE = falsify(rE, 0, [1], undefined, false)[0];
+    const elE = OC.fountain.assembleEliminating(rE, pG, {});
+    const okE = elE.ok === true && elE.text === msgG && !elE.excludedGroups && elE.excluded && elE.excluded[0] === idE;
+    record("TH13 elimination by lock group: two load-bearing false locks (neither alone validates) convict as a PAIR of groups in ≤3 tries with lock records, as size-≤2 suspects without them, three single-droplet groups all convict within the subset ladder, an honest corpus is untouched, and droplets without epochs take the droplet cascade unchanged",
+      okA && okB && okC && okD && okE,
+      "(a) plain " + plainA.ok + "/" + plainA.recovered + " → " + elA.ok + " groups " + JSON.stringify(elA.excludedGroups) + " tries " + elA.eliminationTried +
+      " · (b) " + elB.ok + " groups " + JSON.stringify(elB.excludedGroups) + " tries " + elB.eliminationTried +
+      " · (c) " + elC.ok + " groups " + (elC.excludedGroups || []).length + " tries " + elC.eliminationTried +
+      " · (d) " + okD + " · (e) " + elE.ok + " excl " + JSON.stringify(elE.excluded));
+  }
+
   // Determinism spot-check: dtrig render of one frame is identical across two runs.
   await tick("determinism: dtrig double-render…");
   {

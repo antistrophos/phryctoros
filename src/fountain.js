@@ -553,10 +553,10 @@
     var flat = [];
     perRing.forEach(function (ring, ri) {
       if (ring && ring.droplets) ring.droplets.forEach(function (d, di) {
-        if (!isHeaderSlot(d.c)) flat.push({ ri: ri, di: di, seed: ring.seed, c: d.c });
+        if (!isHeaderSlot(d.c)) flat.push({ ri: ri, di: di, seed: ring.seed, c: d.c, ep: d.ep, lock: d.lock });
       });
     });
-    var CAP = 900, tried = 0;
+    var CAP = 1200, tried = 0;
     var minus = function (exclude) {
       return perRing.map(function (ring, ri) {
         if (!ring || !ring.droplets) return ring;
@@ -566,12 +566,84 @@
         return { seed: ring.seed, droplets: ring.droplets.filter(function (_, di) { return !drop[di]; }) };
       });
     };
-    var accept = function (r, exc) {
+    var accept = function (r, exc, groupKeys) {
       if (r.ok !== true) return null;
       r.excluded = exc.map(function (e) { return e.seed + ":" + e.c; });
+      if (groupKeys) r.excludedGroups = groupKeys;
       r.eliminationTried = tried;
       return r;
     };
+    // LOCK GROUPS (2026-12-25, the liar convicted). Every liar of the first
+    // photon session was one of the two chance passes of a FALSE LOCK — one
+    // ring in one window — so exclusion is searched by (ring, window) GROUP
+    // before by droplet: a droplet carries its epoch (d.ep, from the
+    // ledger's eps table) and its lock's quality (d.lock, from ledger.locks).
+    // Suspects are the groups whose lock banked LONELY at the bare 2-pass
+    // minimum; a store without lock records (every pre-phase store) treats
+    // groups of one or two droplets — a bare lock's signature — as suspects.
+    // Every subset of up to 8 suspects (255 assembles, smallest first), then
+    // singles and pairs over all groups; the droplet cascade below takes the
+    // remaining budget. Two or three false locks cost 121–159 blind droplet
+    // tries in the field and still failed; by group they cost 3 to 7.
+    var groups = {}, gList = [], withLocks = false;
+    flat.forEach(function (e) {
+      if (e.ep == null) return;
+      var k = e.ri + "@" + e.ep;
+      if (!groups[k]) { groups[k] = { key: e.seed + "@" + e.ep, members: [], lonely: false, passes: 0 }; gList.push(groups[k]); }
+      groups[k].members.push(e);
+      if (e.lock) {
+        withLocks = true;
+        if (e.lock.lonely) groups[k].lonely = true;
+        if (e.lock.passes) groups[k].passes = e.lock.passes;
+      }
+    });
+    if (gList.length) {
+      var gSuspects = gList.filter(function (G) {
+        return withLocks ? (G.lonely && G.passes <= 2) : (G.members.length <= 2);
+      });
+      gSuspects.sort(function (x, y) { return (x.passes - y.passes) || (x.members.length - y.members.length); });
+      var tryGroups = function (gs) {
+        var exc = [];
+        gs.forEach(function (G) { exc = exc.concat(G.members); });
+        tried++;
+        return accept(assemble(minus(exc), profile, opts), exc, gs.map(function (G) { return G.key; }));
+      };
+      // Suspect subsets by SIZE (every single, then every pair, …) over the
+      // whole suspect list, within the group budget: a trial with six false
+      // locks needs the six-group subset, and a hard cut at eight suspects
+      // would miss it when the lonely groups are not the first eight.
+      var S = gSuspects, nS = S.length, inS = {};
+      S.forEach(function (G) { inS[G.key] = true; });
+      var GROUP_CAP = Math.floor(CAP * 0.7), gFound = null;
+      var combos = function (size) {
+        var idx = [], i;
+        for (i = 0; i < size; i++) idx.push(i);
+        while (true) {
+          if (tried >= GROUP_CAP) return;
+          var gs = idx.map(function (k) { return S[k]; });
+          var rg = tryGroups(gs);
+          if (rg) { gFound = rg; return; }
+          // next combination in lexicographic order
+          for (i = size - 1; i >= 0 && idx[i] === nS - size + i; i--) { /* find the rightmost index that can advance */ }
+          if (i < 0) return;
+          idx[i]++;
+          for (var j = i + 1; j < size; j++) idx[j] = idx[j - 1] + 1;
+        }
+      };
+      for (var size = 1; size <= nS && !gFound && tried < GROUP_CAP; size++) combos(size);
+      if (gFound) return gFound;
+      for (var g1 = 0; g1 < gList.length && tried < CAP; g1++) {
+        if (inS[gList[g1].key]) continue;                 // tried above as a single
+        var r1g = tryGroups([gList[g1]]);
+        if (r1g) return r1g;
+      }
+      for (var ga = 0; ga < gList.length && tried < CAP; ga++)
+        for (var gb = ga + 1; gb < gList.length && tried < CAP; gb++) {
+          if (inS[gList[ga].key] && inS[gList[gb].key]) continue;   // tried above as a pair
+          var r2g = tryGroups([gList[ga], gList[gb]]);
+          if (r2g) return r2g;
+        }
+    }
     var suspects = [];
     for (var i = 0; i < flat.length && tried < CAP; i++) {
       tried++;
@@ -598,6 +670,7 @@
           }
     first.eliminationTried = tried;
     first.suspects = suspects.length || undefined;
+    first.groups = gList.length || undefined;
     return first;
   }
 

@@ -740,7 +740,8 @@ async function harvestDecode(v, geo, file) {
     (p.ok === true ? "<span class='ok'>PEEL COMPLETE</span>"
       : p.K ? (p.recovered || 0) + "/" + p.K
       : "no header") +
-    (p.excluded && p.excluded.length ? " <span class='warn'>(LIAR EXCLUDED " + p.excluded.join(", ") + ")</span>" : "") +
+    (p.excludedGroups && p.excludedGroups.length ? " <span class='warn'>(FALSE LOCK EXCLUDED " + p.excludedGroups.join(", ") + ")</span>"
+      : p.excluded && p.excluded.length ? " <span class='warn'>(LIAR EXCLUDED " + p.excluded.join(", ") + ")</span>" : "") +
     (p.coalition && p.coalition !== "all" ? " <span class='warn'>(coalition " + p.coalition + ": " + (p.excludedEps ? p.excludedEps.length : 0) + " epoch excluded)</span>" : "") +
     (p.ok === true && !p.validatedBy ? " <span class='warn'>UNVALIDATED (bare peel — no content check)</span>" : "") +
     (p.provisionalsRejected ? " <span class='warn'>(" + p.provisionalsRejected + " provisional rejected)</span>" : "")
@@ -1097,11 +1098,18 @@ async function harvestDecode(v, geo, file) {
       });
       if (tro.events.length) wRec.track = tro.events;
       const emIds = streamStep(res, tro, cap.fBase, liveTags);
+      // fBase + loopF = the phase ledger's clock (harvest.absorb): the
+      // window's first absolute emission frame and the emitter's loop in
+      // emission frames, so a lonely bare lock is held until the loop phase
+      // vouches for it.
       const got = HV.leaseObserve(st, lease, res, profile, wrun,
-        { eps, excluded: OC.track.excludedEps(track), emIds, span: [wf0 / R, wf1 / R] });
-      let added = 0, dup = 0, quarantined = 0, conflicts = 0;
+        { eps, excluded: OC.track.excludedEps(track), emIds, span: [wf0 / R, wf1 / R],
+          fBase: cap.fBase, loopF: Math.round((+$("m_loop").value || 60) * R) });
+      let added = 0, dup = 0, quarantined = 0, conflicts = 0, heldN = 0, promotedN = 0, discardedN = 0, phaseEv = null;
       got.events.forEach(e => {
-        if (e.ev === "bank") { added += e.added || 0; dup += e.dup || 0; quarantined += e.quarantined || 0; conflicts += e.conflicts || 0; }
+        if (e.ev === "bank") { added += e.added || 0; dup += e.dup || 0; quarantined += e.quarantined || 0; conflicts += e.conflicts || 0;
+                               heldN += e.held || 0; promotedN += e.promoted || 0; discardedN += e.discarded || 0; }
+        if (e.ev === "phase" || e.ev === "phase-reset") phaseEv = e;
         if (e.ev === "chunk-bank") {
           const bs = bankState[e.target] || (bankState[e.target] = { have: 0, freshW: -1, freshT: -1e9 });
           bs.have = e.have || 0;
@@ -1176,11 +1184,19 @@ async function harvestDecode(v, geo, file) {
       line += " — +" + added + " droplets (" + dup + " dup" +
         (quarantined ? ", <span class='warn'>" + quarantined + " quarantined</span>" : "") +
         (conflicts ? ", <span class='bad'>" + conflicts + " byte-conflicts</span>" : "") +
-        ") — " + peelBrief(pa);
+        (heldN ? ", <span class='dim'>" + heldN + " held</span>" : "") +
+        (promotedN ? ", <span class='ok'>" + promotedN + " promoted</span>" : "") +
+        (discardedN ? ", <span class='warn'>" + discardedN + " discarded</span>" : "") +
+        ") — " + peelBrief(pa) +
+        (phaseEv ? " — <span class='dim'>loop phase " + (phaseEv.ev === "phase-reset" ? "RESET " + Math.round(phaseEv.from) + "→" : "") + Math.round(phaseEv.f != null ? phaseEv.f : phaseEv.to) + " f (" + phaseEv.by + ")</span>" : "");
       $("results").innerHTML = layerSummary(res);
       wRec.added = added; wRec.dup = dup;
       if (quarantined) wRec.quarantined = quarantined;
       if (conflicts) wRec.conflicts = conflicts;
+      if (heldN) wRec.held = heldN;
+      if (promotedN) wRec.promoted = promotedN;
+      if (discardedN) wRec.discarded = discardedN;
+      if (phaseEv) wRec.phase = { ev: phaseEv.ev, f: phaseEv.f != null ? phaseEv.f : phaseEv.to, by: phaseEv.by };
       wRec.locked = lockedAny;
       wRec.rows = res.emitters.map((em, ei) => ({
         e: ei, tile: em.tile, fid: em.fiducialWidthPx, reg: em.method,
@@ -1256,7 +1272,8 @@ async function harvestDecode(v, geo, file) {
     "<span class='ok' style='font-size:15px'><b>PAYLOAD" + (pa.list.length > 1 ? " [" + (key === "operator" ? "operator" : key) + "]" : "") +
     ":</b> “" + p.text + "”</span> (" + p.recovered + "/" + p.K + " blocks, " + p.droplets + " droplets" +
     (p.validatedBy ? ", validated: " + p.validatedBy : ", <span class='warn'>UNVALIDATED — bare peel</span>") +
-    (p.excluded && p.excluded.length ? ", <span class='warn'>liar excluded: " + p.excluded.join(", ") + "</span>" : "") + ")").join("<br>");
+    (p.excludedGroups && p.excludedGroups.length ? ", <span class='warn'>false lock excluded: " + p.excludedGroups.join(", ") + "</span>"
+      : p.excluded && p.excluded.length ? ", <span class='warn'>liar excluded: " + p.excluded.join(", ") + "</span>" : "") + ")").join("<br>");
   const seekTxt = source.live ? grabs + " frames grabbed live (" + (waits || 0) + " waits)"
                               : seeks + " seeks of " + baseline + " baseline (" + saved + "% skipped)";
   const receipt = done
@@ -1273,7 +1290,7 @@ async function harvestDecode(v, geo, file) {
     visited_s: +visitedS.toFixed(1), windows: wrun,
     peels: pa.list.map(({ key, p }) => ({
       key, ok: p.ok === true, K: p.K, recovered: p.recovered, droplets: p.droplets,
-      validatedBy: p.validatedBy, excluded: p.excluded,
+      validatedBy: p.validatedBy, excluded: p.excluded, excludedGroups: p.excludedGroups,
       coalition: p.coalition, excludedEps: p.excludedEps, coalitionsTried: p.coalitionsTried,
       headerOutvoted: p.headerOutvoted, eliminationTried: p.eliminationTried,
       text: p.ok === true ? p.text : undefined, reason: p.ok === true ? undefined : p.reason
