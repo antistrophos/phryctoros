@@ -40,7 +40,7 @@
   <label>camera <select id="m_dev" title="which camera — USB cameras list by name once the first Start grants permission"><option value="">any</option></select></label>
   <label>size <select id="m_res"><option value="1920x1080">1920×1080</option><option value="1280x720">1280×720</option><option value="3840x2160">3840×2160</option><option value="640x480">640×480</option></select></label>
   <label>fps <select id="m_fps"><option value="60">60</option><option value="30">30</option></select></label>
-  <label>plate <select id="m_code" title="the plate code: only its geometry matters here (corner marks, flat circle, bands)"><option value="a42q">a42q</option><option value="a44q">a44q</option><option value="a42v">a42v</option><option value="a42g">a42g</option><option value="a42k">a42k</option><option value="a42">a42</option></select></label>
+  <label>plate <select id="m_code" title="the plate code: only its geometry matters here (corner marks, centre target, flat circle, bands)"><option value="a42q">a42q</option><option value="a44q">a44q</option><option value="a42v">a42v</option><option value="a42g">a42g</option><option value="a42k">a42k</option><option value="a42">a42</option></select></label>
   <button id="startBtn">Start camera</button>
   <button id="stopBtn" disabled>Stop</button>
   <button id="snapBtn" disabled title="posts the reading and this frame's luma to results/align-&lt;stamp&gt;.json">Snapshot</button>
@@ -57,7 +57,7 @@
 </div>
 <div id="status" class="dim">Start the camera, frame the plate, and read the panel. Keep this tab in front: a hidden tab is throttled.</div>
 
-<div class="warn"><b>Reading the sight.</b> Green is a saddle lock with nothing to fix; amber is a lock with a move to make; orange means only the rings register — the plate is in view but its corner marks do not read (focus, exposure, blur, or a mark at the frame's edge); red is no plate. Direction words are camera moves: the plate right of centre means pan or slide the camera right. The size band is the fiducial range live harvests have decoded in (<span id="bandTxt"></span>); a dashed ring on the preview is the target size at the frame's centre. A corner mark needs a little over one mark-radius of frame beyond it, or its verification is cut short — the red dashed circles show where marks should be and are not read. Sharpness is measured at the corner marks only, so the moving rings cannot fake it: rack focus for the peak. The heartbeat posts to <code>results/align.json</code> every two seconds.</div>
+<div class="warn"><b>Reading the sight.</b> Green is a saddle lock with nothing to fix; amber is a lock with a move to make; orange means only the rings register — the plate is in view but its corner marks do not read (focus, exposure, blur, or a mark at the frame's edge); red is no plate. A lock holds on any three corner marks and the centre target, and names the mark it cannot read. Direction words are camera moves: the plate right of centre means pan or slide the camera right. The size band is the fiducial range live harvests have decoded in (<span id="bandTxt"></span>); a dashed ring on the preview is the target size at the frame's centre. A corner mark needs a little over one mark-radius of frame beyond it, or its verification is cut short — the red dashed circles show where marks should be and are not read. Sharpness is measured at the corner marks only, so the moving rings cannot fake it: rack focus for the peak. The heartbeat posts to <code>results/align.json</code> every two seconds.</div>
 
 <script src="../src/prng.js"></script>
 <script src="../src/dtrig.js"></script>
@@ -105,12 +105,25 @@
    frame's edge is cut short and fails — the plate can be fully in view and
    still not register on saddles; the edge check names the marks at risk.
 
+   THE PARTIAL LOCK (the same day, after "if I lose a corner it stays lost
+   and the lock drops"): the centre target is a saddle mark too, so three
+   corners and the centre are four correspondences — enough for a pose.
+   When the constellation fails, every triple of marks with a fourth at
+   the diagonal's midpoint is tried, the solve is gated on scale coherence
+   and the flat circle's band contrast, and the lock holds with the missing
+   mark named and drawn where it should be; a partial track carries it
+   between searches, and the two-second full search picks the mark up when
+   it returns. The same report found the sight a second behind reality and
+   falling further: the worker posted every camera frame and the page
+   worked through the queue in order. The grabber now runs in PULL mode —
+   the worker sends a frame only when asked and drops the rest unread — so
+   what is analysed is at most one camera frame old however slow a search.
+
    Frames: the receiver's grabber (grab-worker.js off the main thread where
    the browser allows it, else a canvas grab), analysed at most ten times a
-   second — the latest frame wins, the rest are dropped. A full search
-   (detect + constellation) costs 80 ms when the marks verify natively and
+   second. A full search costs 80 ms when the marks verify natively and
    ~400 ms when only the 2× rung finds them; once locked, the per-frame
-   tracker costs under a millisecond, and a full search repeats every two
+   tracker costs a few milliseconds, and a full search repeats every two
    seconds or when the track is lost. Posts: a heartbeat to
    results/align.json every two seconds; Snapshot posts the reading with the
    frame's luma as a PNG to results/align-<stamp>.json so a reader without
@@ -138,8 +151,11 @@ const CENTER_TOL = 0.05;     // of the frame's width, both axes: inside this the
 const KEY_TOL = 0.025;       // keystone: a side shorter than its opposite by more than this is "turned"
 const ROLL_TOL = 2.0;        // degrees
 const HIST = 30;             // readings in the rolling window
+const CADENCE_MS = 100;      // at most ten analyses a second
 const REDETECT_MS = 2000;    // a full search at least this often while tracking
+const RINGS_EVERY_MS = 1500; // the ring fallback is slow: at most this often, its last fit reused between runs
 const PLATE_REACH_U = 3.05;  // corner marks at 2.65 + r_out 0.40 (receive.html's pre-scan constant)
+const NAMES = ["TL", "TR", "BR", "BL"];
 
 function buildProfile(code) {
   const p = OC.profile.profileV3();
@@ -149,6 +165,7 @@ function buildProfile(code) {
 }
 let PROFILE = buildProfile($("m_code").value);
 $("m_code").onchange = () => { PROFILE = buildProfile($("m_code").value); trackH = null; };
+const modelCorners = () => { const at = PROFILE.plate.corners.at; return [[-at, -at], [at, -at], [at, at], [-at, at]]; };   // ascending angle about the centre: TL, TR, BR, BL
 
 function setStatus(t, cls) { $("status").textContent = t; $("status").className = cls || ""; }
 
@@ -171,7 +188,9 @@ if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator
 
 /* The grabber, as receive.html has it: a MediaStreamTrackProcessor's stream
    transferred to grab-worker.js, one Uint8 luma frame back per camera
-   frame; the canvas grab where the API is missing. */
+   frame; the canvas grab where the API is missing. opts.pull asks the
+   worker for frames one at a time (g.next()) and drops the rest at the
+   source — the sight's mode; the receiver's ring buffer takes every frame. */
 function ocGrabber(stream, video, onFrame, opts) {
   opts = opts || {};
   const targetW = opts.targetW || 640;
@@ -181,18 +200,20 @@ function ocGrabber(stream, video, onFrame, opts) {
     try {
       const proc = new MediaStreamTrackProcessor({ track });
       const w = new Worker("grab-worker.js");
-      const g = { mode: "worker", frames: 0, src: null, fmt: null, error: null, ms: null, t0: null, tLast: null,
+      const g = { mode: "worker", pull: !!opts.pull, frames: 0, seen: 0, dropped: 0, src: null, fmt: null, error: null, ms: null, t0: null, tLast: null,
+        next() { if (!stopped && this.pull) { try { w.postMessage({ next: true }); } catch (e) {} } },
         stop() { if (stopped) return; stopped = true; try { w.postMessage({ stop: true }); } catch (e) {} setTimeout(() => { try { w.terminate(); } catch (e) {} }, 300); } };
       w.onmessage = (ev) => {
         const m = ev.data || {};
         if (m.error) { g.error = m.error; if (opts.onError) opts.onError(m.error); return; }
         if (m.ended || stopped || !m.data) return;
-        g.frames++; g.src = m.src; g.fmt = m.fmt; if (g.t0 === null) g.t0 = m.t; g.tLast = m.t;
+        g.frames++; g.src = m.src; g.fmt = m.fmt; if (m.seen != null) g.seen = m.seen; if (m.dropped != null) g.dropped = m.dropped;
+        if (g.t0 === null) g.t0 = m.t; g.tLast = m.t;
         if (m.ms != null) g.ms = g.ms === null ? m.ms : +(g.ms * 0.95 + m.ms * 0.05).toFixed(1);
         onFrame(m.t, { w: m.w, h: m.h, data: new Uint8Array(m.data), norm: 255 });
       };
       w.onerror = (ev) => { g.error = String((ev && ev.message) || "grab worker failed"); if (opts.onError) opts.onError(g.error); };
-      w.postMessage({ readable: proc.readable, targetW }, [proc.readable]);
+      w.postMessage({ readable: proc.readable, targetW, pull: !!opts.pull }, [proc.readable]);
       return g;
     } catch (e) { /* fall through to the canvas grab */ }
   }
@@ -201,14 +222,14 @@ function ocGrabber(stream, video, onFrame, opts) {
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const ctx = c.getContext("2d", { willReadFrequently: true });
   const t0Wall = performance.now();
-  const g = { mode: "canvas", frames: 0, src: v.videoWidth + "×" + v.videoHeight, fmt: "canvas", error: null, ms: null, t0: null, tLast: null, stop() { stopped = true; } };
+  const g = { mode: "canvas", pull: false, frames: 0, seen: 0, dropped: 0, src: v.videoWidth + "×" + v.videoHeight, fmt: "canvas", error: null, ms: null, t0: null, tLast: null, next() {}, stop() { stopped = true; } };
   const grab = (now, meta) => {
     if (stopped) return;
     const t = meta ? meta.mediaTime : (now - t0Wall) / 1000;
     const tA = performance.now();
     ctx.drawImage(v, 0, 0, W, H);
     const img = toLum(ctx, W, H);
-    g.frames++; if (g.t0 === null) g.t0 = t; g.tLast = t;
+    g.frames++; g.seen++; if (g.t0 === null) g.t0 = t; g.tLast = t;
     g.ms = g.ms === null ? +(performance.now() - tA).toFixed(1) : +(g.ms * 0.95 + (performance.now() - tA) * 0.05).toFixed(1);
     onFrame(t, img);
     if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(grab); else requestAnimationFrame(grab);
@@ -253,32 +274,40 @@ async function stopAll() {
   $("stopBtn").disabled = true; $("snapBtn").disabled = true;
 }
 
-/* ---------- the loop: latest frame wins, at most ten analyses a second ---------- */
+/* ---------- the loop: one frame at a time, pulled when the last is done, at most ten a second ---------- */
 let latest = null, busy = false, lastRun = 0, heartbeat = null;
 const roll = [];                 // the rolling window of readings
 let lastReading = null, lastImg = null, bestSharp = 0, bestSharpAt = 0, analyses = 0, msSum = 0;
-let trackH = null, lastDetectAt = 0, lastSearch = null;   // the tracker's pose and the last full search's marks
+let trackH = null, trackMissing = -1, lastDetectAt = 0, lastSearch = null;   // the tracker's pose (and which model corner it lacks), the last full search's marks
+let lastRings = null, lastRingsAt = -1e9;
+window.ocSlowMs = 0;             // the selftest's drag: a busy-wait after each analysis, to prove the loop keeps up however slow
 function startLoop(stream, v) {
-  running = true; roll.length = 0; bestSharp = 0; analyses = 0; msSum = 0; trackH = null; lastSearch = null;
-  grabber = ocGrabber(stream, v, (t, img) => { latest = { t, img }; schedule(); }, { targetW: AW, onError: err => setStatus("grab worker: " + err, "bad") });
+  running = true; roll.length = 0; bestSharp = 0; analyses = 0; msSum = 0; trackH = null; lastSearch = null; lastRings = null; lastRingsAt = -1e9;
+  grabber = ocGrabber(stream, v, (t, img) => { latest = { t, img }; schedule(); }, { targetW: AW, pull: true, onError: err => setStatus("grab worker: " + err, "bad") });
   heartbeat = setInterval(postHeartbeat, 2000);
 }
 function schedule() {
   if (!running || busy || !latest) return;
   const now = performance.now();
-  if (now - lastRun < 100) { setTimeout(schedule, 100 - (now - lastRun)); return; }
+  if (!(grabber && grabber.pull) && now - lastRun < CADENCE_MS) { setTimeout(schedule, CADENCE_MS - (now - lastRun)); return; }   // the canvas path paces itself here; the pull path paces by asking late
   busy = true; lastRun = now;
   const fr = latest; latest = null;
   try {
     const r = analyze(fr.img, fr.t);
+    r.wall = +(now / 1000).toFixed(3);
     lastReading = r; lastImg = fr.img;
     analyses++; msSum += r.ms;
     roll.push(r); while (roll.length > HIST) roll.shift();
     draw(r, fr.img);
     render(r);
+    if (window.ocSlowMs > 0) { const until = performance.now() + window.ocSlowMs; while (performance.now() < until) { /* drag */ } }
   } catch (e) { setStatus("analysis failed: " + e.message, "bad"); console.error(e); }
   busy = false;
-  if (latest) schedule();
+  if (grabber && grabber.pull) {
+    const wait = Math.max(0, CADENCE_MS - (performance.now() - now));
+    const g = grabber;
+    setTimeout(() => { if (running && grabber === g) g.next(); }, wait);
+  } else if (latest) schedule();
 }
 
 /* ---------- the analysis: registration, then the pose read off the homography ---------- */
@@ -288,51 +317,63 @@ function analyze(img, tCam) {
   const at = PROFILE.plate.corners.at, rOut = PROFILE.plate.corners.r_out, flatR = PROFILE.flat_circle_r;
   const r = { t: tCam != null ? +tCam.toFixed(3) : undefined, w: W, h: H, method: null, advice: [], grade: "X" };
   const A = OC.geom.applyH;
-  let Hm = null;
-  // 1. the tracker: the previous pose refined on this frame (sub-millisecond), while a full search is not due
-  if (trackH && performance.now() - lastDetectAt < REDETECT_MS) {
-    const tr = OC.saddle.trackSolve(img, trackH, PROFILE, {});
-    if (tr) { Hm = tr.H; trackH = tr.H; r.method = "saddles"; r.tracked = true; r.residPx = +tr.residPx.toFixed(2); }
-    else trackH = null;
-  }
-  // 2. the full search: every corner-like mark, then the constellation
+  let Hm = null, missing = -1;
+  const track = () => {
+    const tr = trackMissing < 0 ? OC.saddle.trackSolve(img, trackH, PROFILE, {}) : trackPartial(img, trackH, trackMissing);
+    if (!tr) { trackH = null; return false; }
+    Hm = tr.H; trackH = tr.H; missing = trackMissing; r.method = "saddles"; r.tracked = true; r.residPx = +tr.residPx.toFixed(2);
+    return true;
+  };
+  // 1. the tracker: the previous pose refined on this frame (a few milliseconds), while a full search is not due
+  if (trackH && t0 - lastDetectAt < REDETECT_MS) track();
+  // 2. the full search: every corner-like mark, then the constellation, then three corners and the centre
   if (!Hm) {
-    const cands = OC.saddle.detect(img, { wantCandidates: 4 });
+    let cands = OC.saddle.detect(img, { wantCandidates: 4 });
+    let con = OC.saddle.constellation(cands, PROFILE, img, {});
+    // The centre target is a candidate too, so a native count of four can be
+    // three corners and the centre with the 2× rung never tried: when a
+    // native-only set does not solve, force the rung and keep its set if it
+    // found more.
+    if (!con && cands.length && cands.every(c => !c.upscaled)) {
+      const up = OC.saddle.detect(img, { wantCandidates: 99 });
+      if (up.length > cands.length) { cands = up; con = OC.saddle.constellation(cands, PROFILE, img, {}); }
+    }
+    const part = con ? null : partialSolve(cands, img);
     lastDetectAt = performance.now();
-    const con = OC.saddle.constellation(cands, PROFILE, img, {});
+    const mk = c => ({ x: +c.x.toFixed(1), y: +c.y.toFixed(1), R: +c.R.toFixed(1), strength: +(c.strength / norm).toFixed(3), up: !!c.upscaled });
     lastSearch = {
       candidates: cands.length, native: cands.filter(c => !c.upscaled).length, upscaled: cands.filter(c => c.upscaled).length,
-      marks: cands.slice(0, 8).map(c => ({ x: +c.x.toFixed(1), y: +c.y.toFixed(1), R: +c.R.toFixed(1), strength: +(c.strength / norm).toFixed(3), up: !!c.upscaled })),
-      solved: !!con, phiErr: con ? +con.phiErr.toFixed(3) : undefined,
-      used: con ? con.points.map(p => ({ x: +p.x.toFixed(1), y: +p.y.toFixed(1), R: +p.R.toFixed(1), strength: +(p.strength / norm).toFixed(3), up: !!p.upscaled })) : undefined
+      marks: cands.slice(0, 8).map(mk), solved: !!con, partial: !!part, phiErr: con ? +con.phiErr.toFixed(3) : undefined,
+      used: con ? con.points.map(mk) : (part ? part.points.map(mk).concat([Object.assign(mk(part.centre), { centre: true })]) : undefined)
     };
-    if (con) { Hm = con.H; trackH = con.H; r.method = "saddles"; r.tracked = false; }
-    else if (trackH) {   // the search came up empty but the track may still hold
-      const tr = OC.saddle.trackSolve(img, trackH, PROFILE, {});
-      if (tr) { Hm = tr.H; trackH = tr.H; r.method = "saddles"; r.tracked = true; r.residPx = +tr.residPx.toFixed(2); }
-      else trackH = null;
-    }
+    if (con) { Hm = con.H; trackH = con.H; trackMissing = -1; missing = -1; r.method = "saddles"; r.tracked = false; }
+    else if (part) { Hm = part.H; trackH = part.H; trackMissing = part.missing; missing = part.missing; r.method = "saddles"; r.tracked = false; }
+    else if (trackH) track();   // the search came up empty but the track may still hold
   }
   if (lastSearch) { r.candidates = lastSearch.candidates; r.marks = lastSearch.marks; r.marks_native = lastSearch.native; r.marks_up = lastSearch.upscaled; r.phiErr = lastSearch.phiErr; }
-  // 3. the ring fallback — corner-free: the plate's bands alone
+  // 3. the ring fallback — corner-free, slow: at most every RINGS_EVERY_MS, its last fit reused in between
   if (!Hm) {
-    const rings = OC.register.ringRegisterAll(img, PROFILE, {});
-    if (rings.length) { r.method = "rings"; Hm = rings[0].H; r.ringFit = { ncc: +rings[0].structureScore.toFixed(3), coverage: +rings[0].timingScore.toFixed(3) }; }
+    if (t0 - lastRingsAt > RINGS_EVERY_MS) {
+      lastRingsAt = t0;
+      const rings = OC.register.ringRegisterAll(img, PROFILE, {});
+      lastRings = rings.length ? { H: rings[0].H, fit: { ncc: +rings[0].structureScore.toFixed(3), coverage: +rings[0].timingScore.toFixed(3) }, at: t0 } : null;
+    }
+    if (lastRings) { r.method = "rings"; Hm = lastRings.H; r.ringFit = lastRings.fit; r.ringAge_ms = Math.round(t0 - lastRings.at); }
   }
   if (Hm) {
-    const c = A(Hm, 0, 0), pX = A(Hm, flatR, 0), pY = A(Hm, 0, flatR);
-    const fid = (Math.hypot(pX[0] - c[0], pX[1] - c[1]) + Math.hypot(pY[0] - c[0], pY[1] - c[1])) / 2;   // register.js's saddle figure: 3.00 u in px
+    const c = A(Hm, 0, 0), ppu = unitScaleOf(Hm, flatR);
     r.center = [+c[0].toFixed(1), +c[1].toFixed(1)];
-    r.fid = +fid.toFixed(1); r.ppu = +(fid / flatR).toFixed(2);
+    r.fid = +(ppu * flatR).toFixed(1); r.ppu = +ppu.toFixed(2);
     // the four corner marks, labelled by IMAGE position (the mark is 4-fold symmetric, so the model's labels may sit on any corner)
-    const P = [A(Hm, -at, -at), A(Hm, at, -at), A(Hm, at, at), A(Hm, -at, at)]
-      .sort((p, s) => Math.atan2(p[1] - c[1], p[0] - c[0]) - Math.atan2(s[1] - c[1], s[0] - c[0]));   // ascending angle: TL, TR, BR, BL for |roll| < 45°
-    const [TL, TR, BR, BL] = P;
+    const proj = modelCorners().map((m, i) => ({ p: A(Hm, m[0], m[1]), i }))
+      .sort((u, v) => Math.atan2(u.p[1] - c[1], u.p[0] - c[0]) - Math.atan2(v.p[1] - c[1], v.p[0] - c[0]));   // ascending angle: TL, TR, BR, BL for |roll| < 45°
+    const P = proj.map(u => u.p), [TL, TR, BR, BL] = P;
     r.quad = P.map(p => [+p[0].toFixed(1), +p[1].toFixed(1)]);
+    if (missing >= 0) { r.partial = true; r.missing = NAMES[proj.findIndex(u => u.i === missing)]; }
     const len = (p, s) => Math.hypot(s[0] - p[0], s[1] - p[1]);
     const top = len(TL, TR), bot = len(BL, BR), left = len(TL, BL), right = len(TR, BR);
-    // keystone, signed: +x = the right side reads shorter (farther); +y = the bottom does
-    r.keystone = { x: +((left - right) / ((left + right) / 2)).toFixed(4), y: +((top - bot) / ((top + bot) / 2)).toFixed(4) };
+    // keystone, signed: +x = the right side reads shorter (farther); +y = the bottom does — not measurable from a partial (affine) pose
+    r.keystone = r.partial ? null : { x: +((left - right) / ((left + right) / 2)).toFixed(4), y: +((top - bot) / ((top + bot) / 2)).toFixed(4) };
     // roll from the top edge, modulo 90° (the 4-fold symmetry), wrapped to (−45, 45]
     let rollDeg = Math.atan2(TR[1] - TL[1], TR[0] - TL[0]) * 180 / Math.PI;
     rollDeg = ((rollDeg + 45) % 90 + 90) % 90 - 45;
@@ -351,14 +392,14 @@ function analyze(img, tCam) {
     // sees the outer lobe die, at ~1.1 R on the synthetic plate and later under
     // blur, and ringHarm stops 2 px short of the frame: a mark nearer an edge
     // than ~1.2 R + 3 px is cut short and fails however well it reads
-    const names = ["TL", "TR", "BR", "BL"], m = 1.2 * rOut * r.ppu + 3;
+    const m = 1.2 * rOut * ppu + 3;
     r.offFrame = [];
-    P.forEach((p, i) => { if (p[0] < m || p[1] < m || p[0] > W - 1 - m || p[1] > H - 1 - m) r.offFrame.push(names[i]); });
+    P.forEach((p, i) => { if (p[0] < m || p[1] < m || p[0] > W - 1 - m || p[1] > H - 1 - m) r.offFrame.push(NAMES[i]); });
     // band contrast through the pose, as the constellation's gate reads it (the tracker does not report one)
     r.bandContrast = +bandContrastOf(img, Hm, flatR).toFixed(3);
-    // sharpness at the corner marks (static content: the spinning rings cannot fake it)
-    const Rm = rOut * r.ppu;
-    const sh = P.map(p => sharpAt(img, p[0], p[1], Math.max(6, 1.6 * Rm))).filter(s => s !== null);
+    // sharpness at the corner marks that read (static content: the spinning rings cannot fake it)
+    const Rm = rOut * ppu;
+    const sh = P.map((p, i) => (r.missing && NAMES[i] === r.missing) ? null : sharpAt(img, p[0], p[1], Math.max(6, 1.6 * Rm))).filter(s => s !== null);
     r.sharp = sh.length ? +(100 * sh.reduce((a, b) => a + b, 0) / sh.length).toFixed(1) : undefined;
     // exposure over the plate's box
     const xs = r.quad.map(p => p[0]), ys = r.quad.map(p => p[1]);
@@ -373,6 +414,119 @@ function analyze(img, tCam) {
   advise(r);
   r.ms = +(performance.now() - t0).toFixed(1);
   return r;
+}
+
+function unitScaleOf(Hm, flatR) {
+  const A = OC.geom.applyH, c = A(Hm, 0, 0), pX = A(Hm, flatR, 0), pY = A(Hm, 0, flatR);
+  return (Math.hypot(pX[0] - c[0], pX[1] - c[1]) + Math.hypot(pY[0] - c[0], pY[1] - c[1])) / 2 / flatR;
+}
+function jacDet(Hm, x, y) {
+  const w = Hm[6] * x + Hm[7] * y + Hm[8];
+  const X = Hm[0] * x + Hm[1] * y + Hm[2], Y = Hm[3] * x + Hm[4] * y + Hm[5];
+  const a = (Hm[0] * w - X * Hm[6]) / (w * w), b = (Hm[1] * w - X * Hm[7]) / (w * w);
+  const c = (Hm[3] * w - Y * Hm[6]) / (w * w), d = (Hm[4] * w - Y * Hm[7]) / (w * w);
+  return a * d - b * c;
+}
+
+/* THREE CORNERS AND THE CENTRE. The centre target (quadrant3: three
+   concentric quadrant sections) is a saddle mark the detector finds like a
+   corner, so when one corner is gone the plate still offers a fourth mark.
+   It cannot be a fourth CORRESPONDENCE — it lies on the diagonal between
+   two of the three corners, and three collinear points leave the
+   homography undetermined — so it gates the hypothesis instead, and the
+   pose is the AFFINE one: the missing corner completed as the
+   parallelogram's fourth point. For every choice of centre and triple among
+   the marks: the triple's farthest pair must be a diagonal with the centre
+   at its midpoint, the third mark one half-diagonal from the centre at a
+   right angle, the three marks of one size; the four corners (by
+   image-angle order) solve the homography, gated on the marks' size
+   against the solved scale and on the flat circle's band contrast. Returns
+   the pose and which MODEL corner is missing. Keystone is not measurable
+   from it (an affine pose has none). */
+function partialSolve(cands, img) {
+  if (!cands || cands.length < 4) return null;
+  const g = OC.geom, model = modelCorners(), flatR = PROFILE.flat_circle_r, rOut = PROFILE.plate.corners.r_out;
+  const n = Math.min(cands.length, 10);
+  let best = null;
+  for (let m = 0; m < n; m++) {
+    const M = cands[m];
+    for (let i = 0; i < n; i++) {
+      if (i === m) continue;
+      for (let j = i + 1; j < n; j++) {
+        if (j === m) continue;
+        for (let k = j + 1; k < n; k++) {
+          if (k === m) continue;
+          const tri = [cands[i], cands[j], cands[k]];
+          const Rs = [tri[0].R, tri[1].R, tri[2].R].sort((a, b) => a - b);
+          if (Rs[2] > 1.6 * Rs[0]) continue;
+          let a = 0, b = 1, dmax = -1;
+          for (const [p, s] of [[0, 1], [0, 2], [1, 2]]) { const d = Math.hypot(tri[p].x - tri[s].x, tri[p].y - tri[s].y); if (d > dmax) { dmax = d; a = p; b = s; } }
+          const Pa = tri[a], Pb = tri[b], Pc = tri[3 - a - b];
+          if (dmax < 8) continue;
+          if (Math.hypot(M.x - (Pa.x + Pb.x) / 2, M.y - (Pa.y + Pb.y) / 2) > 0.12 * dmax) continue;
+          const half = dmax / 2, rc = Math.hypot(Pc.x - M.x, Pc.y - M.y);
+          if (Math.abs(rc - half) > 0.15 * half) continue;
+          if (Math.abs(((Pc.x - M.x) * (Pa.x - M.x) + (Pc.y - M.y) * (Pa.y - M.y)) / (rc * half)) > 0.25) continue;
+          // image-angle order over the three marks and the missing corner, completed as the parallelogram's fourth point
+          const four = [[Pa.x, Pa.y, 0], [Pb.x, Pb.y, 1], [Pc.x, Pc.y, 2], [Pa.x + Pb.x - Pc.x, Pa.y + Pb.y - Pc.y, 3]]
+            .sort((u, v) => Math.atan2(u[1] - M.y, u[0] - M.x) - Math.atan2(v[1] - M.y, v[0] - M.x));
+          const missing = four.findIndex(p => p[2] === 3);
+          const Hh = g.homographyFromPoints(model, four.map(p => [p[0], p[1]]));
+          if (!Hh) continue;
+          const ppu = unitScaleOf(Hh, flatR);
+          if (!(ppu > 0) || jacDet(Hh, 0, 0) <= 0) continue;
+          const ratio = (Pa.R + Pb.R + Pc.R) / 3 / (rOut * ppu);
+          if (ratio < 0.5 || ratio > 2.0) continue;
+          const bc = bandContrastOf(img, Hh, flatR);
+          if (bc < 0.06) continue;
+          if (!best || bc > best.bandContrast) best = { H: Hh, missing, bandContrast: bc, points: [Pa, Pb, Pc], centre: M };
+        }
+      }
+    }
+  }
+  return best;
+}
+/* The partial track: saddle.trackSolve's shape over the three corners —
+   project, refine with the cross-selective Förstner, verify the anti-phase
+   signature at two radii — then the centre target refined inside its
+   innermost section (two fifths of its radius) must sit at the diagonal's
+   midpoint, and the missing corner is completed as the parallelogram's
+   fourth point before the re-solve. */
+function trackPartial(img, Hprev, missing) {
+  const g = OC.geom, model = modelCorners(), rOutU = PROFILE.plate.corners.r_out;
+  const pts = [null, null, null, null]; let moved = 0;
+  for (let c = 0; c < 4; c++) {
+    if (c === missing) continue;
+    const p = g.applyH(Hprev, model[c][0], model[c][1]);
+    const det = jacDet(Hprev, model[c][0], model[c][1]);
+    if (det <= 0) return null;
+    const rFlipPx = 0.5 * rOutU * Math.sqrt(det);
+    const rad = Math.max(4, Math.min(14, 0.9 * rFlipPx));
+    const f1 = OC.saddle.forstner(img, p[0], p[1], rad, true);
+    if (!f1) return null;
+    const f2 = OC.saddle.forstner(img, f1.x, f1.y, rad, true) || f1;
+    const hIn = OC.saddle.ringHarm(img, f2.x, f2.y, Math.max(2, 0.6 * rFlipPx)), hOut = OC.saddle.ringHarm(img, f2.x, f2.y, 1.5 * rFlipPx);
+    if (!hIn || !hOut) return null;
+    if (hOut.m2 < 1.2 * Math.max(hOut.m1, hOut.m3)) return null;
+    if (Math.cos(hIn.phi2 - hOut.phi2) > -0.2) return null;
+    moved += Math.hypot(f2.x - p[0], f2.y - p[1]);
+    pts[c] = [f2.x, f2.y];
+  }
+  const a = (missing + 1) % 4, b = (missing + 3) % 4, o = (missing + 2) % 4;   // a, b: the diagonal pair; o: opposite the missing corner
+  const mid = [(pts[a][0] + pts[b][0]) / 2, (pts[a][1] + pts[b][1]) / 2];
+  const half = Math.hypot(pts[a][0] - pts[b][0], pts[a][1] - pts[b][1]) / 2;
+  const detC = jacDet(Hprev, 0, 0);
+  if (detC <= 0 || !(half > 4)) return null;
+  const inner = (PROFILE.plate.center && PROFILE.plate.center.r_out ? PROFILE.plate.center.r_out : 0.6) * 0.4;
+  const radC = Math.max(4, Math.min(14, 0.9 * inner * Math.sqrt(detC)));
+  const c1 = OC.saddle.forstner(img, mid[0], mid[1], radC, true);
+  if (!c1) return null;
+  const c2 = OC.saddle.forstner(img, c1.x, c1.y, radC, true) || c1;
+  if (Math.hypot(c2.x - mid[0], c2.y - mid[1]) > 0.12 * half) return null;
+  pts[missing] = [pts[a][0] + pts[b][0] - pts[o][0], pts[a][1] + pts[b][1] - pts[o][1]];
+  const Hn = g.homographyFromPoints(model, pts);
+  if (!Hn || jacDet(Hn, 0, 0) <= 0) return null;
+  return { H: Hn, residPx: moved / 3 };
 }
 
 function bandContrastOf(img, Hm, flatR) {
@@ -425,21 +579,24 @@ function advise(r) {
   const a = r.advice;
   const n = r.candidates || 0, marksTxt = n + " corner-like mark" + (n === 1 ? "" : "s");
   if (!r.method) {
-    a.push(n ? marksTxt + " but no constellation and no ring fit — is the whole plate in view?" : "nothing registers — no corner marks, no rings: point the camera at the plate");
+    a.push(n ? marksTxt + " but no plate solves from them and no ring fit — is the whole plate in view, with its centre?" : "nothing registers — no corner marks, no rings: point the camera at the plate");
     if (r.exposure && r.exposure.clipHi) a.push("highlights clip — lower the exposure");
     if (r.exposure && r.exposure.clipLo) a.push("blacks crush — raise the exposure");
     r.grade = "X"; return;
   }
   const pct = v => (Math.abs(v) * 100).toFixed(0) + "%";
+  if (r.partial) a.push("corner mark " + r.missing + " is not read — off-frame, covered, at the frame's edge, or unsharp; the lock holds on three marks and the centre");
   if (Math.abs(r.offset.dx) > CENTER_TOL * r.w) a.push("plate is " + pct(r.offset.fx) + " of the frame " + (r.offset.dx > 0 ? "right" : "left") + " of centre → pan or slide the camera " + (r.offset.dx > 0 ? "RIGHT" : "LEFT"));
   if (Math.abs(r.offset.dy) > CENTER_TOL * r.w) a.push("plate is " + pct(r.offset.fy) + " of the frame " + (r.offset.dy > 0 ? "below" : "above") + " centre → tilt the camera " + (r.offset.dy > 0 ? "DOWN" : "UP"));
   if (r.fid < FID_BAND[0]) a.push("fiducial " + r.fid + " is under the band " + FID_BAND[0] + "–" + FID_BAND[1] + " → move CLOSER or zoom in (target " + FID_TARGET + ")");
   else if (r.fid > FID_BAND[1]) a.push("fiducial " + r.fid + " is over the band " + FID_BAND[0] + "–" + FID_BAND[1] + " → move BACK or zoom out (target " + FID_TARGET + ")");
-  if (r.method === "saddles") {
+  if (r.method === "saddles" && r.keystone) {
     if (Math.abs(r.keystone.x) > KEY_TOL) a.push("turned: the " + (r.keystone.x > 0 ? "right" : "left") + " side reads " + pct(r.keystone.x) + " shorter — the camera is " + (r.keystone.x > 0 ? "LEFT" : "RIGHT") + " of square; swing it " + (r.keystone.x > 0 ? "right" : "left") + " around the plate");
     if (Math.abs(r.keystone.y) > KEY_TOL) a.push("tipped: the " + (r.keystone.y > 0 ? "bottom" : "top") + " reads " + pct(r.keystone.y) + " shorter — the camera is " + (r.keystone.y > 0 ? "ABOVE" : "BELOW") + " the plate's axis; " + (r.keystone.y > 0 ? "lower" : "raise") + " it");
+  }
+  if (r.method === "saddles") {
     if (Math.abs(r.roll_deg) > ROLL_TOL) a.push("rolled " + Math.abs(r.roll_deg) + "° " + (r.roll_deg > 0 ? "clockwise" : "anticlockwise") + " — level the camera (harmless to the decoder)");
-    if (lastSearch && lastSearch.solved && lastSearch.used && lastSearch.used.every(u => u.up) && r.fid >= FID_BAND[0])
+    if (lastSearch && lastSearch.used && lastSearch.used.length && lastSearch.used.every(u => u.up) && r.fid >= FID_BAND[0])
       a.push("the corner marks verify only on the 2× rung (the full search costs ~5×): they read small or soft — sharper focus, or closer");
   }
   if (r.offFrame.length) a.push("corner mark" + (r.offFrame.length > 1 ? "s " : " ") + r.offFrame.join(", ") + " " + (r.offFrame.length > 1 ? "sit" : "sits") + " within a mark-radius of the frame's edge, where verification is cut short — re-centre or back off");
@@ -464,13 +621,20 @@ function draw(r, img) {
   g.strokeStyle = "rgba(255,255,255,0.22)";
   g.beginPath(); g.arc(W / 2, H / 2, FID_TARGET, 0, 2 * Math.PI); g.stroke();
   g.setLineDash([]);
-  // every corner-like mark of the last search; the four the solve used in green
+  // every corner-like mark of the last search
   g.lineWidth = 1.5;
   for (const m of (r.marks || [])) { g.strokeStyle = "rgba(200,200,200,0.6)"; g.beginPath(); g.arc(m.x, m.y, Math.max(3, m.R), 0, 2 * Math.PI); g.stroke(); }
   if (r.quad) {
     const Hm = hOf(r), col = r.method === "saddles" ? "#7fd08f" : "#e0a35a";
     const Rm = PROFILE.plate.corners.r_out * r.ppu;
-    if (r.method === "saddles") for (const p of r.quad) { g.strokeStyle = "#7fd08f"; g.beginPath(); g.arc(p[0], p[1], Math.max(3, Rm), 0, 2 * Math.PI); g.stroke(); }
+    // the marks that carry the lock in green; the ones not read in red, dashed, where they should be
+    r.quad.forEach((p, i) => {
+      const read = r.method === "saddles" && !(r.missing && NAMES[i] === r.missing);
+      g.strokeStyle = read ? "#7fd08f" : "#f08080"; g.lineWidth = 1.5; g.setLineDash(read ? [] : [3, 3]);
+      g.beginPath(); g.arc(p[0], p[1], Math.max(4, Rm), 0, 2 * Math.PI); g.stroke();
+      g.setLineDash([]);
+    });
+    if (r.partial) { g.strokeStyle = "#7fd08f"; g.beginPath(); g.arc(r.center[0], r.center[1], Math.max(4, 0.6 * r.ppu), 0, 2 * Math.PI); g.stroke(); }
     g.strokeStyle = col; g.lineWidth = 2;
     g.beginPath(); r.quad.forEach((p, i) => { if (i) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]); }); g.closePath(); g.stroke();
     // the flat circle through the homography
@@ -478,11 +642,6 @@ function draw(r, img) {
     for (let i = 0; i <= 48; i++) { const th = 2 * Math.PI * i / 48; const p = OC.geom.applyH(Hm, PROFILE.flat_circle_r * Math.cos(th), PROFILE.flat_circle_r * Math.sin(th)); if (i) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]); }
     g.stroke();
     g.fillStyle = col; g.beginPath(); g.arc(r.center[0], r.center[1], 3, 0, 2 * Math.PI); g.fill();
-    if (r.method === "rings") {   // where the corner marks should be, and are not read
-      g.strokeStyle = "#f08080"; g.lineWidth = 1.5; g.setLineDash([3, 3]);
-      for (const p of r.quad) { g.beginPath(); g.arc(p[0], p[1], Math.max(4, Rm), 0, 2 * Math.PI); g.stroke(); }
-      g.setLineDash([]);
-    }
     // the move: an arrow from the frame's centre toward the plate's centre when off centre
     if (Math.abs(r.offset.dx) > CENTER_TOL * W || Math.abs(r.offset.dy) > CENTER_TOL * W) {
       const ax = W / 2, ay = H / 2, bx = r.center[0], by = r.center[1];
@@ -493,7 +652,7 @@ function draw(r, img) {
     }
   }
   // the badge
-  const txt = (r.method ? (r.method === "saddles" ? "LOCK saddles" + (r.tracked ? " (tracking)" : "") : "rings only") + " · fid " + r.fid : "no plate") + " · " + r.grade;
+  const txt = (r.method ? (r.method === "saddles" ? "LOCK " + (r.partial ? "3/4 + centre" : "saddles") + (r.tracked ? " (tracking)" : "") : "rings only") + " · fid " + r.fid : "no plate") + " · " + r.grade;
   g.font = "600 13px system-ui, sans-serif";
   const tw = g.measureText(txt).width;
   g.fillStyle = "rgba(0,0,0,0.6)"; g.fillRect(6, 6, tw + 12, 20);
@@ -502,21 +661,21 @@ function draw(r, img) {
 }
 function hOf(r) {
   // the homography is not kept on the reading (JSON size); rebuild it from the image-labelled quad for drawing
-  const at = PROFILE.plate.corners.at;
-  return OC.geom.homographyFromPoints([[-at, -at], [at, -at], [at, at], [-at, at]], r.quad);
+  return OC.geom.homographyFromPoints(modelCorners(), r.quad);
 }
 
 /* ---------- the panel ---------- */
 function rolling() {
   const n = roll.length; if (!n) return null;
   const sad = roll.filter(x => x.method === "saddles"), rin = roll.filter(x => x.method === "rings");
-  const o = { n, lock_rate: +(sad.length / n).toFixed(2), rings_rate: +(rin.length / n).toFixed(2), tracked: sad.filter(x => x.tracked).length };
+  const o = { n, lock_rate: +(sad.length / n).toFixed(2), rings_rate: +(rin.length / n).toFixed(2), tracked: sad.filter(x => x.tracked).length, partial: sad.filter(x => x.partial).length };
   if (sad.length >= 2) {
     const mx = sad.reduce((s, x) => s + x.center[0], 0) / sad.length, my = sad.reduce((s, x) => s + x.center[1], 0) / sad.length;
     o.jitter_px = +Math.sqrt(sad.reduce((s, x) => s + (x.center[0] - mx) ** 2 + (x.center[1] - my) ** 2, 0) / sad.length).toFixed(2);
     const mf = sad.reduce((s, x) => s + x.fid, 0) / sad.length;
     o.fid_mean = +mf.toFixed(1); o.fid_sd = +Math.sqrt(sad.reduce((s, x) => s + (x.fid - mf) ** 2, 0) / sad.length).toFixed(2);
   }
+  if (n >= 2 && roll[n - 1].t != null && roll[0].t != null) o.behind_s = +Math.max(0, (roll[n - 1].wall - roll[0].wall) - (roll[n - 1].t - roll[0].t)).toFixed(2);   // wall time elapsed beyond camera time elapsed: the lag a backlog would show
   return o;
 }
 function render(r) {
@@ -524,31 +683,32 @@ function render(r) {
   head.className = "head " + r.grade;
   if (!r.method) head.textContent = "NO PLATE — nothing registers";
   else if (r.method === "rings") head.textContent = "RINGS ONLY — plate in view, corner marks not read · fid-equivalent " + r.fid;
+  else if (r.partial) head.textContent = "LOCK — saddles 3/4 + centre · " + r.missing + " not read · " + r.advice.length + " thing" + (r.advice.length === 1 ? "" : "s") + " to fix";
   else head.textContent = "LOCK — saddles 4/4" + (r.grade === "A" ? " · centred · size good · square-on — hold here" : " · " + r.advice.length + " thing" + (r.advice.length === 1 ? "" : "s") + " to fix");
   $("advice").innerHTML = r.advice.map(s => "<li>" + esc(s) + "</li>").join("");
   const ro = rolling();
   const rows = [];
-  rows.push(["method", r.method ? r.method + (r.tracked ? " · tracking (resid " + r.residPx + " px)" : " · full search") : "—"]);
+  rows.push(["method", r.method ? r.method + (r.partial ? " (three marks + centre)" : "") + (r.tracked ? " · tracking (resid " + r.residPx + " px)" : (r.method === "rings" ? " · fit " + (r.ringAge_ms || 0) + " ms old" : " · full search")) : "—"]);
   const ls = lastSearch;
-  rows.push(["corner marks", ls ? ls.candidates + " candidate" + (ls.candidates === 1 ? "" : "s") + " (" + ls.native + " native, " + ls.upscaled + " at 2×)" + (ls.solved ? " · 4 used" : (r.method === "rings" ? " · none solve" : "")) : "—"]);
+  rows.push(["corner marks", ls ? ls.candidates + " candidate" + (ls.candidates === 1 ? "" : "s") + " (" + ls.native + " native, " + ls.upscaled + " at 2×)" + (ls.solved ? " · 4 used" : (ls.partial ? " · 3 + centre used" : (r.method === "rings" ? " · none solve" : ""))) : "—"]);
   if (r.method) {
     rows.push(["fiducial", r.fid + " px (band " + FID_BAND[0] + "–" + FID_BAND[1] + ", target " + FID_TARGET + ") · " + r.ppu + " px/unit"]);
     rows.push(["centre", r.center[0] + ", " + r.center[1] + " · off by " + r.offset.dx + ", " + r.offset.dy + " px (" + (r.offset.fx * 100).toFixed(1) + "%, " + (r.offset.fy * 100).toFixed(1) + "%)"]);
     rows.push(["margin", r.margin_px + " px to the nearest edge" + (r.offFrame.length ? " · marks at the edge: " + r.offFrame.join(", ") : "")]);
   }
   if (r.method === "saddles") {
-    rows.push(["keystone", (r.keystone.x * 100).toFixed(1) + "% x · " + (r.keystone.y * 100).toFixed(1) + "% y (+ = right/bottom shorter)"]);
+    rows.push(["keystone", r.keystone ? (r.keystone.x * 100).toFixed(1) + "% x · " + (r.keystone.y * 100).toFixed(1) + "% y (+ = right/bottom shorter)" : "— (needs all four marks)"]);
     rows.push(["roll", r.roll_deg + "° (mod 90)"]);
     rows.push(["solve", "band contrast " + r.bandContrast + (r.phiErr !== undefined ? " · φ err " + r.phiErr : "") + (ls && ls.used ? " · mark strength " + (ls.used.reduce((s, m) => s + m.strength, 0) / ls.used.length).toFixed(3) : "")]);
   }
   if (r.ringFit) rows.push(["ring fit", "ncc " + r.ringFit.ncc + " · coverage " + r.ringFit.coverage + " · band contrast " + r.bandContrast]);
   if (r.sharp !== undefined) rows.push(["sharpness", r.sharp + (r.sharp_best !== undefined ? " · best " + r.sharp_best + " (15 s hold)" : "")]);
   if (r.exposure) rows.push(["exposure", "p2 " + r.exposure.p2 + " · p50 " + r.exposure.p50 + " · p98 " + r.exposure.p98 + (r.exposure.clipHi ? " · CLIPS" : "") + (r.exposure.clipLo ? " · CRUSHES" : "")]);
-  if (ro) rows.push(["last " + ro.n, "saddle lock " + Math.round(ro.lock_rate * 100) + "% · rings " + Math.round(ro.rings_rate * 100) + "%" + (ro.jitter_px !== undefined ? " · jitter " + ro.jitter_px + " px · fid " + ro.fid_mean + " ± " + ro.fid_sd : "")]);
-  rows.push(["analysis", r.w + "×" + r.h + " · " + r.ms + " ms (mean " + (analyses ? (msSum / analyses).toFixed(0) : "—") + ")" + (grabber ? " · grab " + grabber.mode + (grabber.ms != null ? " " + grabber.ms + " ms" : "") + " · " + grabRate() + " fps" : "")]);
+  if (ro) rows.push(["last " + ro.n, "saddle lock " + Math.round(ro.lock_rate * 100) + "% (" + ro.partial + " partial) · rings " + Math.round(ro.rings_rate * 100) + "%" + (ro.jitter_px !== undefined ? " · jitter " + ro.jitter_px + " px · fid " + ro.fid_mean + " ± " + ro.fid_sd : "") + (ro.behind_s > 0.5 ? " · BEHIND " + ro.behind_s + " s" : "")]);
+  rows.push(["analysis", r.w + "×" + r.h + " · " + r.ms + " ms (mean " + (analyses ? (msSum / analyses).toFixed(0) : "—") + ")" + (grabber ? " · grab " + grabber.mode + (grabber.pull ? " pull" : "") + (grabber.ms != null ? " " + grabber.ms + " ms" : "") + " · camera " + camRate() + " fps · analysed " + grabber.frames + (grabber.dropped ? " · dropped " + grabber.dropped : "") : "")]);
   $("kv").innerHTML = rows.map(([k, v]) => "<tr><td>" + esc(k) + "</td><td>" + esc(v) + "</td></tr>").join("");
 }
-function grabRate() { return grabber && grabber.frames > 1 && grabber.tLast > grabber.t0 ? ((grabber.frames - 1) / (grabber.tLast - grabber.t0)).toFixed(1) : "—"; }
+function camRate() { return grabber && grabber.seen > 1 && grabber.tLast > grabber.t0 ? ((grabber.seen - 1) / (grabber.tLast - grabber.t0)).toFixed(1) : "—"; }
 function esc(s) { return String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
 
 /* ---------- posts ---------- */
@@ -556,9 +716,9 @@ function stampNow() { const d = new Date(), p = n => String(n).padStart(2, "0");
 function bodyOf(extra) {
   return Object.assign({
     page: "align", stamp: new Date().toISOString(), analysis_w: AW, fid_band: FID_BAND, plate: $("m_code").value,
-    camera: camInfo, grab: grabber ? { mode: grabber.mode, frames: grabber.frames, fps: +grabRate() || undefined, src: grabber.src, fmt: grabber.fmt, ms: grabber.ms, error: grabber.error || undefined } : undefined,
+    camera: camInfo, grab: grabber ? { mode: grabber.mode, pull: grabber.pull, analysed: grabber.frames, seen: grabber.seen, dropped: grabber.dropped, camera_fps: +camRate() || undefined, src: grabber.src, fmt: grabber.fmt, ms: grabber.ms, error: grabber.error || undefined } : undefined,
     last: lastReading, last_search: lastSearch, rolling: rolling(),
-    history: roll.slice(-20).map(x => ({ t: x.t, method: x.method, tracked: x.tracked, center: x.center, fid: x.fid, grade: x.grade, sharp: x.sharp, ms: x.ms }))
+    history: roll.slice(-20).map(x => ({ t: x.t, wall: x.wall, method: x.method, tracked: x.tracked, partial: x.partial, missing: x.missing, center: x.center, fid: x.fid, grade: x.grade, sharp: x.sharp, ms: x.ms }))
   }, extra || {});
 }
 async function postHeartbeat() {
@@ -582,16 +742,21 @@ $("snapBtn").onclick = async () => {
 /* ---------- SELFTEST (?selftest=1): the analysis on synthetic frames ----------
    A 1920×1080 scene — black surround, the a42q plate rendered at a known
    scale and place, a light blur for the optics — is downscaled to the
-   analysis width exactly as the canvas grab would, and analysed. Five
+   analysis width exactly as the canvas grab would, and analysed. Six
    scenes: the plate off-centre (a saddle lock, the pose read back, the
-   camera moves named); the corner marks painted over (rings only, the
-   advice names the marks); the plate run off the right edge (no saddle
-   lock; TR and BR flagged at the edge); the plate rolled 10° clockwise (the
-   roll read back, the image-position labels holding); and the plate blurred
-   hard (sharpness falls, the plate still registers). Then the live loop
-   runs two seconds on a canvas stream of the first scene — most readings
-   must be saddle locks, and the tracker must carry frames between
-   searches — and the heartbeat must post. Posts align-selftest.json. */
+   camera moves named); all four corner marks painted over (rings only, the
+   advice names the marks); ONE corner mark painted over (the partial lock
+   on three marks and the centre, the missing mark named, the pose still
+   true); the plate run off the right edge (no full saddle lock; TR and BR
+   flagged at the edge); the plate rolled 8° clockwise (the roll read back,
+   the image-position labels holding); and the plate blurred hard
+   (sharpness falls, the plate still registers). Then the live loop runs on
+   a canvas stream of the first scene — for its first half under a drag
+   of a third of a second per analysis, during which the frames analysed
+   must keep up with the camera's clock and the worker must be dropping
+   the frames nobody asked for — and then at full speed with the tracker
+   carrying frames between searches; and the heartbeat must post. Posts
+   align-selftest.json. */
 if (q.get("selftest")) {
   window.addEventListener("load", async () => {
     const asserts = [], info = {};
@@ -604,48 +769,64 @@ if (q.get("selftest")) {
       // centre) the ~25 px of frame the verifier needs beyond them
       const cx1 = Math.round((AW - 1) / 2 + 0.10 * AW), cy1 = Math.round(AW * 9 / 16 / 2 - 33 * AW / 640);
       const scene = (opts) => synthScene(Object.assign({ ppu: PPU * SC, cx: cx1 * SC, cy: cy1 * SC, blur: 1.2 }, opts));
-      const read = (canvas) => { trackH = null; lastSearch = null; return analyze(lumaOf(canvas, AW), 0); };
+      const read = (canvas) => { trackH = null; lastSearch = null; lastRings = null; lastRingsAt = -1e9; return analyze(lumaOf(canvas, AW), 0); };
       // 1. the plate off-centre
       const r1 = read(scene({})); info.r1 = r1;
-      ok("scene 1: the plate locks on saddles", r1.method === "saddles", r1.method + " " + r1.candidates + " marks (" + r1.marks_native + " native)");
+      ok("scene 1: the plate locks on saddles", r1.method === "saddles" && !r1.partial, r1.method + " " + r1.candidates + " marks (" + r1.marks_native + " native)");
       ok("scene 1: the centre reads within 4 px of the truth", r1.center && Math.hypot(r1.center[0] - cx1, r1.center[1] - cy1) < 4, r1.center && r1.center.join(",") + " vs " + cx1 + "," + cy1);
       ok("scene 1: the fiducial reads within 6% of the truth", r1.fid && Math.abs(r1.fid / (3 * PPU) - 1) < 0.06, r1.fid + " vs " + 3 * PPU);
       ok("scene 1: keystone under 3% and roll under 2° on a frontal plate", r1.keystone && Math.abs(r1.keystone.x) < 0.03 && Math.abs(r1.keystone.y) < 0.03 && Math.abs(r1.roll_deg) < 2, r1.keystone && JSON.stringify(r1.keystone) + " roll " + r1.roll_deg);
       ok("scene 1: the advice says pan RIGHT and tilt UP", r1.advice.some(s => /RIGHT/.test(s)) && r1.advice.some(s => /UP/.test(s)) && r1.grade === "B", r1.advice.join(" | "));
       ok("scene 1: no corner mark is flagged at the edge; sharpness, band contrast and exposure are read", r1.offFrame && r1.offFrame.length === 0 && r1.sharp > 0 && r1.bandContrast > 0.15 && r1.exposure && !r1.exposure.clipHi, "offFrame " + JSON.stringify(r1.offFrame) + " sharp " + r1.sharp + " band " + r1.bandContrast);
-      // 2. the corner marks covered
+      // 2. all four corner marks covered
       const r2 = read(scene({ coverCorners: true })); info.r2 = r2;
-      ok("scene 2 (corner marks covered): rings register, saddles do not, the advice names the corner marks", r2.method === "rings" && r2.advice.some(s => /corner marks do not/.test(s)) && r2.grade === "C" && r2.fid && Math.abs(r2.fid / (3 * PPU) - 1) < 0.08, r2.method + " fid " + r2.fid + " | " + r2.advice.join(" | "));
-      // 3. the plate run off the right edge
-      const cx3 = AW - 1 - Math.round(2.65 * PPU) - 2, cy3 = Math.round(AW * 9 / 16 / 2);
-      const r3 = read(scene({ cx: cx3 * SC, cy: cy3 * SC })); info.r3 = r3;
-      ok("scene 3 (plate at the right edge): no saddle lock, and TR and BR are flagged at the edge", r3.method !== "saddles" && r3.offFrame && r3.offFrame.indexOf("TR") >= 0 && r3.offFrame.indexOf("BR") >= 0 && r3.advice.some(s => /edge/.test(s)), r3.method + " offFrame " + JSON.stringify(r3.offFrame) + " | " + r3.advice.join(" | "));
-      // 4. the plate rolled 8° clockwise — centred, at fid 150: a roll swings the
+      ok("scene 2 (all corner marks covered): rings register, saddles do not, the advice names the corner marks", r2.method === "rings" && r2.advice.some(s => /corner marks do not/.test(s)) && r2.grade === "C" && r2.fid && Math.abs(r2.fid / (3 * PPU) - 1) < 0.08, r2.method + " fid " + r2.fid + " | " + r2.advice.join(" | "));
+      // 3. one corner mark covered: the partial lock
+      const r3 = read(scene({ coverCorners: ["TL"] })); info.r3 = r3;
+      ok("scene 3 (TL covered): the lock holds on three marks and the centre, names TL, and the pose stays true", r3.method === "saddles" && r3.partial === true && r3.missing === "TL" && r3.center && Math.hypot(r3.center[0] - cx1, r3.center[1] - cy1) < 5 && r3.fid && Math.abs(r3.fid / (3 * PPU) - 1) < 0.08 && r3.advice.some(s => /corner mark TL is not read/.test(s)) && r3.grade === "B", r3.method + " partial " + r3.partial + " missing " + r3.missing + " centre " + (r3.center || []).join(",") + " fid " + r3.fid + " | " + r3.advice.join(" | "));
+      // the partial track follows the same frame
+      let tracked3 = null;
+      if (r3.method === "saddles" && r3.partial) { trackH = hOf(r3); const img3 = lumaOf(scene({ coverCorners: ["TL"] }), AW); const mi = modelCorners().findIndex((mc, i) => NAMES[i] === r3.missing); tracked3 = trackPartial(img3, trackH, mi); }
+      ok("scene 3: the partial track refines the same frame with sub-pixel residual", !!tracked3 && tracked3.residPx < 1.0, tracked3 ? "resid " + tracked3.residPx : "no track");
+      // 4. the plate run off the right edge
+      const cx4 = AW - 1 - Math.round(2.65 * PPU) - 2, cy4 = Math.round(AW * 9 / 16 / 2);
+      const r4 = read(scene({ cx: cx4 * SC, cy: cy4 * SC })); info.r4 = r4;
+      ok("scene 4 (plate at the right edge): no full saddle lock, and TR and BR are flagged at the edge", !(r4.method === "saddles" && !r4.partial) && r4.offFrame && r4.offFrame.indexOf("TR") >= 0 && r4.offFrame.indexOf("BR") >= 0 && r4.advice.some(s => /edge/.test(s)), r4.method + (r4.partial ? " partial " + r4.missing : "") + " offFrame " + JSON.stringify(r4.offFrame) + " | " + r4.advice.join(" | "));
+      // 5. the plate rolled 8° clockwise — centred, at fid 150: a roll swings the
       // marks toward the frame's top and bottom (at 10° they come within 27 px
       // of it), and at the baseline's fid 162 the plate already spans nine
       // tenths of the height
-      const r4 = read(scene({ ppu: 50 * SC, cx: Math.round((AW - 1) / 2) * SC, cy: Math.round(AW * 9 / 16 / 2) * SC, rotate_deg: 8 })); info.r4 = r4;
-      ok("scene 4 (rolled 8° clockwise): a saddle lock reads roll 8 ± 1.5° and names it; the image-position labels hold", r4.method === "saddles" && Math.abs(r4.roll_deg - 8) < 1.5 && r4.advice.some(s => /rolled .* clockwise/.test(s)) && r4.offFrame.length === 0 && Math.abs(r4.keystone.x) < 0.03 && Math.abs(r4.keystone.y) < 0.03, r4.method + " roll " + r4.roll_deg + " keystone " + JSON.stringify(r4.keystone) + " offFrame " + JSON.stringify(r4.offFrame) + " | " + r4.advice.join(" | "));
-      // 5. the plate blurred hard
-      const r5 = read(scene({ blur: 9 })); info.r5 = r5;
-      ok("scene 5 (blurred): sharpness falls to under 60% of the sharp plate's, and the plate still registers", r5.method !== null && r5.sharp !== undefined && r5.sharp < 0.6 * r1.sharp, r5.method + " sharp " + r5.sharp + " vs " + r1.sharp);
-      // 6. the live loop on a canvas stream of scene 1, two seconds
-      const cv = scene({});
+      const r5 = read(scene({ ppu: 50 * SC, cx: Math.round((AW - 1) / 2) * SC, cy: Math.round(AW * 9 / 16 / 2) * SC, rotate_deg: 8 })); info.r5 = r5;
+      ok("scene 5 (rolled 8° clockwise): a saddle lock reads roll 8 ± 1.5° and names it; the image-position labels hold", r5.method === "saddles" && !r5.partial && Math.abs(r5.roll_deg - 8) < 1.5 && r5.advice.some(s => /rolled .* clockwise/.test(s)) && r5.offFrame.length === 0 && Math.abs(r5.keystone.x) < 0.03 && Math.abs(r5.keystone.y) < 0.03, r5.method + " roll " + r5.roll_deg + " keystone " + JSON.stringify(r5.keystone) + " offFrame " + JSON.stringify(r5.offFrame) + " | " + r5.advice.join(" | "));
+      // 6. the plate blurred hard
+      const r6 = read(scene({ blur: 9 })); info.r6 = r6;
+      ok("scene 6 (blurred): sharpness falls to under 60% of the sharp plate's, and the plate still registers", r6.method !== null && r6.sharp !== undefined && r6.sharp < 0.6 * r1.sharp, r6.method + " sharp " + r6.sharp + " vs " + r1.sharp);
+      // 7. the live loop on a canvas stream — the plate centred at fid 150, where
+      // the marks verify natively — a dragged stretch, then a free one
+      const cv = scene({ ppu: 50 * SC, cx: Math.round((AW - 1) / 2) * SC, cy: Math.round(AW * 9 / 16 / 2) * SC });
       const ms = cv.captureStream(30);
       // a canvas stream emits a frame only when the canvas is drawn to: keep it dirty
       const bctx = cv.getContext("2d");
       const painter = setInterval(() => { bctx.fillStyle = "#000"; bctx.fillRect(0, 1070, 10, 10); }, 33);
       const vid = $("vid"); vid.srcObject = ms; await vid.play();
-      const t0 = performance.now(); roll.length = 0; lastReading = null;
+      trackH = null; lastSearch = null; roll.length = 0; lastReading = null;
+      window.ocSlowMs = 330;
       startLoop(ms, vid);
-      await new Promise(r => setTimeout(r, 2200));
-      const liveN = roll.length, liveLock = roll.filter(x => x.method === "saddles").length, liveTracked = roll.filter(x => x.tracked).length, grabMode = grabber && grabber.mode;
+      await new Promise(r => setTimeout(r, 2600));
+      const dragged = roll.slice(), gDrag = grabber ? { seen: grabber.seen, dropped: grabber.dropped, analysed: grabber.frames, mode: grabber.mode } : null;
+      window.ocSlowMs = 0;
+      await new Promise(r => setTimeout(r, 1600));
+      const all = roll.slice(), grabMode = grabber && grabber.mode, gEnd = grabber ? { seen: grabber.seen, dropped: grabber.dropped, analysed: grabber.frames } : null;
       let posted = false;
       try { const rs = await fetch("/harness-result?page=align", { method: "POST", body: JSON.stringify(bodyOf(), null, 1) }); posted = rs.ok; } catch (e) {}
       clearInterval(painter);
       await stopAll(); ms.getTracks().forEach(t => t.stop());
-      info.live = { readings: liveN, locks: liveLock, tracked: liveTracked, grab: grabMode, wall_ms: Math.round(performance.now() - t0), ms: roll.map(x => x.ms) };
-      ok("the live loop on a synthetic 1080p stream produced ≥ 8 readings in 2.2 s, most of them saddle locks, with the tracker carrying frames between searches", liveN >= 8 && liveLock >= 0.8 * liveN && liveTracked >= 1, liveN + " readings, " + liveLock + " locks, " + liveTracked + " tracked, grab " + grabMode);
+      const span = (list) => list.length >= 2 ? { cam: +(list[list.length - 1].t - list[0].t).toFixed(2), wall: +(list[list.length - 1].wall - list[0].wall).toFixed(2) } : null;
+      const sD = span(dragged);
+      const free = all.slice(dragged.length);
+      info.live = { grab: grabMode, dragged: { readings: dragged.length, span: sD, ms: dragged.map(x => x.ms), grab: gDrag }, free: { readings: free.length, locks: free.filter(x => x.method === "saddles").length, tracked: free.filter(x => x.tracked).length }, grab_end: gEnd };
+      ok("the dragged live loop keeps up with the camera's clock (the frames analysed span ≥ 70% of the wall time) and the worker drops the frames nobody asked for", dragged.length >= 3 && sD && sD.cam >= 0.7 * sD.wall && (grabMode !== "worker" || (gEnd && gEnd.dropped > 0)), JSON.stringify({ readings: dragged.length, span: sD, grab: gDrag, grab_end: gEnd }));
+      ok("the free live loop produced ≥ 6 readings in 1.6 s, most of them saddle locks, with the tracker carrying frames between searches", free.length >= 6 && free.filter(x => x.method === "saddles").length >= 0.8 * free.length && free.filter(x => x.tracked).length >= 1, free.length + " readings, " + free.filter(x => x.method === "saddles").length + " locks, " + free.filter(x => x.tracked).length + " tracked, grab " + grabMode);
       ok("the heartbeat posts to results/align.json", posted, posted ? "HTTP ok" : "post failed");
     } catch (e) { ok("selftest ran", false, String(e.stack || e).slice(0, 600)); }
     const fails = asserts.filter(a => !a.ok).length;
@@ -662,7 +843,8 @@ if (q.get("selftest")) {
    on screen), under a blur of opts.blur scene-pixels (the optics; also
    the cure for the aliasing a 3× canvas downscale leaves on a razor-sharp
    render, which trips the mark verifier's symmetry gate). coverCorners
-   paints the background shade over the four corner marks. */
+   paints the background shade over the corner marks: true for all four,
+   or a list of plate positions (TL, TR, BR, BL). */
 function synthScene(opts) {
   const p = buildProfile("a42q");
   p.render = Object.assign({}, p.render, { size_px: 448, scale_px_per_unit: 70 });
@@ -673,7 +855,9 @@ function synthScene(opts) {
   if (opts.coverCorners) {
     const g = Math.round(p.render.background * 255); pctx.fillStyle = "rgb(" + g + "," + g + "," + g + ")";
     const at = p.plate.corners.at, s = 70, half = 224, R = p.plate.corners.r_out * s + 6;
-    for (const [ux, uy] of [[-at, -at], [at, -at], [at, at], [-at, at]]) pctx.fillRect(ux * s + half - R, uy * s + half - R, 2 * R, 2 * R);
+    const spots = { TL: [-at, -at], TR: [at, -at], BR: [at, at], BL: [-at, at] };
+    const which = Array.isArray(opts.coverCorners) ? opts.coverCorners : Object.keys(spots);
+    for (const k of which) { const [ux, uy] = spots[k]; pctx.fillRect(ux * s + half - R, uy * s + half - R, 2 * R, 2 * R); }
   }
   const big = document.createElement("canvas"); big.width = 1920; big.height = 1080;
   const b = big.getContext("2d"); b.fillStyle = "#000"; b.fillRect(0, 0, 1920, 1080);

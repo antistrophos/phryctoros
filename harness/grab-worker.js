@@ -10,12 +10,23 @@
    luma frame goes back by transfer with the frame's own capture timestamp.
    The main thread only pushes into the ring buffer.
 
-   Messages in:  { readable, targetW }  — start; { stop: true } — end.
-   Messages out: { t, w, h, data, fmt, n } per frame (t in seconds, from the
-   frame's timestamp), or { error }. */
+   Messages in:  { readable, targetW, pull } — start; { next: true } — in
+   pull mode, the request for one frame; { stop: true } — end.
+   Messages out: { t, w, h, data, fmt, n, seen, dropped } per frame (t in
+   seconds, from the frame's timestamp; seen = frames read from the track,
+   dropped = frames closed unposted), or { error }.
+
+   PULL MODE (2026-12-25, the sight): a consumer slower than the camera
+   cannot be left to queue every posted frame — a page analysing at one
+   frame a second was handed 60 a second, worked through the backlog in
+   order, and fell minutes behind real time while looking live. With
+   pull:true the worker posts a frame only when a { next: true } request is
+   pending, and closes every other frame unread and uncopied; the page
+   asks again when it is ready, so what it gets is at most one camera
+   frame old. The receiver's ring buffer keeps the default: every frame. */
 "use strict";
 
-let reader = null, stopped = false;
+let reader = null, stopped = false, pull = false, wanted = true;
 
 /* Downsample by the integer factor k = floor(W / targetW), reading a 2×2
    patch per output pixel (one pixel when k is 1) — what the canvas path's
@@ -57,15 +68,20 @@ function lumaFrom(buf, layout, fmt, W, H, targetW) {
 self.onmessage = async (ev) => {
   const m = ev.data || {};
   if (m.stop) { stopped = true; try { if (reader) await reader.cancel(); } catch (e) {} return; }
+  if (m.next) { wanted = true; return; }
   if (!m.readable) return;
   const targetW = m.targetW || 640;
+  pull = !!m.pull; wanted = true;
   reader = m.readable.getReader();
-  let buf = null, n = 0;
+  let buf = null, n = 0, seen = 0, dropped = 0;
   try {
     while (!stopped) {
       const r = await reader.read();
       if (r.done || !r.value) break;
       const frame = r.value;
+      seen++;
+      if (pull && !wanted) { dropped++; frame.close(); continue; }
+      if (pull) wanted = false;
       try {
         const tA = performance.now();
         const vr = frame.visibleRect;
@@ -78,11 +94,11 @@ self.onmessage = async (ev) => {
         n++;
         // ms: this frame's copy + luma cost — the worker's own receipt, so a
         // run says whether 60 fps was within reach of this machine
-        self.postMessage({ t, w: out.w, h: out.h, data: out.data.buffer, fmt: frame.format, src: W + "×" + H, n, ms: +(performance.now() - tA).toFixed(1) }, [out.data.buffer]);
+        self.postMessage({ t, w: out.w, h: out.h, data: out.data.buffer, fmt: frame.format, src: W + "×" + H, n, seen, dropped, ms: +(performance.now() - tA).toFixed(1) }, [out.data.buffer]);
       } finally { frame.close(); }
     }
   } catch (e) {
     if (!stopped) self.postMessage({ error: String((e && e.message) || e) });
   }
-  self.postMessage({ ended: true, n });
+  self.postMessage({ ended: true, n, seen, dropped });
 };

@@ -161,8 +161,13 @@ not register on saddles. At the fiducial the baseline run decoded at (≈163),
 the plate spans nine tenths of a 16:9 frame's height, and a vertical offset
 of a few tens of pixels puts the top or bottom marks past that limit. The
 sight names the marks at risk and draws, in red, where marks should be and
-are not read. The emitter's content is never read, so the rings may spin or
-stand still. The heartbeat posts to `results/align.json` every two seconds;
+are not read. A lock holds on any three corner marks and the centre target,
+so losing one mark loses only its name: the panel says which, and the red
+circle shows where it should be; the full lock returns within two seconds of
+the mark. The sight asks the camera for one frame at a time and drops the
+rest at the source, so what it shows is never older than the frame it last
+analysed, however slow a search. The emitter's content is never read, so the
+rings may spin or stand still. The heartbeat posts to `results/align.json` every two seconds;
 **Snapshot** posts the reading with the frame's luma to
 `results/align-<stamp>.json`, so a reader without the camera can see what the
 camera saw. `?fid=lo-hi` sets the size band, `?w=` the analysis width (640,
