@@ -137,6 +137,37 @@ then accepts writes from that network, so do it on a network you trust. Live
 capture is certified on the synthetic live twin ([testing.md](testing.md)) but
 not yet on a camera.
 
+## The sight
+
+`harness/align.html` runs the receiver's registration stage alone on the
+live camera, ahead of any decode, and reads it out as you move the camera.
+Open it before a live session or a bench run: Start the camera (the same
+device list and size the receiver remembers), frame the plate, and read the
+panel. Green is a saddle lock with nothing to fix; amber is a lock with a move
+to make — the plate's offset from the frame's centre as a camera move (the
+plate right of centre: pan or slide the camera right), its size as a fiducial
+against the band live harvests have decoded in, keystone as which side reads
+shorter and which way the camera is off square, roll; orange means only the
+rings register — the plate is in view but its corner marks do not read; red
+is no plate. The panel also carries sharpness measured at the corner marks
+alone (the moving rings cannot fake it: rack focus for the peak, with a
+fifteen-second best held beside it), exposure over the plate with clipping
+flagged, and the lock rate and centre jitter over the last thirty readings.
+
+A corner mark needs about one mark-radius of frame beyond it: the verifier
+walks a radial profile out past the mark's edge, and a mark nearer the edge
+than that is cut short and fails — so a plate can be fully in view and still
+not register on saddles. At the fiducial the baseline run decoded at (≈163),
+the plate spans nine tenths of a 16:9 frame's height, and a vertical offset
+of a few tens of pixels puts the top or bottom marks past that limit. The
+sight names the marks at risk and draws, in red, where marks should be and
+are not read. The emitter's content is never read, so the rings may spin or
+stand still. The heartbeat posts to `results/align.json` every two seconds;
+**Snapshot** posts the reading with the frame's luma to
+`results/align-<stamp>.json`, so a reader without the camera can see what the
+camera saw. `?fid=lo-hi` sets the size band, `?w=` the analysis width (640,
+the live receiver's).
+
 ## The bench
 
 The bench is for trying an idea before it is a standard: change one field of

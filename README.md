@@ -109,6 +109,7 @@ Field work — how a capture goes from plan to record
 | `harness/orders.html` | the order window: the capture queue (`harness/capture-queue.json`) against the posted evidence; the top card is the next capture to take |
 | `harness/take.html` | the take console: one card arms the synthetic twin, the emitter, and the receiver with the same settings string |
 | `harness/emit.html` | the emitter: validate, read the flicker report, Start, Fullscreen; can export the loop as a WebM video |
+| `harness/align.html` | the sight: registration alone on the live camera, ahead of any decode — lock grade, the plate's offset and the camera move that closes it, size against the band harvests decode in, keystone, roll, sharpness at the corner marks, exposure; posts a heartbeat and snapshots |
 | `harness/receive.html` | the receiver: video-file harvest, live camera harvest, synthetic twins; posts a structured log per harvest. `?bench=1` is the bench: the plate window, the knobs, the trial loop |
 | `harness/registry.html` | the capture registry: harvest logs plus physical conditions, extracted metrics, standards, range-falloff fits, and a re-run lane |
 
