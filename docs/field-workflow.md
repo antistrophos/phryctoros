@@ -146,7 +146,7 @@ device list and size the receiver remembers), frame the plate, and read the
 panel. Green is a saddle lock with nothing to fix; amber is a lock with a move
 to make — the plate's offset from the frame's centre as a camera move (the
 plate right of centre: pan or slide the camera right), its size as a fiducial
-against the band live harvests have decoded in, keystone as which side reads
+against the band the receiver registers in, keystone as which side reads
 shorter and which way the camera is off square, roll; orange means only the
 rings register — the plate is in view but its corner marks do not read; red
 is no plate. The panel also carries sharpness measured at the corner marks
@@ -154,17 +154,42 @@ alone (the moving rings cannot fake it: rack focus for the peak, with a
 fifteen-second best held beside it), exposure over the plate with clipping
 flagged, and the lock rate and centre jitter over the last thirty readings.
 
-A corner mark needs about one mark-radius of frame beyond it: the verifier
-walks a radial profile out past the mark's edge, and a mark nearer the edge
-than that is cut short and fails — so a plate can be fully in view and still
-not register on saddles. At the fiducial the baseline run decoded at (≈163),
-the plate spans nine tenths of a 16:9 frame's height, and a vertical offset
-of a few tens of pixels puts the top or bottom marks past that limit. The
-sight names the marks at risk and draws, in red, where marks should be and
-are not read. A lock holds on any three corner marks and the centre target,
-so losing one mark loses only its name: the panel says which, and the red
+The fiducial is the ring content's radius in analysis pixels, so it fixes
+how much of the frame the plate fills, and no lens or distance changes that.
+The corner marks sit at 2.65 units, and each needs the verifier's reach — a
+little over one mark-radius of frame beyond it, where the radial profile
+walks out past the mark's edge; a mark cut short by the frame fails however
+well it reads, so a plate can be fully in view and still not register on
+saddles. At the receiver's 640×360 analysis a fiducial of 150 is a plate
+spanning 83% of the frame's height with ±20 px of centring to spare, and
+169 is the frame's hard ceiling with the plate dead-centre; the baseline
+run's ≈163 left a few pixels. The sight's band therefore runs from 125 — the
+fiducial from which the receiver's native search solves the practitioner's
+own frames, measured 2026-12-25 (the 2× rung carries it down to about 80, at
+five times the cost) — up to the frame's ceiling less 10 px, with the target
+at the ceiling less 20 px. The dashed box on the preview is where the
+plate's centre may sit at its current size with every mark still verifiable,
+and the margin row says how many pixels of centring are left. The sight
+names the marks at risk and draws, in red, where marks should be and are not
+read. A lock holds on any three corner marks and the centre target, so
+losing one mark loses only its name: the panel says which, and the red
 circle shows where it should be; the full lock returns within two seconds of
-the mark. The sight asks the camera for one frame at a time and drops the
+the mark.
+
+The sight's first snapshots found the registration itself at fault on a
+filmed screen. The screen's pixel rows put a stripe texture on the frame;
+the bezel edges crossed by it out-scored the corner marks in the detector's
+scan, so the marks never reached the verifier; and the verifier, walked from
+a seed a pixel or two off a mark, failed the mark on its own symmetry gate.
+The detector now ranks scan hits by the mark's anti-phase signature, centres
+each candidate by symmetry before the gates, and takes the 2× rung when the
+constellation fails rather than when the candidate count is short. On those
+snapshots it solves from fiducial 78 to 202, where before it solved at 155
+only by tracking from an earlier lock. The receiver registers with the same
+code, so bench rows from before 2026-12-25 were registered by the earlier
+detector.
+
+The sight asks the camera for one frame at a time and drops the
 rest at the source, so what it shows is never older than the frame it last
 analysed, however slow a search. The emitter's content is never read, so the
 rings may spin or stand still. The heartbeat posts to `results/align.json` every two seconds;

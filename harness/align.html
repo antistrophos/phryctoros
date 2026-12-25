@@ -57,7 +57,7 @@
 </div>
 <div id="status" class="dim">Start the camera, frame the plate, and read the panel. Keep this tab in front: a hidden tab is throttled.</div>
 
-<div class="warn"><b>Reading the sight.</b> Green is a saddle lock with nothing to fix; amber is a lock with a move to make; orange means only the rings register — the plate is in view but its corner marks do not read (focus, exposure, blur, or a mark at the frame's edge); red is no plate. A lock holds on any three corner marks and the centre target, and names the mark it cannot read. Direction words are camera moves: the plate right of centre means pan or slide the camera right. The size band is the fiducial range live harvests have decoded in (<span id="bandTxt"></span>); a dashed ring on the preview is the target size at the frame's centre. A corner mark needs a little over one mark-radius of frame beyond it, or its verification is cut short — the red dashed circles show where marks should be and are not read. Sharpness is measured at the corner marks only, so the moving rings cannot fake it: rack focus for the peak. The heartbeat posts to <code>results/align.json</code> every two seconds.</div>
+<div class="warn"><b>Reading the sight.</b> Green is a saddle lock with nothing to fix; amber is a lock with a move to make; orange means only the rings register — the plate is in view but its corner marks do not read (focus, exposure, blur, or a mark at the frame's edge); red is no plate. A lock holds on any three corner marks and the centre target, and names the mark it cannot read. Direction words are camera moves: the plate right of centre means pan or slide the camera right. The size band (<span id="bandTxt"></span>) runs from the fiducial the receiver's native search solves at up to what the frame can hold: the fiducial is the ring content's radius in analysis pixels, so it fixes how much of the frame the plate fills, and no lens or distance changes that. The dashed ring is the target size at the frame's centre; the dashed box is where the plate's centre may sit at its current size with every corner mark still verifiable — it shrinks as the plate grows and closes at the frame's ceiling. A corner mark needs a little over one mark-radius of frame beyond it, or its verification is cut short — the red dashed circles show where marks should be and are not read. Sharpness is measured at the corner marks only, so the moving rings cannot fake it: rack focus for the peak. The heartbeat posts to <code>results/align.json</code> every two seconds.</div>
 
 <script src="../src/prng.js"></script>
 <script src="../src/dtrig.js"></script>
@@ -140,14 +140,32 @@ const q = new URLSearchParams(location.search);
 const AW = Math.max(320, Math.min(1920, +q.get("w") || 640));
 $("aw").textContent = AW;
 /* The size band: the fiducial (the flat circle's 3.00 units in analysis
-   pixels, register.js's saddle figure) that live harvests have decoded in.
-   The file path normalizes captures to fid 122 and the 45° ladder failed
-   above ~167–187; the baseline live run sat at ≈163 head-on. ?fid=lo-hi
-   overrides; the target is the band's middle. */
-const FID_BAND = (() => { const m = /^(\d+)-(\d+)$/.exec(q.get("fid") || ""); return m ? [+m[1], +m[2]] : [120, 200]; })();
-const FID_TARGET = Math.round((FID_BAND[0] + FID_BAND[1]) / 2);
-$("bandTxt").textContent = FID_BAND[0] + "–" + FID_BAND[1] + ", target " + FID_TARGET;
-const CENTER_TOL = 0.05;     // of the frame's width, both axes: inside this the plate is "centred"
+   pixels, register.js's saddle figure) the receiver registers in. The
+   fiducial IS the ring content's radius in analysis pixels, so it fixes how
+   much of the frame the plate fills: the corner marks sit at 2.65 units and
+   need the verifier's reach (1.2 R + 3 px) of frame beyond them, which at
+   640×360 makes fid 150 a plate spanning 83% of the frame's height with
+   ±20 px of centring to spare, and fid 169 the frame's hard ceiling. No lens
+   or distance changes this; only the analysis width would.
+     floor 125: the receiver's native search solves the practitioner's own
+       frames from here up (measured 2026-12-25, the plate on a laptop
+       screen); below it the 2× rung carries the solve to ~80 at ~5× the cost
+     ceiling: computed from the frame's height once a frame arrives — the
+       band's top keeps 10 px of centring, the target 20 px
+   ?fid=lo-hi overrides both and puts the target in the band's middle. */
+const FID_FLOOR = 125;
+const FID_OVERRIDE = (() => { const m = /^(\d+)-(\d+)$/.exec(q.get("fid") || ""); return m ? [+m[1], +m[2]] : null; })();
+let FID_BAND = FID_OVERRIDE, FID_TARGET = FID_OVERRIDE ? Math.round((FID_OVERRIDE[0] + FID_OVERRIDE[1]) / 2) : null, FID_CEIL = null;
+// the largest fiducial whose four corner marks keep the verifier's reach inside a frame H px high, with `slack` px of centring to spare
+const fidCeil = (H, slack) => Math.floor(PROFILE.flat_circle_r * ((H - 1) / 2 - slack - 3) / (PROFILE.plate.corners.at + 1.2 * PROFILE.plate.corners.r_out));
+function ensureBand(H) {
+  if (FID_CEIL !== null) return;
+  FID_CEIL = fidCeil(H, 0);
+  if (!FID_OVERRIDE) { FID_BAND = [FID_FLOOR, Math.max(FID_FLOOR, fidCeil(H, 10))]; FID_TARGET = Math.max(FID_FLOOR, Math.min(FID_BAND[1], fidCeil(H, 20))); }
+  $("bandTxt").textContent = FID_BAND[0] + "–" + FID_BAND[1] + ", target " + FID_TARGET + "; this frame's ceiling is " + FID_CEIL + " with the plate dead-centre";
+}
+$("bandTxt").textContent = FID_OVERRIDE ? FID_BAND[0] + "–" + FID_BAND[1] + ", target " + FID_TARGET : "computed from the frame's height when the camera starts";
+const CENTER_TOL = 0.05;     // of the frame's width, both axes: inside this the plate is "centred" (tightened to the safe box when that is smaller)
 const KEY_TOL = 0.025;       // keystone: a side shorter than its opposite by more than this is "turned"
 const ROLL_TOL = 2.0;        // degrees
 const HIST = 30;             // readings in the rolling window
@@ -314,6 +332,7 @@ function schedule() {
 function analyze(img, tCam) {
   const t0 = performance.now();
   const W = img.w, H = img.h, norm = img.norm || 1;
+  ensureBand(H);
   const at = PROFILE.plate.corners.at, rOut = PROFILE.plate.corners.r_out, flatR = PROFILE.flat_circle_r;
   const r = { t: tCam != null ? +tCam.toFixed(3) : undefined, w: W, h: H, method: null, advice: [], grade: "X" };
   const A = OC.geom.applyH;
@@ -328,15 +347,15 @@ function analyze(img, tCam) {
   if (trackH && t0 - lastDetectAt < REDETECT_MS) track();
   // 2. the full search: every corner-like mark, then the constellation, then three corners and the centre
   if (!Hm) {
-    let cands = OC.saddle.detect(img, { wantCandidates: 4 });
+    let cands = OC.saddle.detect(img, { upscale: false });
     let con = OC.saddle.constellation(cands, PROFILE, img, {});
-    // The centre target is a candidate too, so a native count of four can be
-    // three corners and the centre with the 2× rung never tried: when a
-    // native-only set does not solve, force the rung and keep its set if it
-    // found more.
-    if (!con && cands.length && cands.every(c => !c.upscaled)) {
-      const up = OC.saddle.detect(img, { wantCandidates: 99 });
-      if (up.length > cands.length) { cands = up; con = OC.saddle.constellation(cands, PROFILE, img, {}); }
+    // The rung on the solve, as saddle.solve takes it: the centre target and
+    // the odd ring crossing are candidates too, so a native count of four can
+    // be three corners and junk. When the native set does not solve, take the
+    // 2× rung and keep its set if it found more.
+    if (!con && cands.length) {
+      const up = OC.saddle.detectUpscaled(img, {});
+      if (up && up.length > cands.length) { cands = up; con = OC.saddle.constellation(cands, PROFILE, img, {}); }
     }
     const part = con ? null : partialSolve(cands, img);
     lastDetectAt = performance.now();
@@ -395,6 +414,11 @@ function analyze(img, tCam) {
     const m = 1.2 * rOut * ppu + 3;
     r.offFrame = [];
     P.forEach((p, i) => { if (p[0] < m || p[1] < m || p[0] > W - 1 - m || p[1] > H - 1 - m) r.offFrame.push(NAMES[i]); });
+    // the safe box: how far the plate's centre may sit from the frame's centre on each axis with every corner mark's
+    // reach still inside the frame at this size (axis-aligned; negative = the plate is too large for the frame)
+    const reach = at * ppu + m;
+    r.slack = { x: +((W - 1) / 2 - reach).toFixed(1), y: +((H - 1) / 2 - reach).toFixed(1) };
+    r.slack_left = +Math.min(r.slack.x - Math.abs(dx), r.slack.y - Math.abs(dy)).toFixed(1);
     // band contrast through the pose, as the constellation's gate reads it (the tracker does not report one)
     r.bandContrast = +bandContrastOf(img, Hm, flatR).toFixed(3);
     // sharpness at the corner marks that read (static content: the spinning rings cannot fake it)
@@ -586,10 +610,15 @@ function advise(r) {
   }
   const pct = v => (Math.abs(v) * 100).toFixed(0) + "%";
   if (r.partial) a.push("corner mark " + r.missing + " is not read — off-frame, covered, at the frame's edge, or unsharp; the lock holds on three marks and the centre");
-  if (Math.abs(r.offset.dx) > CENTER_TOL * r.w) a.push("plate is " + pct(r.offset.fx) + " of the frame " + (r.offset.dx > 0 ? "right" : "left") + " of centre → pan or slide the camera " + (r.offset.dx > 0 ? "RIGHT" : "LEFT"));
-  if (Math.abs(r.offset.dy) > CENTER_TOL * r.w) a.push("plate is " + pct(r.offset.fy) + " of the frame " + (r.offset.dy > 0 ? "below" : "above") + " centre → tilt the camera " + (r.offset.dy > 0 ? "DOWN" : "UP"));
+  // centring: the usual 5% of the frame, tightened to the safe box when the plate's size leaves less than that
+  const tolX = Math.min(CENTER_TOL * r.w, Math.max(2, r.slack.x)), tolY = Math.min(CENTER_TOL * r.w, Math.max(2, r.slack.y));
+  if (Math.abs(r.offset.dx) > tolX) a.push("plate is " + pct(r.offset.fx) + " of the frame " + (r.offset.dx > 0 ? "right" : "left") + " of centre → pan or slide the camera " + (r.offset.dx > 0 ? "RIGHT" : "LEFT"));
+  if (Math.abs(r.offset.dy) > tolY) a.push("plate is " + pct(r.offset.fy) + " of the frame " + (r.offset.dy > 0 ? "below" : "above") + " centre → tilt the camera " + (r.offset.dy > 0 ? "DOWN" : "UP"));
+  const tooBig = r.slack.x < 0 || r.slack.y < 0;
+  if (tooBig) a.push("at this size the plate cannot keep all four corner marks in the verifier's reach however it is centred → move BACK to fiducial " + FID_CEIL + " or under (target " + FID_TARGET + ")");
+  else if (r.slack_left < 8) a.push("only " + r.slack_left + " px of centring to spare before a corner mark leaves the verifier's reach → re-centre" + (Math.min(r.slack.x, r.slack.y) < 20 ? ", or move BACK a little for more room (target " + FID_TARGET + ")" : ""));
   if (r.fid < FID_BAND[0]) a.push("fiducial " + r.fid + " is under the band " + FID_BAND[0] + "–" + FID_BAND[1] + " → move CLOSER or zoom in (target " + FID_TARGET + ")");
-  else if (r.fid > FID_BAND[1]) a.push("fiducial " + r.fid + " is over the band " + FID_BAND[0] + "–" + FID_BAND[1] + " → move BACK or zoom out (target " + FID_TARGET + ")");
+  else if (r.fid > FID_BAND[1] && !tooBig) a.push("fiducial " + r.fid + " is over the band " + FID_BAND[0] + "–" + FID_BAND[1] + " → move BACK or zoom out (target " + FID_TARGET + "; this frame's ceiling is " + FID_CEIL + " dead-centre)");
   if (r.method === "saddles" && r.keystone) {
     if (Math.abs(r.keystone.x) > KEY_TOL) a.push("turned: the " + (r.keystone.x > 0 ? "right" : "left") + " side reads " + pct(r.keystone.x) + " shorter — the camera is " + (r.keystone.x > 0 ? "LEFT" : "RIGHT") + " of square; swing it " + (r.keystone.x > 0 ? "right" : "left") + " around the plate");
     if (Math.abs(r.keystone.y) > KEY_TOL) a.push("tipped: the " + (r.keystone.y > 0 ? "bottom" : "top") + " reads " + pct(r.keystone.y) + " shorter — the camera is " + (r.keystone.y > 0 ? "ABOVE" : "BELOW") + " the plate's axis; " + (r.keystone.y > 0 ? "lower" : "raise") + " it");
@@ -617,7 +646,12 @@ function draw(r, img) {
   g.strokeStyle = "rgba(255,255,255,0.35)"; g.lineWidth = 1;
   g.beginPath(); g.moveTo(W / 2 - 14, H / 2); g.lineTo(W / 2 + 14, H / 2); g.moveTo(W / 2, H / 2 - 14); g.lineTo(W / 2, H / 2 + 14); g.stroke();
   g.setLineDash([4, 4]);
-  g.strokeRect(W / 2 - CENTER_TOL * W, H / 2 - CENTER_TOL * W, 2 * CENTER_TOL * W, 2 * CENTER_TOL * W);
+  // the safe box for the plate's centre, at the plate's size when locked and at the target's when not: every corner
+  // mark's reach must stay inside the frame, so the box shrinks as the plate grows and closes at the frame's ceiling
+  const ppuBox = r.ppu || (FID_TARGET || 150) / PROFILE.flat_circle_r;
+  const reachBox = PROFILE.plate.corners.at * ppuBox + 1.2 * PROFILE.plate.corners.r_out * ppuBox + 3;
+  const bxH = Math.min(CENTER_TOL * W, (W - 1) / 2 - reachBox), byH = Math.min(CENTER_TOL * W, (H - 1) / 2 - reachBox);
+  if (bxH > 0 && byH > 0) g.strokeRect(W / 2 - bxH, H / 2 - byH, 2 * bxH, 2 * byH);
   g.strokeStyle = "rgba(255,255,255,0.22)";
   g.beginPath(); g.arc(W / 2, H / 2, FID_TARGET, 0, 2 * Math.PI); g.stroke();
   g.setLineDash([]);
@@ -643,7 +677,7 @@ function draw(r, img) {
     g.stroke();
     g.fillStyle = col; g.beginPath(); g.arc(r.center[0], r.center[1], 3, 0, 2 * Math.PI); g.fill();
     // the move: an arrow from the frame's centre toward the plate's centre when off centre
-    if (Math.abs(r.offset.dx) > CENTER_TOL * W || Math.abs(r.offset.dy) > CENTER_TOL * W) {
+    if (Math.abs(r.offset.dx) > Math.max(2, bxH) || Math.abs(r.offset.dy) > Math.max(2, byH)) {
       const ax = W / 2, ay = H / 2, bx = r.center[0], by = r.center[1];
       const ang = Math.atan2(by - ay, bx - ax);
       g.strokeStyle = "#e0b85a"; g.fillStyle = "#e0b85a"; g.lineWidth = 2.5;
@@ -692,9 +726,9 @@ function render(r) {
   const ls = lastSearch;
   rows.push(["corner marks", ls ? ls.candidates + " candidate" + (ls.candidates === 1 ? "" : "s") + " (" + ls.native + " native, " + ls.upscaled + " at 2×)" + (ls.solved ? " · 4 used" : (ls.partial ? " · 3 + centre used" : (r.method === "rings" ? " · none solve" : ""))) : "—"]);
   if (r.method) {
-    rows.push(["fiducial", r.fid + " px (band " + FID_BAND[0] + "–" + FID_BAND[1] + ", target " + FID_TARGET + ") · " + r.ppu + " px/unit"]);
+    rows.push(["fiducial", r.fid + " px (band " + FID_BAND[0] + "–" + FID_BAND[1] + ", target " + FID_TARGET + "; this frame's ceiling " + FID_CEIL + ") · " + r.ppu + " px/unit"]);
     rows.push(["centre", r.center[0] + ", " + r.center[1] + " · off by " + r.offset.dx + ", " + r.offset.dy + " px (" + (r.offset.fx * 100).toFixed(1) + "%, " + (r.offset.fy * 100).toFixed(1) + "%)"]);
-    rows.push(["margin", r.margin_px + " px to the nearest edge" + (r.offFrame.length ? " · marks at the edge: " + r.offFrame.join(", ") : "")]);
+    rows.push(["margin", r.margin_px + " px to the nearest edge · centring to spare at this size: ±" + r.slack.y + " px up/down, ±" + r.slack.x + " px sideways (" + r.slack_left + " px left now)" + (r.offFrame.length ? " · marks at the edge: " + r.offFrame.join(", ") : "")]);
   }
   if (r.method === "saddles") {
     rows.push(["keystone", r.keystone ? (r.keystone.x * 100).toFixed(1) + "% x · " + (r.keystone.y * 100).toFixed(1) + "% y (+ = right/bottom shorter)" : "— (needs all four marks)"]);
@@ -777,6 +811,7 @@ if (q.get("selftest")) {
       ok("scene 1: the fiducial reads within 6% of the truth", r1.fid && Math.abs(r1.fid / (3 * PPU) - 1) < 0.06, r1.fid + " vs " + 3 * PPU);
       ok("scene 1: keystone under 3% and roll under 2° on a frontal plate", r1.keystone && Math.abs(r1.keystone.x) < 0.03 && Math.abs(r1.keystone.y) < 0.03 && Math.abs(r1.roll_deg) < 2, r1.keystone && JSON.stringify(r1.keystone) + " roll " + r1.roll_deg);
       ok("scene 1: the advice says pan RIGHT and tilt UP", r1.advice.some(s => /RIGHT/.test(s)) && r1.advice.some(s => /UP/.test(s)) && r1.grade === "B", r1.advice.join(" | "));
+      ok("scene 1: the safe box reads — centring to spare is positive both ways, and under 8 px is left at this offset", r1.slack && r1.slack.x > 0 && r1.slack.y > 0 && r1.slack_left < 8, JSON.stringify(r1.slack) + " left " + r1.slack_left);
       ok("scene 1: no corner mark is flagged at the edge; sharpness, band contrast and exposure are read", r1.offFrame && r1.offFrame.length === 0 && r1.sharp > 0 && r1.bandContrast > 0.15 && r1.exposure && !r1.exposure.clipHi, "offFrame " + JSON.stringify(r1.offFrame) + " sharp " + r1.sharp + " band " + r1.bandContrast);
       // 2. all four corner marks covered
       const r2 = read(scene({ coverCorners: true })); info.r2 = r2;

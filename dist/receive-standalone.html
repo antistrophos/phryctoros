@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- single-file build 2026-12-24 — regenerate with build_standalone.py -->
+<!-- single-file build 2026-12-25 — regenerate with build_standalone.py -->
 
 <html lang="en">
 <head>
@@ -3563,6 +3563,10 @@
   // Overridable per call (opts.forstnerRadMax) so the cap can be measured
   // rather than assumed; 14 is the shipped default.
   var FORSTNER_RAD_MAX = 14;
+  // The margin by which a quarter-turn labelling of a quad must beat rot 0 to
+  // be taken (constellation): the φ2 pattern cannot tell them apart, so only
+  // noise ever separates them, and noise stays well under this.
+  var ROT_MARGIN = 0.02;
   var COS = [], SIN = [], C1R = [], C1I = [], C2R = [], C2I = [], C3R = [], C3I = [];
   (function () {
     for (var k = 0; k < NS; k++) {
@@ -3728,10 +3732,31 @@
      absolute contrast floor, |c2| ≥ 1.1·rms (quadrant signature — an ideal
      square wave reads 1.27, blur pushes it UP toward the sine's 1.41),
      |c2| ≥ 1.5·max(|c1|,|c3|) (central symmetry — tilt-immune), and 2D
-     structure (rejects the boundary-line flood before the caps). */
+     structure (rejects the boundary-line flood before the caps).
+
+     THE ANTI-PHASE RANK (2026-12-25, measured on the practitioner's frames of
+     a plate on a laptop screen, fiducial 155). A filmed screen carries a
+     stripe texture (its pixel rows), and the screen's bezel edges crossed by
+     those stripes pass every gate above with |c2| of 57–66 — a column of
+     hits down each edge. The corner marks read 38–41, so by strength they
+     ranked 32nd to 46th at level 0 against a cap of 32 and never reached the
+     verifier, which passed every one of them when pointed at them. Level 0
+     is the only level that sees them: at fiducial 140–170 the swap radius is
+     9–11 px, so level 1's 10-px probe sits ON the flip and reads nothing.
+     What the flood lacks is the verifier's own signature — the ring at
+     2.4·RESP_RHO sits in a mark's OUTER lobe and reads in anti-phase to the
+     inner ring. Hits that carry it rank first (the frame's five marks rank
+     1–6 by it, the flood +1 to a hit). It admits nothing by itself; it only
+     orders the queue. The cap rises to 96 so the demoted remainder still
+     reaches the verifier, which fails texture in its first radii — the
+     search costs the same to the millisecond. */
+  function antiFirst(a, b) {
+    if (a.anti !== b.anti) return a.anti ? -1 : 1;
+    return b.strength - a.strength;
+  }
   function scanLevel(img, opts) {
     var w = img.w, h = img.h;
-    var margin = RESP_RHO + 2, step = 2;
+    var margin = RESP_RHO + 2, step = 2, rhoOut = 2.4 * RESP_RHO;
     var floorRms = opts.contrastFloor !== undefined ? opts.contrastFloor : 0.015;
     var hits = [];
     for (var y = margin; y < h - margin; y += step) {
@@ -3741,11 +3766,13 @@
         if (hm.m2 < 1.1 * hm.rms) continue;
         if (hm.m2 < 1.5 * Math.max(hm.m1, hm.m3)) continue;
         if (structure2D(img, x, y, 4) < 0.15) continue;
-        hits.push({ x: x, y: y, strength: hm.m2 });
+        var ho = ringHarm(img, x, y, rhoOut);
+        var anti = !!ho && ho.m2 >= 1.2 * Math.max(ho.m1, ho.m3) && Math.cos(hm.phi2 - ho.phi2) < -0.2;
+        hits.push({ x: x, y: y, strength: hm.m2, anti: anti });
       }
     }
-    hits.sort(function (a, b) { return b.strength - a.strength; });
-    var keep = [], cap = opts.maxPerLevel || 32;
+    hits.sort(antiFirst);
+    var keep = [], cap = opts.maxPerLevel || 96;
     for (var i = 0; i < hits.length && keep.length < cap; i++) {
       var c = hits[i], sup = false;
       for (var j = 0; j < keep.length; j++)
@@ -3761,7 +3788,51 @@
      sign, outer lobe the other, zero crossing = the swap circle. Checks: both
      lobes present (inner ≥ 0.2·outer — blur eats the inner one first), outer
      death by ~2.8× flip radius, purity at the outer peak. Then two rounds of
-     cross-selective Förstner. */
+     cross-selective Förstner.
+
+     CENTRE BY SYMMETRY BEFORE THE SYMMETRY GATES (2026-12-25). The profile is
+     only as good as the point it is walked from, and that point came from a
+     plain Förstner step in a 6-px window. On a filmed screen the window is
+     full of stripe edges, every one a horizontal line voting for its own y,
+     and their least-squares answer is the window's own centre: the step
+     stays where the scan's 2-px grid put it, up to 1.4 px off (2.8 at level
+     1). From 1.5 px off the mark's own odd harmonic trips the m1 gate — on
+     the practitioner's frames 21 of 40 seeds at 1.5 px passed and 12 of 40
+     at 2 px, so a lock came only when a grid point happened to fall close.
+     Once the two lobes and the flip radius are in hand (they survive the
+     offset) the centre is re-found as the point of least odd harmonic over
+     three radii of the mark — a ±3 px search at 1 px, then ½ px — and the
+     profile is walked again from there before the death, purity and m1
+     gates run. Measured: 40 of 40 at 1, 1.5 and 2 px, 34 of 40 at 2.5, the
+     refined point 0.14–0.21 px (median) from the tracked truth, 0.25 ms a
+     call; texture still fails in its first radii before the search runs. */
+  function symCentre(img, cx, cy, rFlip, reach) {
+    var radii = [Math.max(2, 0.6 * rFlip), rFlip, 1.4 * rFlip];
+    function cost(x, y) {
+      var s = 0;
+      for (var i = 0; i < radii.length; i++) {
+        var h = ringHarm(img, x, y, radii[i]);
+        if (!h) return Infinity;
+        s += h.m1;
+      }
+      return s;
+    }
+    var bx = cx, by = cy, bc = cost(cx, cy), dx, dy, c;
+    for (dy = -reach; dy <= reach; dy++)
+      for (dx = -reach; dx <= reach; dx++) {
+        if (!dx && !dy) continue;
+        c = cost(cx + dx, cy + dy);
+        if (c < bc) { bc = c; bx = cx + dx; by = cy + dy; }
+      }
+    var x1 = bx, y1 = by;
+    for (dy = -0.5; dy <= 0.5; dy += 0.5)
+      for (dx = -0.5; dx <= 0.5; dx += 0.5) {
+        if (!dx && !dy) continue;
+        c = cost(x1 + dx, y1 + dy);
+        if (c < bc) { bc = c; bx = x1 + dx; by = y1 + dy; }
+      }
+    return { x: bx, y: by };
+  }
   function measureAt(img, x0, y0, opts) {
     opts = opts || {};
     var c0 = forstner(img, x0, y0, 6, false);
@@ -3769,50 +3840,68 @@
     var floorC = opts.contrastFloor !== undefined ? opts.contrastFloor : 0.015;
     var rMaxLim = opts.rMax || 96;
 
-    var prof = [];
-    for (var r = 2; r <= rMaxLim; r++) {
-      var hm = ringHarm(img, cx, cy, r);
-      if (!hm) break;
-      prof.push(hm);
-      if (prof.length > 8) {
-        // stop once well past a strong outer lobe: last 3 radii all under 15% of peak
-        var pk = 0;
-        for (var t = 0; t < prof.length; t++) if (prof[t].m2 > pk) pk = prof[t].m2;
-        var n = prof.length;
-        if (pk > floorC && prof[n - 1].m2 < 0.15 * pk && prof[n - 2].m2 < 0.15 * pk && prof[n - 3].m2 < 0.15 * pk) break;
+    // the radial profile from a centre, until well past the outer lobe
+    function walk(px, py) {
+      var prof = [];
+      for (var r = 2; r <= rMaxLim; r++) {
+        var hm = ringHarm(img, px, py, r);
+        if (!hm) break;
+        prof.push(hm);
+        if (prof.length > 8) {
+          // stop once well past a strong outer lobe: last 3 radii all under 15% of peak
+          var pk = 0;
+          for (var t = 0; t < prof.length; t++) if (prof[t].m2 > pk) pk = prof[t].m2;
+          var n = prof.length;
+          if (pk > floorC && prof[n - 1].m2 < 0.15 * pk && prof[n - 2].m2 < 0.15 * pk && prof[n - 3].m2 < 0.15 * pk) break;
+        }
       }
+      return prof;
     }
-    if (prof.length < 5) return null;
-
-    // dominant axis by angle doubling: ψ = arg(Σ z²)/2, z = m2·e^{iφ2}
-    var zr = 0, zi = 0;
-    for (var i = 0; i < prof.length; i++) {
-      var p = prof[i];
-      zr += p.re2 * p.re2 - p.im2 * p.im2;
-      zi += 2 * p.re2 * p.im2;
-    }
-    var psi = 0.5 * Math.atan2(zi, zr);
-    var cs = Math.cos(psi), sn = Math.sin(psi);
-    var s = prof.map(function (p) { return p.re2 * cs + p.im2 * sn; });
-
-    // extreme lobes: global min and max of the signed profile
-    var iMin = 0, iMax = 0;
-    for (var k = 1; k < s.length; k++) { if (s[k] < s[iMin]) iMin = k; if (s[k] > s[iMax]) iMax = k; }
-    var inner = Math.min(iMin, iMax), outer = Math.max(iMin, iMax);
-    var innerMag = Math.abs(s[inner]), outerMag = Math.abs(s[outer]);
-    if (inner === outer || outerMag < floorC) return null;
-    if (s[inner] * s[outer] >= 0) return null;                 // must be anti-phase
-    if (innerMag < 0.2 * outerMag) return null;                // both lobes present
-    // zero crossing between the lobes = the swap circle
-    var flipI = -1;
-    for (var f = inner; f < outer; f++) {
-      if (s[f] * s[f + 1] <= 0) {
-        flipI = f; break;
+    // the signed profile, its two lobes and the flip radius — null without
+    // the anti-phase pair (the gates every texture hit fails first)
+    function lobes(prof) {
+      if (prof.length < 5) return null;
+      // dominant axis by angle doubling: ψ = arg(Σ z²)/2, z = m2·e^{iφ2}
+      var zr = 0, zi = 0;
+      for (var i = 0; i < prof.length; i++) {
+        var p = prof[i];
+        zr += p.re2 * p.re2 - p.im2 * p.im2;
+        zi += 2 * p.re2 * p.im2;
       }
+      var psi = 0.5 * Math.atan2(zi, zr);
+      var cs = Math.cos(psi), sn = Math.sin(psi);
+      var s = prof.map(function (p) { return p.re2 * cs + p.im2 * sn; });
+
+      // extreme lobes: global min and max of the signed profile
+      var iMin = 0, iMax = 0;
+      for (var k = 1; k < s.length; k++) { if (s[k] < s[iMin]) iMin = k; if (s[k] > s[iMax]) iMax = k; }
+      var inner = Math.min(iMin, iMax), outer = Math.max(iMin, iMax);
+      var innerMag = Math.abs(s[inner]), outerMag = Math.abs(s[outer]);
+      if (inner === outer || outerMag < floorC) return null;
+      if (s[inner] * s[outer] >= 0) return null;                 // must be anti-phase
+      if (innerMag < 0.2 * outerMag) return null;                // both lobes present
+      // zero crossing between the lobes = the swap circle
+      var flipI = -1;
+      for (var f = inner; f < outer; f++) {
+        if (s[f] * s[f + 1] <= 0) {
+          flipI = f; break;
+        }
+      }
+      if (flipI < 0) return null;
+      var frac = s[flipI] === s[flipI + 1] ? 0.5 : s[flipI] / (s[flipI] - s[flipI + 1]);
+      return { s: s, psi: psi, outer: outer, outerMag: outerMag, rFlip: (2 + flipI) + frac };
     }
-    if (flipI < 0) return null;
-    var frac = s[flipI] === s[flipI + 1] ? 0.5 : s[flipI] / (s[flipI] - s[flipI + 1]);
-    var rFlip = (2 + flipI) + frac;
+
+    var prof = walk(cx, cy), L = lobes(prof);
+    if (!L) return null;
+    // centre by symmetry, then walk again from there (see above)
+    var sc = symCentre(img, cx, cy, L.rFlip, 3);
+    if (Math.hypot(sc.x - cx, sc.y - cy) > 0.3) {
+      cx = sc.x; cy = sc.y;
+      prof = walk(cx, cy); L = lobes(prof);
+      if (!L) return null;
+    }
+    var s = L.s, psi = L.psi, outer = L.outer, outerMag = L.outerMag, rFlip = L.rFlip;
     // outer death → R̂. The death must be OBSERVED inside the profile window:
     // a runaway (concentric-ring junk walking structure after structure, or a
     // frame-edge truncation) can't verify a mark.
@@ -3863,9 +3952,9 @@
       var fct = 1 << L, off = (fct - 1) / 2;
       for (var i = 0; i < hits.length; i++)
         raw.push({ x: hits[i].x * fct + off, y: hits[i].y * fct + off,
-                   strength: hits[i].strength, level: L });
+                   strength: hits[i].strength, level: L, anti: hits[i].anti });
     }
-    raw.sort(function (a, b) { return b.strength - a.strength; });
+    raw.sort(antiFirst);   // the anti-phase rank again: it decides the dedupe and the verifier's order
     var seeds = [];
     for (var r = 0; r < raw.length; r++) {
       var c = raw[r], dup = false;
@@ -3918,21 +4007,30 @@
      opts.wantCandidates (default 4 — a constellation needs four corners) sets
      the bar; opts.upscale:false disables. Coordinates and radii come back in
      ORIGINAL pixels, so callers are unaffected. */
-  function detect(img, opts) {
+  /* The finer rung alone: the candidate search on the 2x upsample, mapped back
+     to original pixels, or null when the frame is too large to upsample.
+     detect() takes it when the native search comes up short; solve() and
+     solveAll() take it when the native CONSTELLATION fails — see there. */
+  function detectUpscaled(img, opts) {
     opts = opts || {};
-    var out = detectIn(img, opts);
-    var want = opts.wantCandidates || 4;
-    if (out.length >= want || opts.upscale === false) return out;
     // Guard: transient, but 4x the pixels — decline absurd frames rather than
     // thrash. The decode path runs on the pre-scan's crop, so this is small there.
-    if (4 * img.w * img.h > (opts.maxUpscalePx || 40e6)) return out;
+    if (4 * img.w * img.h > (opts.maxUpscalePx || 40e6)) return null;
     var up = detectIn(upsample2(img), opts);
-    if (up.length <= out.length) return out;
     for (var i = 0; i < up.length; i++) {
       up[i].x *= 0.5; up[i].y *= 0.5;          // back to original pixels
       up[i].rFlip *= 0.5; up[i].R *= 0.5;      // radii scale with them
       up[i].upscaled = true;                   // phi2 is an angle; strength/rms/cond are responses
     }
+    return up;
+  }
+  function detect(img, opts) {
+    opts = opts || {};
+    var out = detectIn(img, opts);
+    var want = opts.wantCandidates || 4;
+    if (out.length >= want || opts.upscale === false) return out;
+    var up = detectUpscaled(img, opts);
+    if (!up || up.length <= out.length) return out;
     return up;
   }
 
@@ -4029,21 +4127,50 @@
             var byAng = quad.slice().sort(function (A, B) {
               return Math.atan2(A.y - my, A.x - mx) - Math.atan2(B.y - my, B.x - mx);
             });
+            // THE FOUR ROTATIONS TIE (2026-12-25). The fold orients every mark
+            // radially, so a quarter turn of the plate carries each mark onto
+            // the next corner with its diagonal turned along: the φ2 pattern is
+            // 4-fold symmetric and the four cyclic labellings of one quad score
+            // alike to the noise. Which one won used to be exact equality — the
+            // first tried, rot 0, the labelling of least roll — until the
+            // verifier's symmetry centring moved the corners by fractions of a
+            // pixel and let noise pick a quarter turn, which the 2-up's centre
+            // read (dark where dx·dy > 0) cannot survive (T22z). So rot 0 holds
+            // unless a rotation is better by a margin no noise reaches; the
+            // choice is the roll nearest zero, which the sort above makes rot 0.
+            var qBest = null, qPts = null;
             for (var rot = 0; rot < 4; rot++) {
               var pts = [byAng[rot], byAng[(rot + 1) % 4], byAng[(rot + 2) % 4], byAng[(rot + 3) % 4]];
               var sc = scoreHypothesis(model, pts, profile, img, g, opts);
-              if (sc && (!best || sc.total > best.total)) { best = sc; bestPts = pts; }
+              if (sc && (!qBest || sc.total > qBest.total + ROT_MARGIN)) { qBest = sc; qPts = pts; }
             }
+            if (qBest && (!best || qBest.total > best.total)) { best = qBest; bestPts = qPts; }
           }
     if (!best) return null;
     return { H: best.H, points: bestPts, phiErr: best.phiErr,
              bandContrast: best.bandContrast, candidates: cands.length };
   }
 
-  /* One-call registration: detect + constellation. */
+  /* One-call registration: detect + constellation.
+
+     THE RUNG ON THE SOLVE, NOT ON THE COUNT (2026-12-25). detect() climbs to
+     the finer rung when fewer than four candidates verify. On field frames
+     the verifier also passes the odd ring crossing as a mark (R̂ two and a
+     half times a corner's; the constellation's size gates refuse it), so a
+     frame with two true corners and two of those counts four, the rung never
+     runs, and the solve fails where the rung finds all four — measured on
+     the practitioner's frames at fiducial 124–140. So the native search runs
+     with the rung held back, and the rung is taken when the constellation
+     fails. */
   function solve(img, profile, opts) {
-    var cands = detect(img, opts);
-    return constellation(cands, profile, img, opts);
+    opts = opts || {};
+    var dOpts = {}, k;
+    for (k in opts) dOpts[k] = opts[k];
+    dOpts.upscale = false;
+    var con = constellation(detect(img, dOpts), profile, img, opts);
+    if (con || opts.upscale === false) return con;
+    var up = detectUpscaled(img, opts);
+    return up ? constellation(up, profile, img, opts) : null;
   }
 
   /* MULTI-PLATE SOLVE (2026-08-22) — the tiled case, which registration has
@@ -4074,21 +4201,30 @@
     for (k in opts) dOpts[k] = opts[k];
     dOpts.maxCandidates = opts.maxCandidates || Math.max(24, 6 * want);
     dOpts.wantCandidates = opts.wantCandidates || 4 * want;   // the finer rung's bar, per plate
-    var pool = detect(img, dOpts);
+    dOpts.upscale = false;                                    // the rung is taken on the solve, below
     var cOpts = {};
     for (k in opts) cOpts[k] = opts[k];
     // The 4-subset search is O(n^4), so the cap matters: 4 corners per plate
     // plus slack, bounded so a large `tiling` cannot detonate the search.
     cOpts.maxConstellation = opts.maxConstellation || Math.min(32, 4 * want + 4);
-    var out = [];
-    for (var t = 0; t < want && pool.length >= 4; t++) {
-      var con = constellation(pool, profile, img, cOpts);
-      if (!con) break;
-      out.push(con);
-      var used = con.points, next = [];
-      for (var i = 0; i < pool.length; i++)
-        if (used.indexOf(pool[i]) < 0) next.push(pool[i]);
-      pool = next;
+    function peel(pool) {
+      var out = [];
+      for (var t = 0; t < want && pool.length >= 4; t++) {
+        var con = constellation(pool, profile, img, cOpts);
+        if (!con) break;
+        out.push(con);
+        var used = con.points, next = [];
+        for (var i = 0; i < pool.length; i++)
+          if (used.indexOf(pool[i]) < 0) next.push(pool[i]);
+        pool = next;
+      }
+      return out;
+    }
+    var out = peel(detect(img, dOpts));
+    // the finer rung when the native pool solved fewer plates than wanted (see solve)
+    if (out.length < want && opts.upscale !== false) {
+      var up = detectUpscaled(img, dOpts);
+      if (up) { var outUp = peel(up); if (outUp.length > out.length) out = outUp; }
     }
     return out;
   }
@@ -4128,7 +4264,7 @@
     return { H: Hn, points: pts, residPx: moved / 4, used: 4 };
   }
 
-  var API = { detect: detect, measureAt: measureAt, constellation: constellation,
+  var API = { detect: detect, detectUpscaled: detectUpscaled, measureAt: measureAt, constellation: constellation,
               solve: solve, solveAll: solveAll, trackSolve: trackSolve, ringHarm: ringHarm, forstner: forstner };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   global.OC = global.OC || {}; global.OC.saddle = API;
