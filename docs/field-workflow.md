@@ -174,7 +174,9 @@ names the marks at risk and draws, in red, where marks should be and are not
 read. A lock holds on any three corner marks and the centre target, so
 losing one mark loses only its name: the panel says which, and the red
 circle shows where it should be; the full lock returns within two seconds of
-the mark.
+the mark. The receiver's registration and per-frame tracker hold the same
+three-mark lock (the same module code), so what the sight shows is what a
+harvest gets.
 
 The sight's first snapshots found the registration itself at fault on a
 filmed screen. The screen's pixel rows put a stripe texture on the frame;

@@ -149,11 +149,14 @@ worker (`harness/worker.js`).
 1. **Group** the frames by emission index and keep up to three looks per
    emission frame, so the cleanest look can win.
 2. **Register** every plate in frame (`register.registerAll`: saddle
-   constellations, finder patterns, or a ring fit), or take pose priors from the
-   caller (`opts.regPrior`).
+   constellations — four corner marks, or three and the centre target when one
+   is lost — then finder patterns, then a ring fit), or take pose priors from
+   the caller (`opts.regPrior`).
 3. **Track the pose** per frame: the saddle tracker re-solves each frame from
-   the previous one (`saddle.trackSolve`); bullseye corners use
-   `plate.plateSolve`, with the static ellipse correction (`conic.js`).
+   the previous one (`saddle.trackSolve`, or `saddle.trackPartial` on three
+   marks and the centre while a corner is missing, upgrading the moment all
+   four read); bullseye corners use `plate.plateSolve`, with the static
+   ellipse correction (`conic.js`).
 4. **Identify tiles**: find the designated tile (the center variant, or the
    breaker on older plates) and index the rest from the lattice. The caller's
    tile hints (`opts.tileHints`) place plates the fresh read could not.

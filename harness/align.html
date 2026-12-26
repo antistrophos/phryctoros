@@ -113,7 +113,10 @@
    and the flat circle's band contrast, and the lock holds with the missing
    mark named and drawn where it should be; a partial track carries it
    between searches, and the two-second full search picks the mark up when
-   it returns. The same report found the sight a second behind reality and
+   it returns. (Moved into src/saddle.js as solvePartial and trackPartial
+   the same evening, so the receiver's registration and per-frame tracker
+   hold the same lock; the sight calls the module's.) The same report found
+   the sight a second behind reality and
    falling further: the worker posted every camera frame and the page
    worked through the queue in order. The grabber now runs in PULL mode —
    the worker sends a frame only when asked and drops the rest unread — so
@@ -204,7 +207,7 @@ function buildProfile(code) {
 }
 let PROFILE = buildProfile($("m_code").value);
 $("m_code").onchange = () => { PROFILE = buildProfile($("m_code").value); trackH = null; };
-const modelCorners = () => { const at = PROFILE.plate.corners.at; return [[-at, -at], [at, -at], [at, at], [-at, at]]; };   // ascending angle about the centre: TL, TR, BR, BL
+const modelCorners = () => OC.saddle.modelCorners(PROFILE);   // ascending angle about the centre: TL, TR, BR, BL
 
 function setStatus(t, cls) { $("status").textContent = t; $("status").className = cls || ""; }
 
@@ -397,7 +400,7 @@ function analyze(img, tCam) {
   const A = OC.geom.applyH;
   let Hm = null, missing = -1;
   const track = () => {
-    const tr = trackMissing < 0 ? OC.saddle.trackSolve(img, trackH, PROFILE, {}) : trackPartial(img, trackH, trackMissing);
+    const tr = trackMissing < 0 ? OC.saddle.trackSolve(img, trackH, PROFILE, {}) : OC.saddle.trackPartial(img, trackH, PROFILE, trackMissing, {});
     if (!tr) { trackH = null; return false; }
     Hm = tr.H; trackH = tr.H; missing = trackMissing; r.method = "saddles"; r.tracked = true; r.residPx = +tr.residPx.toFixed(2);
     return true;
@@ -419,7 +422,7 @@ function analyze(img, tCam) {
       const up = OC.saddle.detectUpscaled(img, {});
       if (up && up.length > cands.length) { cands = up; con = OC.saddle.constellation(cands, PROFILE, img, {}); }
     }
-    const part = con ? null : partialSolve(cands, img);
+    const part = con ? null : OC.saddle.solvePartial(cands, PROFILE, img, {});
     lastDetectAt = performance.now();
     const mk = c => ({ x: +c.x.toFixed(1), y: +c.y.toFixed(1), R: +c.R.toFixed(1), strength: +(c.strength / norm).toFixed(3), up: !!c.upscaled });
     lastSearch = {
@@ -442,7 +445,7 @@ function analyze(img, tCam) {
     if (lastRings) { r.method = "rings"; Hm = lastRings.H; r.ringFit = lastRings.fit; r.ringAge_ms = Math.round(t0 - lastRings.at); }
   }
   if (Hm) {
-    const c = A(Hm, 0, 0), ppu = unitScaleOf(Hm, flatR);
+    const c = A(Hm, 0, 0), ppu = OC.saddle.unitScale(Hm, flatR);
     r.center = [+c[0].toFixed(1), +c[1].toFixed(1)];
     r.fid = +(ppu * flatR).toFixed(1); r.ppu = +ppu.toFixed(2);
     // the four corner marks, labelled by IMAGE position (the mark is 4-fold symmetric, so the model's labels may sit on any corner)
@@ -482,7 +485,7 @@ function analyze(img, tCam) {
     r.slack = { x: +((W - 1) / 2 - reach).toFixed(1), y: +((H - 1) / 2 - reach).toFixed(1) };
     r.slack_left = +Math.min(r.slack.x - Math.abs(dx), r.slack.y - Math.abs(dy)).toFixed(1);
     // band contrast through the pose, as the constellation's gate reads it (the tracker does not report one)
-    r.bandContrast = +bandContrastOf(img, Hm, flatR).toFixed(3);
+    r.bandContrast = +(OC.saddle.bandContrast(img, Hm, PROFILE) || 0).toFixed(3);
     // sharpness at the corner marks that read (static content: the spinning rings cannot fake it)
     const Rm = rOut * ppu;
     const sh = P.map((p, i) => (r.missing && NAMES[i] === r.missing) ? null : sharpAt(img, p[0], p[1], Math.max(6, 1.6 * Rm))).filter(s => s !== null);
@@ -502,132 +505,10 @@ function analyze(img, tCam) {
   return r;
 }
 
-function unitScaleOf(Hm, flatR) {
-  const A = OC.geom.applyH, c = A(Hm, 0, 0), pX = A(Hm, flatR, 0), pY = A(Hm, 0, flatR);
-  return (Math.hypot(pX[0] - c[0], pX[1] - c[1]) + Math.hypot(pY[0] - c[0], pY[1] - c[1])) / 2 / flatR;
-}
-function jacDet(Hm, x, y) {
-  const w = Hm[6] * x + Hm[7] * y + Hm[8];
-  const X = Hm[0] * x + Hm[1] * y + Hm[2], Y = Hm[3] * x + Hm[4] * y + Hm[5];
-  const a = (Hm[0] * w - X * Hm[6]) / (w * w), b = (Hm[1] * w - X * Hm[7]) / (w * w);
-  const c = (Hm[3] * w - Y * Hm[6]) / (w * w), d = (Hm[4] * w - Y * Hm[7]) / (w * w);
-  return a * d - b * c;
-}
-
-/* THREE CORNERS AND THE CENTRE. The centre target (quadrant3: three
-   concentric quadrant sections) is a saddle mark the detector finds like a
-   corner, so when one corner is gone the plate still offers a fourth mark.
-   It cannot be a fourth CORRESPONDENCE — it lies on the diagonal between
-   two of the three corners, and three collinear points leave the
-   homography undetermined — so it gates the hypothesis instead, and the
-   pose is the AFFINE one: the missing corner completed as the
-   parallelogram's fourth point. For every choice of centre and triple among
-   the marks: the triple's farthest pair must be a diagonal with the centre
-   at its midpoint, the third mark one half-diagonal from the centre at a
-   right angle, the three marks of one size; the four corners (by
-   image-angle order) solve the homography, gated on the marks' size
-   against the solved scale and on the flat circle's band contrast. Returns
-   the pose and which MODEL corner is missing. Keystone is not measurable
-   from it (an affine pose has none). */
-function partialSolve(cands, img) {
-  if (!cands || cands.length < 4) return null;
-  const g = OC.geom, model = modelCorners(), flatR = PROFILE.flat_circle_r, rOut = PROFILE.plate.corners.r_out;
-  const n = Math.min(cands.length, 10);
-  let best = null;
-  for (let m = 0; m < n; m++) {
-    const M = cands[m];
-    for (let i = 0; i < n; i++) {
-      if (i === m) continue;
-      for (let j = i + 1; j < n; j++) {
-        if (j === m) continue;
-        for (let k = j + 1; k < n; k++) {
-          if (k === m) continue;
-          const tri = [cands[i], cands[j], cands[k]];
-          const Rs = [tri[0].R, tri[1].R, tri[2].R].sort((a, b) => a - b);
-          if (Rs[2] > 1.6 * Rs[0]) continue;
-          let a = 0, b = 1, dmax = -1;
-          for (const [p, s] of [[0, 1], [0, 2], [1, 2]]) { const d = Math.hypot(tri[p].x - tri[s].x, tri[p].y - tri[s].y); if (d > dmax) { dmax = d; a = p; b = s; } }
-          const Pa = tri[a], Pb = tri[b], Pc = tri[3 - a - b];
-          if (dmax < 8) continue;
-          if (Math.hypot(M.x - (Pa.x + Pb.x) / 2, M.y - (Pa.y + Pb.y) / 2) > 0.12 * dmax) continue;
-          const half = dmax / 2, rc = Math.hypot(Pc.x - M.x, Pc.y - M.y);
-          if (Math.abs(rc - half) > 0.15 * half) continue;
-          if (Math.abs(((Pc.x - M.x) * (Pa.x - M.x) + (Pc.y - M.y) * (Pa.y - M.y)) / (rc * half)) > 0.25) continue;
-          // image-angle order over the three marks and the missing corner, completed as the parallelogram's fourth point
-          const four = [[Pa.x, Pa.y, 0], [Pb.x, Pb.y, 1], [Pc.x, Pc.y, 2], [Pa.x + Pb.x - Pc.x, Pa.y + Pb.y - Pc.y, 3]]
-            .sort((u, v) => Math.atan2(u[1] - M.y, u[0] - M.x) - Math.atan2(v[1] - M.y, v[0] - M.x));
-          const missing = four.findIndex(p => p[2] === 3);
-          const Hh = g.homographyFromPoints(model, four.map(p => [p[0], p[1]]));
-          if (!Hh) continue;
-          const ppu = unitScaleOf(Hh, flatR);
-          if (!(ppu > 0) || jacDet(Hh, 0, 0) <= 0) continue;
-          const ratio = (Pa.R + Pb.R + Pc.R) / 3 / (rOut * ppu);
-          if (ratio < 0.5 || ratio > 2.0) continue;
-          const bc = bandContrastOf(img, Hh, flatR);
-          if (bc < 0.06) continue;
-          if (!best || bc > best.bandContrast) best = { H: Hh, missing, bandContrast: bc, points: [Pa, Pb, Pc], centre: M };
-        }
-      }
-    }
-  }
-  return best;
-}
-/* The partial track: saddle.trackSolve's shape over the three corners —
-   project, refine with the cross-selective Förstner, verify the anti-phase
-   signature at two radii — then the centre target refined inside its
-   innermost section (two fifths of its radius) must sit at the diagonal's
-   midpoint, and the missing corner is completed as the parallelogram's
-   fourth point before the re-solve. */
-function trackPartial(img, Hprev, missing) {
-  const g = OC.geom, model = modelCorners(), rOutU = PROFILE.plate.corners.r_out;
-  const pts = [null, null, null, null]; let moved = 0;
-  for (let c = 0; c < 4; c++) {
-    if (c === missing) continue;
-    const p = g.applyH(Hprev, model[c][0], model[c][1]);
-    const det = jacDet(Hprev, model[c][0], model[c][1]);
-    if (det <= 0) return null;
-    const rFlipPx = 0.5 * rOutU * Math.sqrt(det);
-    const rad = Math.max(4, Math.min(14, 0.9 * rFlipPx));
-    const f1 = OC.saddle.forstner(img, p[0], p[1], rad, true);
-    if (!f1) return null;
-    const f2 = OC.saddle.forstner(img, f1.x, f1.y, rad, true) || f1;
-    const hIn = OC.saddle.ringHarm(img, f2.x, f2.y, Math.max(2, 0.6 * rFlipPx)), hOut = OC.saddle.ringHarm(img, f2.x, f2.y, 1.5 * rFlipPx);
-    if (!hIn || !hOut) return null;
-    if (hOut.m2 < 1.2 * Math.max(hOut.m1, hOut.m3)) return null;
-    if (Math.cos(hIn.phi2 - hOut.phi2) > -0.2) return null;
-    moved += Math.hypot(f2.x - p[0], f2.y - p[1]);
-    pts[c] = [f2.x, f2.y];
-  }
-  const a = (missing + 1) % 4, b = (missing + 3) % 4, o = (missing + 2) % 4;   // a, b: the diagonal pair; o: opposite the missing corner
-  const mid = [(pts[a][0] + pts[b][0]) / 2, (pts[a][1] + pts[b][1]) / 2];
-  const half = Math.hypot(pts[a][0] - pts[b][0], pts[a][1] - pts[b][1]) / 2;
-  const detC = jacDet(Hprev, 0, 0);
-  if (detC <= 0 || !(half > 4)) return null;
-  const inner = (PROFILE.plate.center && PROFILE.plate.center.r_out ? PROFILE.plate.center.r_out : 0.6) * 0.4;
-  const radC = Math.max(4, Math.min(14, 0.9 * inner * Math.sqrt(detC)));
-  const c1 = OC.saddle.forstner(img, mid[0], mid[1], radC, true);
-  if (!c1) return null;
-  const c2 = OC.saddle.forstner(img, c1.x, c1.y, radC, true) || c1;
-  if (Math.hypot(c2.x - mid[0], c2.y - mid[1]) > 0.12 * half) return null;
-  pts[missing] = [pts[a][0] + pts[b][0] - pts[o][0], pts[a][1] + pts[b][1] - pts[o][1]];
-  const Hn = g.homographyFromPoints(model, pts);
-  if (!Hn || jacDet(Hn, 0, 0) <= 0) return null;
-  return { H: Hn, residPx: moved / 3 };
-}
-
-function bandContrastOf(img, Hm, flatR) {
-  const ring = (radiusU) => {
-    let sum = 0, cnt = 0;
-    for (let k = 0; k < 24; k++) {
-      const th = 2 * Math.PI * k / 24, p = OC.geom.applyH(Hm, radiusU * Math.cos(th), radiusU * Math.sin(th));
-      if (p[0] < 1 || p[1] < 1 || p[0] >= img.w - 2 || p[1] >= img.h - 2) continue;
-      sum += OC.geom.bilinear(img, p[0], p[1]); cnt++;
-    }
-    return cnt >= 17 ? sum / cnt : null;
-  };
-  const inM = ring(flatR * 0.95), outM = ring(flatR + 0.06);
-  return inM === null || outM === null ? 0 : (outM - inM) / (img.norm || 1);
-}
+/* The three-marks-and-centre lock (solvePartial, trackPartial), the unit
+   scale and the band contrast live in src/saddle.js since 2026-12-25
+   evening: the receiver registers and tracks with the same code the sight
+   reads out. */
 /* The steepest edges in a window — the 98th percentile of the gradient
    magnitude — as a share of the window's contrast (p98 − p2): 1.0 is a
    one-pixel step, and blur pulls it down (measured on the synthetic plate:
@@ -888,7 +769,7 @@ if (q.get("selftest")) {
       ok("scene 3 (TL covered): the lock holds on three marks and the centre, names TL, and the pose stays true", r3.method === "saddles" && r3.partial === true && r3.missing === "TL" && r3.center && Math.hypot(r3.center[0] - cx1, r3.center[1] - cy1) < 5 && r3.fid && Math.abs(r3.fid / (3 * PPU) - 1) < 0.08 && r3.advice.some(s => /corner mark TL is not read/.test(s)) && r3.grade === "B", r3.method + " partial " + r3.partial + " missing " + r3.missing + " centre " + (r3.center || []).join(",") + " fid " + r3.fid + " | " + r3.advice.join(" | "));
       // the partial track follows the same frame
       let tracked3 = null;
-      if (r3.method === "saddles" && r3.partial) { trackH = hOf(r3); const img3 = lumaOf(scene({ coverCorners: ["TL"] }), AW); const mi = modelCorners().findIndex((mc, i) => NAMES[i] === r3.missing); tracked3 = trackPartial(img3, trackH, mi); }
+      if (r3.method === "saddles" && r3.partial) { trackH = hOf(r3); const img3 = lumaOf(scene({ coverCorners: ["TL"] }), AW); const mi = modelCorners().findIndex((mc, i) => NAMES[i] === r3.missing); tracked3 = OC.saddle.trackPartial(img3, trackH, PROFILE, mi, {}); }
       ok("scene 3: the partial track refines the same frame with sub-pixel residual", !!tracked3 && tracked3.residPx < 1.0, tracked3 ? "resid " + tracked3.residPx : "no track");
       // 4. the plate run off the right edge
       const cx4 = AW - 1 - Math.round(2.65 * PPU) - 2, cy4 = Math.round(AW * 9 / 16 / 2);

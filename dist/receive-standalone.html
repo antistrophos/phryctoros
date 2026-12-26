@@ -2748,9 +2748,13 @@
         return {
           H: sres.H, moduleSizePx: sEff / 25, fiducialWidthPx: sEff, chirality: 1,
           corners: { TL: mkS(-FC, -FC), TR: mkS(FC, -FC), BL: mkS(-FC, FC) },
-          method: "saddles", timingScore: sres.bandContrast, structureScore: 1 - sres.phiErr / 0.7
+          method: "saddles", partial: sres.partial ? true : undefined, missing: sres.partial ? sres.missing : undefined,
+          timingScore: sres.bandContrast, structureScore: 1 - sres.phiErr / 0.7
         };
       };
+      // solveAll ends on three corners and the centre when no four corners
+      // solve (2026-12-25): the emitter then carries partial:true and the
+      // model corner missing, for the pipeline's partial tracker and the log.
       var sList = SD().solveAll(img, pV3, opts.saddleOpts || {});
       if (sList && sList.length) {
         var emsS = [];
@@ -3547,10 +3551,14 @@
    whose gradients run radial, are weighted out — keeping the refined point
    exact under tilt). Constellation: 4-subset enumeration ordered by angle,
    scored by the fold's φ2 pattern (each plate corner is oriented radially
-   from plate center, so diagonal pairs share polarity — roll resolves mod
-   180°, which DPSK absorbs) + per-corner scale coherence + a flat-circle
-   band-contrast gate. Mirrored captures produce reversed winding and fall
-   through to ring registration, which is mirror-invariant. */
+   from plate center, so a quarter turn carries every mark onto the next
+   corner with its diagonal turned along: roll resolves mod 90°, the
+   constellation keeps the labelling of least roll, and DPSK absorbs the
+   roll) + per-corner scale coherence + a flat-circle band-contrast gate.
+   Three corners and the centre target hold a pose when one corner is lost
+   (solvePartial and trackPartial, below). Mirrored captures produce
+   reversed winding and fall through to ring registration, which is
+   mirror-invariant. */
 (function (global) {
   "use strict";
 
@@ -4055,13 +4063,41 @@
     return sum / cnt;
   }
 
+  /* The model corners in plate units, in ascending angle about the centre:
+     TL, TR, BR, BL — the order every solve and tracker here labels by. */
+  function modelCorners(profile) {
+    var a = profile.plate.corners.at;
+    return [[-a, -a], [a, -a], [a, a], [-a, a]];
+  }
+  /* Pixels per plate unit under H, read along both axes at the flat circle. */
+  function unitScale(H, flatR, g) {
+    g = g || G();
+    var c = g.applyH(H, 0, 0), pX = g.applyH(H, flatR, 0), pY = g.applyH(H, 0, flatR);
+    return (Math.hypot(pX[0] - c[0], pX[1] - c[1]) + Math.hypot(pY[0] - c[0], pY[1] - c[1])) / 2 / flatR;
+  }
+  /* The flat circle's band contrast through a pose, the gate every solve
+     here ends on: the C band's fill inside r = 0.95·flat_circle_r against
+     the background just outside it (r + 0.06), normalized by img.norm; null
+     when either ring leaves the frame. The outer reference hugs the flat
+     circle because the emitter canvas leaves only 0.084 u of background
+     beyond it (half-size 3.084): anything farther out walks off the plate's
+     own canvas on suite frames and onto off-screen content on field frames. */
+  function bandContrast(img, H, profile, g) {
+    g = g || G();
+    var flatR = profile.flat_circle_r;
+    var inMean = ringMeanH(img, H, flatR * 0.95, g), outMean = ringMeanH(img, H, flatR + 0.06, g);
+    if (inMean === null || outMean === null) return null;
+    return (outMean - inMean) / (img.norm || 1);
+  }
+
   /* Score one correspondence hypothesis: model corners (plate units) → 4
      image candidates. Gates: positive orientation (mirror rejected), φ2
      pattern match through the local Jacobian (the fold's radial orientation
-     — kills wrong rotations beyond the harmless 180°), per-corner scale
-     coherence (R̂ vs Jacobian scale), then the decisive flat-circle
-     band-contrast gate (C band fill inside r=2.85 vs background outside at
-     r=3.20 — vote-safety against off-plate constellations). */
+     — kills labellings off the fold's pattern; the four quarter turns tie,
+     see constellation), per-corner scale coherence (R̂ vs Jacobian scale),
+     then the decisive flat-circle band-contrast gate (C band fill inside
+     r=2.85 vs background outside at r=3.20 — vote-safety against off-plate
+     constellations). */
   function scoreHypothesis(model, pts, profile, img, g, opts) {
     var dst = pts.map(function (p) { return [p.x, p.y]; });
     var H = g.homographyFromPoints(model, dst);
@@ -4082,25 +4118,19 @@
     if (phiErr > (opts.phiTol !== undefined ? opts.phiTol : 0.7)) return null;
     ratios.sort(function (a, b) { return a - b; });
     if (ratios[0] < 0.5 || ratios[3] > 2.0 || ratios[3] / ratios[0] > 2.0) return null;
-    // outer reference hugs the flat circle: the emitter canvas leaves only
-    // 0.084u of background beyond it (half-size 3.084), so anything farther
-    // out walks off the plate's own canvas on suite frames and off-screen
-    // content on field frames.
-    var flatR = profile.flat_circle_r;
-    var inMean = ringMeanH(img, H, flatR * 0.95, g);
-    var outMean = ringMeanH(img, H, flatR + 0.06, g);
-    if (inMean === null || outMean === null) return null;
-    // NORMALIZE BY img.norm — the convention this codebase already holds
-    // (sample.js: "Uint8 camera frames carry norm:255; synthetic Float32
-    // default 1"; plate.js and register.js both divide before thresholding).
-    // saddle.js did not, so this gate compared a 0-255 quantity against a 0-1
-    // threshold: ACTIVE on synthetic frames (where T24f exercises it) and
-    // INERT on every camera frame. Measured on field footage: raw ~70, i.e.
-    // 0.275 normalized — the right value, against a threshold 4.5x below it.
-    var bandContrast = (outMean - inMean) / (img.norm || 1);
-    if (bandContrast < (opts.bandContrastMin !== undefined ? opts.bandContrastMin : 0.06)) return null;
-    var total = bandContrast + 0.3 * (0.7 - phiErr);
-    return { total: total, H: H, phiErr: phiErr, bandContrast: bandContrast };
+    // bandContrast() NORMALIZES BY img.norm — the convention this codebase
+    // already holds (sample.js: "Uint8 camera frames carry norm:255;
+    // synthetic Float32 default 1"; plate.js and register.js both divide
+    // before thresholding). saddle.js did not, so this gate compared a 0-255
+    // quantity against a 0-1 threshold: ACTIVE on synthetic frames (where
+    // T24f exercises it) and INERT on every camera frame. Measured on field
+    // footage: raw ~70, i.e. 0.275 normalized — the right value, against a
+    // threshold 4.5x below it.
+    var bandC = bandContrast(img, H, profile, g);
+    if (bandC === null) return null;
+    if (bandC < (opts.bandContrastMin !== undefined ? opts.bandContrastMin : 0.06)) return null;
+    var total = bandC + 0.3 * (0.7 - phiErr);
+    return { total: total, H: H, phiErr: phiErr, bandContrast: bandC };
   }
 
   /* Constellation: choose 4 of ≤12 candidates, order by angle about their
@@ -4110,8 +4140,7 @@
     opts = opts || {};
     if (!cands || cands.length < 4) return null;
     var g = G();
-    var a = profile.plate.corners.at;
-    var model = [[-a, -a], [a, -a], [a, a], [-a, a]];   // ascending atan2 about origin
+    var model = modelCorners(profile);   // ascending atan2 about origin: TL, TR, BR, BL
     var n = Math.min(cands.length, opts.maxConstellation || 12);
     var list = cands.slice(0, n);
     var best = null, bestPts = null;
@@ -4167,10 +4196,18 @@
     var dOpts = {}, k;
     for (k in opts) dOpts[k] = opts[k];
     dOpts.upscale = false;
-    var con = constellation(detect(img, dOpts), profile, img, opts);
-    if (con || opts.upscale === false) return con;
-    var up = detectUpscaled(img, opts);
-    return up ? constellation(up, profile, img, opts) : null;
+    var cands = detect(img, dOpts);
+    var con = constellation(cands, profile, img, opts);
+    if (!con && opts.upscale !== false) {
+      var up = detectUpscaled(img, opts);
+      if (up && up.length) {
+        con = constellation(up, profile, img, opts);
+        if (!con && up.length > cands.length) cands = up;   // the richer pool for the partial below
+      }
+    }
+    if (con) return con;
+    // no four corners solve: three corners and the centre (opts.partial:false disables)
+    return opts.partial !== false ? solvePartial(cands, profile, img, opts) : null;
   }
 
   /* MULTI-PLATE SOLVE (2026-08-22) — the tiled case, which registration has
@@ -4218,13 +4255,18 @@
           if (used.indexOf(pool[i]) < 0) next.push(pool[i]);
         pool = next;
       }
-      return out;
+      return { out: out, rest: pool };
     }
-    var out = peel(detect(img, dOpts));
+    var r = peel(detect(img, dOpts)), out = r.out, rest = r.rest;
     // the finer rung when the native pool solved fewer plates than wanted (see solve)
     if (out.length < want && opts.upscale !== false) {
       var up = detectUpscaled(img, dOpts);
-      if (up) { var outUp = peel(up); if (outUp.length > out.length) out = outUp; }
+      if (up) { var rUp = peel(up); if (rUp.out.length > out.length) { out = rUp.out; rest = rUp.rest; } }
+    }
+    // a plate still short: three corners and the centre among the marks no constellation used
+    if (out.length < want && opts.partial !== false) {
+      var part = solvePartial(rest, profile, img, cOpts);
+      if (part) out.push(part);
     }
     return out;
   }
@@ -4238,8 +4280,7 @@
   function trackSolve(img, Hprev, profile, opts) {
     opts = opts || {};
     var g = G();
-    var a = profile.plate.corners.at, cR = profile.plate.corners.r_out;
-    var model = [[-a, -a], [a, -a], [a, a], [-a, a]];
+    var cR = profile.plate.corners.r_out, model = modelCorners(profile);
     var floorC = opts.contrastFloor !== undefined ? opts.contrastFloor : 0.01;
     var pts = [], moved = 0;
     for (var c = 0; c < 4; c++) {
@@ -4264,8 +4305,149 @@
     return { H: Hn, points: pts, residPx: moved / 4, used: 4 };
   }
 
+  /* THREE CORNERS AND THE CENTRE (2026-12-25; built in the sight after "if I
+     lose a corner it stays lost and the lock drops", moved here the same
+     evening so the receiver registers and tracks the way the sight shows).
+
+     The centre target (quadrant3: three concentric quadrant sections) is a
+     saddle mark the detector finds like a corner, so when one corner is gone
+     — off the frame, within the verifier's reach of its edge, covered,
+     unsharp — the plate still offers a fourth mark. It cannot be a fourth
+     CORRESPONDENCE: it lies on the diagonal between two of the three corners,
+     and three collinear points leave the homography undetermined. So it
+     GATES the hypothesis instead, and the pose is the AFFINE one, the missing
+     corner completed as the parallelogram's fourth point. For every choice
+     of centre and triple among the candidates: the three marks of one size
+     (R within 1.6×); the triple's farthest pair a diagonal with the centre
+     at its midpoint (within 12% of the diagonal); the third mark one
+     half-diagonal from the centre (within 15%) at a right angle (|cos| ≤
+     0.25); the four corners, in image-angle order about the centre, solve the
+     homography, gated on the marks' size against the solved scale ([0.5, 2]),
+     on the fold's φ2 pattern at the three marks read (as scoreHypothesis
+     gates it), and on the flat circle's band contrast. The best by the
+     constellation's own total wins. Returns the pose, which MODEL corner is
+     missing (0 TL, 1 TR, 2 BR, 3 BL), partial: true. Keystone is not
+     measurable from it (an affine pose has none), and the labelling is the
+     least-roll one, as the constellation's. */
+  function solvePartial(cands, profile, img, opts) {
+    opts = opts || {};
+    if (!cands || cands.length < 4) return null;
+    var g = G(), model = modelCorners(profile), flatR = profile.flat_circle_r, rOut = profile.plate.corners.r_out;
+    var bcMin = opts.bandContrastMin !== undefined ? opts.bandContrastMin : 0.06;
+    var phiTol = opts.phiTol !== undefined ? opts.phiTol : 0.7;
+    var n = Math.min(cands.length, opts.maxPartial || 10);
+    var best = null;
+    for (var m = 0; m < n; m++) {
+      var M = cands[m];
+      for (var i = 0; i < n; i++) {
+        if (i === m) continue;
+        for (var j = i + 1; j < n; j++) {
+          if (j === m) continue;
+          for (var k = j + 1; k < n; k++) {
+            if (k === m) continue;
+            var tri = [cands[i], cands[j], cands[k]];
+            var Rs = [tri[0].R, tri[1].R, tri[2].R].sort(function (A, B) { return A - B; });
+            if (Rs[2] > 1.6 * Rs[0]) continue;
+            var a = 0, b = 1, dmax = -1, pairs = [[0, 1], [0, 2], [1, 2]];
+            for (var q = 0; q < 3; q++) {
+              var d = Math.hypot(tri[pairs[q][0]].x - tri[pairs[q][1]].x, tri[pairs[q][0]].y - tri[pairs[q][1]].y);
+              if (d > dmax) { dmax = d; a = pairs[q][0]; b = pairs[q][1]; }
+            }
+            var Pa = tri[a], Pb = tri[b], Pc = tri[3 - a - b];
+            if (dmax < 8) continue;
+            if (Math.hypot(M.x - (Pa.x + Pb.x) / 2, M.y - (Pa.y + Pb.y) / 2) > 0.12 * dmax) continue;
+            var half = dmax / 2, rc = Math.hypot(Pc.x - M.x, Pc.y - M.y);
+            if (Math.abs(rc - half) > 0.15 * half) continue;
+            if (Math.abs(((Pc.x - M.x) * (Pa.x - M.x) + (Pc.y - M.y) * (Pa.y - M.y)) / (rc * half)) > 0.25) continue;
+            // image-angle order about the centre over the three marks and the missing corner, completed as the parallelogram's fourth point
+            var four = [[Pa.x, Pa.y, Pa], [Pb.x, Pb.y, Pb], [Pc.x, Pc.y, Pc], [Pa.x + Pb.x - Pc.x, Pa.y + Pb.y - Pc.y, null]]
+              .sort(function (u, v) { return Math.atan2(u[1] - M.y, u[0] - M.x) - Math.atan2(v[1] - M.y, v[0] - M.x); });
+            var missing = -1;
+            for (var f = 0; f < 4; f++) if (four[f][2] === null) missing = f;
+            var Hh = g.homographyFromPoints(model, four.map(function (p) { return [p[0], p[1]]; }));
+            if (!Hh || jacobianAt(Hh, 0, 0).det <= 0) continue;
+            var ppu = unitScale(Hh, flatR, g);
+            if (!(ppu > 0)) continue;
+            var ratio = (Pa.R + Pb.R + Pc.R) / 3 / (rOut * ppu);
+            if (ratio < 0.5 || ratio > 2.0) continue;
+            // the fold's pattern at the three marks read
+            var phiErr = 0, bad = false;
+            for (var c = 0; c < 4 && !bad; c++) {
+              if (four[c][2] === null) continue;
+              var J = jacobianAt(Hh, model[c][0], model[c][1]);
+              if (J.det <= 0) { bad = true; break; }
+              var dy = model[c][0] * model[c][1] > 0 ? 1 : -1;
+              var expPhi = Math.PI - 2 * Math.atan2(J.c + J.d * dy, J.a + J.b * dy);
+              phiErr += Math.abs(wrapPi(four[c][2].phi2 - expPhi));
+            }
+            if (bad) continue;
+            phiErr /= 3;
+            if (phiErr > phiTol) continue;
+            var bc = bandContrast(img, Hh, profile, g);
+            if (bc === null || bc < bcMin) continue;
+            var total = bc + 0.3 * (0.7 - phiErr);
+            if (!best || total > best.total)
+              best = { total: total, H: Hh, missing: missing, phiErr: phiErr, bandContrast: bc,
+                       points: [Pa, Pb, Pc], centre: M, partial: true, candidates: cands.length };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  /* The partial tracker: trackSolve's shape over the three corners — project,
+     refine with the cross-selective Förstner, verify the anti-phase signature
+     at two radii — then the centre target, refined inside its innermost
+     section (two fifths of its radius), must sit at the diagonal's midpoint
+     (within 12% of the half-diagonal), and the missing corner is completed as
+     the parallelogram's fourth point before the re-solve. `missing` is the
+     MODEL corner index (0 TL, 1 TR, 2 BR, 3 BL). used: 3. */
+  function trackPartial(img, Hprev, profile, missing, opts) {
+    opts = opts || {};
+    var g = G();
+    var cR = profile.plate.corners.r_out, model = modelCorners(profile);
+    var floorC = opts.contrastFloor !== undefined ? opts.contrastFloor : 0.01;
+    var pts = [null, null, null, null], moved = 0;
+    for (var c = 0; c < 4; c++) {
+      if (c === missing) continue;
+      var p = g.applyH(Hprev, model[c][0], model[c][1]);
+      var J = jacobianAt(Hprev, model[c][0], model[c][1]);
+      if (J.det <= 0) return null;
+      var rFlipPx = 0.5 * cR * Math.sqrt(J.det);
+      var rad = Math.max(4, Math.min(opts.forstnerRadMax || FORSTNER_RAD_MAX, 0.9 * rFlipPx));
+      var f1 = forstner(img, p[0], p[1], rad, true);
+      if (!f1) return null;
+      var f2 = forstner(img, f1.x, f1.y, rad, true) || f1;
+      var hIn = ringHarm(img, f2.x, f2.y, Math.max(2, 0.6 * rFlipPx));
+      var hOut = ringHarm(img, f2.x, f2.y, 1.5 * rFlipPx);
+      if (!hIn || !hOut) return null;
+      if (hOut.m2 < floorC || hOut.m2 < 1.2 * Math.max(hOut.m1, hOut.m3)) return null;
+      if (Math.cos(hIn.phi2 - hOut.phi2) > -0.2) return null;
+      moved += Math.hypot(f2.x - p[0], f2.y - p[1]);
+      pts[c] = [f2.x, f2.y];
+    }
+    var a = (missing + 1) % 4, b = (missing + 3) % 4, o = (missing + 2) % 4;   // a, b: the diagonal pair; o: opposite the missing corner
+    var mid = [(pts[a][0] + pts[b][0]) / 2, (pts[a][1] + pts[b][1]) / 2];
+    var half = Math.hypot(pts[a][0] - pts[b][0], pts[a][1] - pts[b][1]) / 2;
+    var detC = jacobianAt(Hprev, 0, 0).det;
+    if (detC <= 0 || !(half > 4)) return null;
+    var inner = (profile.plate.center && profile.plate.center.r_out ? profile.plate.center.r_out : 0.6) * 0.4;
+    var radC = Math.max(4, Math.min(opts.forstnerRadMax || FORSTNER_RAD_MAX, 0.9 * inner * Math.sqrt(detC)));
+    var c1 = forstner(img, mid[0], mid[1], radC, true);
+    if (!c1) return null;
+    var c2 = forstner(img, c1.x, c1.y, radC, true) || c1;
+    if (Math.hypot(c2.x - mid[0], c2.y - mid[1]) > 0.12 * half) return null;
+    pts[missing] = [pts[a][0] + pts[b][0] - pts[o][0], pts[a][1] + pts[b][1] - pts[o][1]];
+    var Hn = g.homographyFromPoints(model, pts);
+    if (!Hn || jacobianAt(Hn, 0, 0).det <= 0) return null;
+    return { H: Hn, points: pts, residPx: moved / 3, used: 3, missing: missing };
+  }
+
   var API = { detect: detect, detectUpscaled: detectUpscaled, measureAt: measureAt, constellation: constellation,
-              solve: solve, solveAll: solveAll, trackSolve: trackSolve, ringHarm: ringHarm, forstner: forstner };
+              solve: solve, solveAll: solveAll, solvePartial: solvePartial, trackSolve: trackSolve, trackPartial: trackPartial,
+              modelCorners: modelCorners, unitScale: unitScale, bandContrast: bandContrast,
+              ringHarm: ringHarm, forstner: forstner };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   global.OC = global.OC || {}; global.OC.saddle = API;
 })(typeof window !== "undefined" ? window : globalThis);
@@ -9082,8 +9264,16 @@
       // project last H, cross-selective refine, re-DLT (solve-as-tracker,
       // the pose ladder's shape). Bullseye corners keep the circle-fit plateSolve.
       var saddleM = profile.plate.corner_style === "quadrant" ? dep("saddle") : null;
-      solveBriefs = emitters.map(function (_, pe) {
-        var HsP = tracksH[pe].Hs, solved = 0, residSum = 0, usedMin = 9;
+      solveBriefs = emitters.map(function (em0, pe) {
+        var HsP = tracksH[pe].Hs, solved = 0, residSum = 0, usedMin = 9, partialN = 0;
+        // THREE CORNERS AND THE CENTRE (2026-12-25): a registration that read
+        // three marks names the model corner it lacks, and the partial tracker
+        // (saddle.trackPartial) carries it; the full tracker is tried first on
+        // every frame, so the lock upgrades the moment all four marks read. A
+        // full lock that loses a corner mid-window tries the partial tracker
+        // with each corner in turn before the handheld re-registration or the
+        // kept pose — a lost corner costs the window nothing.
+        var missingP = (saddleM && em0.partial && em0.missing != null) ? em0.missing : -1;
         // qr_persistent: the center is a QR, not a bullseye — allow the
         // H-derived center anchor when a corner is missing (the A/B fix).
         var solveOpts = { hCenter: !!profile.qr_persistent };
@@ -9100,16 +9290,27 @@
           var seedH = (saddleM && pf > 0 && HsP[pf - 1]) ? HsP[pf - 1] : HsP[pf];
           var sol = saddleM ? saddleM.trackSolve(groups[pf].imgs[0], seedH, profile, solveOpts)
                             : plateM.plateSolve(groups[pf].imgs[0], HsP[pf], profile, solveOpts);
+          if (saddleM) {
+            if (sol) missingP = -1;   // all four marks read: the full lock
+            else {
+              var tries = missingP >= 0 ? [missingP] : [0, 1, 2, 3];
+              for (var ti = 0; ti < tries.length && !sol; ti++) {
+                var ps = saddleM.trackPartial(groups[pf].imgs[0], seedH, profile, tries[ti], solveOpts);
+                if (ps) { sol = ps; missingP = tries[ti]; partialN++; }
+              }
+            }
+          }
           if (sol) { HsP[pf] = sol.H; solved++; residSum += sol.residPx; if (sol.used < usedMin) usedMin = sol.used; }
           else if (saddleM) {
             var rr = opts.handheld ? register.registerAll(groups[pf].imgs[0], regOpts) : null;
-            if (rr && rr.emitters.length) HsP[pf] = rr.emitters[0].H;
+            if (rr && rr.emitters.length) { HsP[pf] = rr.emitters[0].H; missingP = rr.emitters[0].partial ? rr.emitters[0].missing : -1; }
             else if (pf > 0 && HsP[pf - 1]) HsP[pf] = HsP[pf - 1]; // keep the last good pose
           }
         }
         if (T) T.solve += tnow() - tS;
         return { solved: solved, frames: groups.length, usedMin: solved ? usedMin : null,
-                 meanResidPx: solved ? Math.round(residSum / solved * 100) / 100 : null };
+                 meanResidPx: solved ? Math.round(residSum / solved * 100) / 100 : null,
+                 partial: partialN || undefined };   // frames carried by three marks and the centre
       });
     }
 
@@ -9690,6 +9891,7 @@
       // for a registration track to carry into the next burst as a prior.
       var Hlast = tracksH[emIdx].Hs[groups.length - 1] || em.H;
       return { fiducialWidthPx: Math.round(em.fiducialWidthPx * 10) / 10, method: em.method || "finder",
+               partial: em.partial || undefined, missing: em.partial ? em.missing : undefined,   // registered on three marks and the centre
                H: Hlast,
                center: cPx ? [Math.round(cPx[0] * 10) / 10, Math.round(cPx[1] * 10) / 10] : undefined,
                conic: conicBriefs ? conicBriefs[emIdx] : undefined,
@@ -9937,7 +10139,8 @@ function layerSummary(res) {
         : "<p class='warn'><b>payload incomplete</b> — " + (p.reason || "collecting") +
           (p.K ? " (" + (p.recovered || 0) + "/" + p.K + " blocks, " + (p.droplets || 0) + " droplets — film longer or closer)" : " (" + (p.got || 0) + " droplets so far)") + "</p>";
     }
-    html += "<table><tr><th colspan='10'>emitter " + ei + " — fiducial " + em.fiducialWidthPx + "px" + (em.method === "rings" ? " (ring-registered)" : "") +
+    html += "<table><tr><th colspan='10'>emitter " + ei + " — fiducial " + em.fiducialWidthPx + "px" + (em.method === "rings" ? " (ring-registered)" : (em.partial ? " (saddles: three marks + centre, " + (["TL", "TR", "BR", "BL"][em.missing] || "?") + " not read)" : "")) +
+      (em.plateSolve && em.plateSolve.partial ? " · " + em.plateSolve.partial + " frame" + (em.plateSolve.partial === 1 ? "" : "s") + " on three marks" : "") +
       (em.tile !== undefined ? " · tile " + (em.tile < 0 ? "?" : em.tile) + (res.designatedTile === ei ? " (designated)" : "") : "") +
       (em.plateSolve ? " · solved " + em.plateSolve.solved + "/" + em.plateSolve.frames + (em.plateSolve.meanResidPx != null ? " @" + em.plateSolve.meanResidPx + "px" : "") : "") +
       "</th></tr>" +
@@ -10904,6 +11107,8 @@ async function harvestDecode(v, geo, file) {
       wRec.locked = lockedAny;
       wRec.rows = res.emitters.map((em, ei) => ({
         e: ei, tile: em.tile, fid: em.fiducialWidthPx, reg: em.method,
+        partial: em.partial || undefined, missing: em.partial ? (["TL", "TR", "BR", "BL"][em.missing] || em.missing) : undefined,   // registered on three marks and the centre
+        partial_frames: em.plateSolve && em.plateSolve.partial ? em.plateSolve.partial : undefined,
         c: em.center, hyp: tro.out[ei] ? tro.out[ei].hyp : undefined,
         ep: tro.out[ei] ? tro.out[ei].ep : undefined,
         annuli: (em.annuli || []).map(a => a && ({

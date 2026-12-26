@@ -168,8 +168,16 @@
       // project last H, cross-selective refine, re-DLT (solve-as-tracker,
       // the pose ladder's shape). Bullseye corners keep the circle-fit plateSolve.
       var saddleM = profile.plate.corner_style === "quadrant" ? dep("saddle") : null;
-      solveBriefs = emitters.map(function (_, pe) {
-        var HsP = tracksH[pe].Hs, solved = 0, residSum = 0, usedMin = 9;
+      solveBriefs = emitters.map(function (em0, pe) {
+        var HsP = tracksH[pe].Hs, solved = 0, residSum = 0, usedMin = 9, partialN = 0;
+        // THREE CORNERS AND THE CENTRE (2026-12-25): a registration that read
+        // three marks names the model corner it lacks, and the partial tracker
+        // (saddle.trackPartial) carries it; the full tracker is tried first on
+        // every frame, so the lock upgrades the moment all four marks read. A
+        // full lock that loses a corner mid-window tries the partial tracker
+        // with each corner in turn before the handheld re-registration or the
+        // kept pose — a lost corner costs the window nothing.
+        var missingP = (saddleM && em0.partial && em0.missing != null) ? em0.missing : -1;
         // qr_persistent: the center is a QR, not a bullseye — allow the
         // H-derived center anchor when a corner is missing (the A/B fix).
         var solveOpts = { hCenter: !!profile.qr_persistent };
@@ -186,16 +194,27 @@
           var seedH = (saddleM && pf > 0 && HsP[pf - 1]) ? HsP[pf - 1] : HsP[pf];
           var sol = saddleM ? saddleM.trackSolve(groups[pf].imgs[0], seedH, profile, solveOpts)
                             : plateM.plateSolve(groups[pf].imgs[0], HsP[pf], profile, solveOpts);
+          if (saddleM) {
+            if (sol) missingP = -1;   // all four marks read: the full lock
+            else {
+              var tries = missingP >= 0 ? [missingP] : [0, 1, 2, 3];
+              for (var ti = 0; ti < tries.length && !sol; ti++) {
+                var ps = saddleM.trackPartial(groups[pf].imgs[0], seedH, profile, tries[ti], solveOpts);
+                if (ps) { sol = ps; missingP = tries[ti]; partialN++; }
+              }
+            }
+          }
           if (sol) { HsP[pf] = sol.H; solved++; residSum += sol.residPx; if (sol.used < usedMin) usedMin = sol.used; }
           else if (saddleM) {
             var rr = opts.handheld ? register.registerAll(groups[pf].imgs[0], regOpts) : null;
-            if (rr && rr.emitters.length) HsP[pf] = rr.emitters[0].H;
+            if (rr && rr.emitters.length) { HsP[pf] = rr.emitters[0].H; missingP = rr.emitters[0].partial ? rr.emitters[0].missing : -1; }
             else if (pf > 0 && HsP[pf - 1]) HsP[pf] = HsP[pf - 1]; // keep the last good pose
           }
         }
         if (T) T.solve += tnow() - tS;
         return { solved: solved, frames: groups.length, usedMin: solved ? usedMin : null,
-                 meanResidPx: solved ? Math.round(residSum / solved * 100) / 100 : null };
+                 meanResidPx: solved ? Math.round(residSum / solved * 100) / 100 : null,
+                 partial: partialN || undefined };   // frames carried by three marks and the centre
       });
     }
 
@@ -776,6 +795,7 @@
       // for a registration track to carry into the next burst as a prior.
       var Hlast = tracksH[emIdx].Hs[groups.length - 1] || em.H;
       return { fiducialWidthPx: Math.round(em.fiducialWidthPx * 10) / 10, method: em.method || "finder",
+               partial: em.partial || undefined, missing: em.partial ? em.missing : undefined,   // registered on three marks and the centre
                H: Hlast,
                center: cPx ? [Math.round(cPx[0] * 10) / 10, Math.round(cPx[1] * 10) / 10] : undefined,
                conic: conicBriefs ? conicBriefs[emIdx] : undefined,

@@ -598,6 +598,60 @@ async function main() {
       " · end " + endOk + " · synth-live " + synOk + " (" + a0.toFixed(3) + "→" + a1.toFixed(3) + ")" +
       " · oldest " + oldestOk + " (" + live2.oldestS().toFixed(2) + ") · stall " + stallOk + " · retain " + retainOk + " · copies " + copyOk);
   }
+
+  // ——— TR13: three corners and the centre through the pipeline ———
+  // The partial lock (saddle.solvePartial / trackPartial, 2026-12-25) as the
+  // receiver uses it: a window whose TL mark is covered throughout registers
+  // on three marks and the centre (partial, model corner 0 named) and tracks
+  // every frame on the partial tracker; a window that LOSES the mark halfway
+  // registers on four, and the tracker switches to three marks and the
+  // centre for exactly the covered half instead of dropping the pose.
+  if (caseOn("TR13")) {
+    await tick("TR13: the partial lock through the pipeline — a mark covered throughout, then one lost halfway…");
+    const pP = OC.profile.profileV3();
+    pP.plate.corner_style = "quadrant";
+    OC.profile.applyDring(pP, "a42q");
+    pP.render = Object.assign({}, pP.render, { size_px: 448, scale_px_per_unit: 70 });
+    const loopP = 40;
+    pP.countdown = { freeze_s: 0, loop_s: loopP };
+    const RP = pP.frame_rate_hz, nP = Math.round(loopP * RP);
+    const payP = OC.fountain.textToBytes("three marks and the centre");
+    const encP = OC.fountain.encodeCarousels(pP, payP);
+    const wireP = OC.fountain.selfFrame(payP, 1);
+    const envP = OC.emission.envelopeBytes(pP, { K: encP.K, len: wireP.length, pcrc: OC.fountain.crc16(wireP), capability: 1 });
+    const schedP = OC.emission.buildSchedules(pP, nP, encP.carousels);
+    const bschedP = OC.emission.buildBeaconSchedule(pP, nP, envP);
+    const scaleP = pP.render.scale_px_per_unit, halfP = pP.render.size_px / 2;
+    const atP = pP.plate.corners.at, RcP = pP.plate.corners.r_out * scaleP + 6;
+    const cxT = -atP * scaleP + halfP - 0.5, cyT = -atP * scaleP + halfP - 0.5;
+    const cover = (img) => {   // the background painted over TL (model corner 0)
+      for (let y = Math.max(0, Math.floor(cyT - RcP)); y <= Math.min(img.h - 1, Math.ceil(cyT + RcP)); y++)
+        for (let x = Math.max(0, Math.floor(cxT - RcP)); x <= Math.min(img.w - 1, Math.ceil(cxT + RcP)); x++)
+          img.data[y * img.w + x] = pP.render.background;
+      return img;
+    };
+    const nF = 120, cutF = 60;
+    const framesA = [], framesB = [];
+    for (let f = 0; f < nF; f++) {
+      const o = { schedules: schedP, beaconSchedule: bschedP, envBytes: envP };
+      framesA.push({ f, img: cover(OC.emission.renderFrameV3(pP, f, o)) });
+      const imgB = OC.emission.renderFrameV3(pP, f, o);
+      framesB.push({ f, img: f >= cutF ? cover(imgB) : imgB });
+    }
+    const resA = OC.pipeline.decodeSequence(framesA, pP, { payload: true, beacon: true, plateSolve: true });
+    const resB = OC.pipeline.decodeSequence(framesB, pP, { payload: true, beacon: true, plateSolve: true });
+    const emA = !resA.error && resA.emitters[0], emB = !resB.error && resB.emitters[0];
+    const svA = emA && emA.plateSolve, svB = emB && emB.plateSolve;
+    const centreOk = (em) => !!(em && em.center && Math.hypot(em.center[0] - (halfP - 0.5), em.center[1] - (halfP - 0.5)) < 2);
+    const aOk = !!(emA && emA.method === "saddles" && emA.partial === true && emA.missing === 0 && centreOk(emA) &&
+                   svA && svA.solved >= 0.9 * svA.frames && (svA.partial || 0) >= 0.9 * svA.frames && svA.usedMin === 3);
+    const bOk = !!(emB && emB.method === "saddles" && !emB.partial && centreOk(emB) &&
+                   svB && svB.solved >= 0.9 * svB.frames && (svB.partial || 0) >= nF - cutF - 3 && (svB.partial || 0) <= nF - cutF + 3 && svB.usedMin === 3);
+    record("TR13 the partial lock through the pipeline: a window with TL covered throughout registers on three marks and the centre (saddles, partial, model corner 0 named, the centre within 2 px) and tracks ≥ 90% of its frames on the partial tracker (used 3); a window that loses TL halfway registers on four and switches to three marks and the centre for exactly the covered half, ≥ 90% of frames solved",
+      aOk && bOk,
+      "A " + (emA ? emA.method + (emA.partial ? " partial " + emA.missing : " full") + " centre " + JSON.stringify(emA.center) + " solved " + svA.solved + "/" + svA.frames + " partial " + (svA.partial || 0) + " usedMin " + svA.usedMin : "no emitter: " + JSON.stringify(resA).slice(0, 120)) +
+      " · B " + (emB ? emB.method + (emB.partial ? " partial " + emB.missing : " full") + " centre " + JSON.stringify(emB.center) + " solved " + svB.solved + "/" + svB.frames + " partial " + (svB.partial || 0) + " (covered " + (nF - cutF) + ") usedMin " + svB.usedMin : "no emitter: " + JSON.stringify(resB).slice(0, 120)));
+  }
 }
 
 suiteStart(main);

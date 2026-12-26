@@ -36,8 +36,9 @@ Built and covered by the suites:
   against the envelope's fingerprint.
 - **Registration** — quadrant swap-target corners read by saddle registration
   (suite referees at 30° and 45° tilt), a per-frame pose tracker, and fallbacks
-  to finder patterns and ring fits. A three-section center target marks the
-  designated tile of an array by its shape.
+  to finder patterns and ring fits; any three corners and the center target
+  hold the pose when one corner is lost. A three-section center target marks
+  the designated tile of an array by its shape.
 - **The beacon** — chunked framing with a whitening rotor, a fast identity tag,
   and a lease that binds, holds, and releases an emitter's identity.
 - **Arrays** — 2-up and 6-up tilings, with per-tile beacon variants so that one

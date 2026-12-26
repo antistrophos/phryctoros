@@ -233,7 +233,8 @@ function layerSummary(res) {
         : "<p class='warn'><b>payload incomplete</b> — " + (p.reason || "collecting") +
           (p.K ? " (" + (p.recovered || 0) + "/" + p.K + " blocks, " + (p.droplets || 0) + " droplets — film longer or closer)" : " (" + (p.got || 0) + " droplets so far)") + "</p>";
     }
-    html += "<table><tr><th colspan='10'>emitter " + ei + " — fiducial " + em.fiducialWidthPx + "px" + (em.method === "rings" ? " (ring-registered)" : "") +
+    html += "<table><tr><th colspan='10'>emitter " + ei + " — fiducial " + em.fiducialWidthPx + "px" + (em.method === "rings" ? " (ring-registered)" : (em.partial ? " (saddles: three marks + centre, " + (["TL", "TR", "BR", "BL"][em.missing] || "?") + " not read)" : "")) +
+      (em.plateSolve && em.plateSolve.partial ? " · " + em.plateSolve.partial + " frame" + (em.plateSolve.partial === 1 ? "" : "s") + " on three marks" : "") +
       (em.tile !== undefined ? " · tile " + (em.tile < 0 ? "?" : em.tile) + (res.designatedTile === ei ? " (designated)" : "") : "") +
       (em.plateSolve ? " · solved " + em.plateSolve.solved + "/" + em.plateSolve.frames + (em.plateSolve.meanResidPx != null ? " @" + em.plateSolve.meanResidPx + "px" : "") : "") +
       "</th></tr>" +
@@ -1200,6 +1201,8 @@ async function harvestDecode(v, geo, file) {
       wRec.locked = lockedAny;
       wRec.rows = res.emitters.map((em, ei) => ({
         e: ei, tile: em.tile, fid: em.fiducialWidthPx, reg: em.method,
+        partial: em.partial || undefined, missing: em.partial ? (["TL", "TR", "BR", "BL"][em.missing] || em.missing) : undefined,   // registered on three marks and the centre
+        partial_frames: em.plateSolve && em.plateSolve.partial ? em.plateSolve.partial : undefined,
         c: em.center, hyp: tro.out[ei] ? tro.out[ei].hyp : undefined,
         ep: tro.out[ei] ? tro.out[ei].ep : undefined,
         annuli: (em.annuli || []).map(a => a && ({

@@ -513,9 +513,13 @@
         return {
           H: sres.H, moduleSizePx: sEff / 25, fiducialWidthPx: sEff, chirality: 1,
           corners: { TL: mkS(-FC, -FC), TR: mkS(FC, -FC), BL: mkS(-FC, FC) },
-          method: "saddles", timingScore: sres.bandContrast, structureScore: 1 - sres.phiErr / 0.7
+          method: "saddles", partial: sres.partial ? true : undefined, missing: sres.partial ? sres.missing : undefined,
+          timingScore: sres.bandContrast, structureScore: 1 - sres.phiErr / 0.7
         };
       };
+      // solveAll ends on three corners and the centre when no four corners
+      // solve (2026-12-25): the emitter then carries partial:true and the
+      // model corner missing, for the pipeline's partial tracker and the log.
       var sList = SD().solveAll(img, pV3, opts.saddleOpts || {});
       if (sList && sList.length) {
         var emsS = [];

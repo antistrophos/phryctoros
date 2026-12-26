@@ -15,9 +15,9 @@ assertions can fail.
 |---|---|---|---|---|
 | `test.html` | `v2.json` | the v2 core: registration, the degradation ladder, the tear defense, payload framing, rate variants, the TH harvest family (the phase ledger TH12, elimination by lock group TH13) | 59 | ~4 min |
 | `test-v3.html` | `v3.json` | conic correction (T21), the v3 emitter and decoder core (T22), tiling (T23) | 31 | ~8 min |
-| `test-saddle.html` | `saddle.json` | quadrant marks, saddle registration, the 30° and 45° tilt referees, the tracker (T24) | 8 | ~2 min |
+| `test-saddle.html` | `saddle.json` | quadrant marks, saddle registration, the 30° and 45° tilt referees, the tracker, the three-marks-and-centre lock (T24) | 9 | ~2 min |
 | `test-v3-dring.html` | `v3dring.json` | the beacon, chunked framing, the rotor, the lease, per-tile variants, the overlay (T22e0 … T22ov) | 14 | ~15–20 min |
-| `test-track.html` | `track.json` | the continuous receiver: the track, conviction, the coalition peel, the committed specimen, streams, lease pricing, the scheduler, sources (TR1–TR12) | 12 | ~1–2 min |
+| `test-track.html` | `track.json` | the continuous receiver: the track, conviction, the coalition peel, the committed specimen, streams, lease pricing, the scheduler, sources, the partial lock through the pipeline (TR1–TR13) | 13 | ~1–2 min |
 
 Case counts are as of the last certification (2026-12-25); the pages are the
 source of truth.

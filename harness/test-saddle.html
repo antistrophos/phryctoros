@@ -153,6 +153,49 @@ async function main() {
     t24img = null;
   }
 
+  // T24h — THREE CORNERS AND THE CENTRE (2026-12-25). The centre target is a
+  // saddle mark too, so a plate with one corner lost (off the frame, at its
+  // edge, covered) still offers four marks: the three corners and the centre
+  // gate an AFFINE pose with the missing corner completed as the
+  // parallelogram's fourth point (solvePartial), the partial tracker carries
+  // it (trackPartial), and the full tracker takes over the moment the mark is
+  // back. registerAll leads with it when no four corners solve.
+  await tick("T24h: three corners and the centre — one mark covered: the partial solve, its tracker, the upgrade, registerAll…");
+  {
+    const pP = OC.profile.profileV3();
+    pP.plate.corner_style = "quadrant";
+    OC.profile.applyDring(pP, "a42q");   // the quadrant3 centre target
+    pP.render = Object.assign({}, pP.render, { size_px: 448, scale_px_per_unit: 70 });
+    const scale = pP.render.scale_px_per_unit, half = pP.render.size_px / 2;
+    const at = pP.plate.corners.at, rO = pP.plate.corners.r_out, flatR = pP.flat_circle_r;
+    const clean = OC.emission.renderFrame(pP, 0, {});
+    // the background painted over TL (model corner 0)
+    const covered = OC.degrade.clone(clean);
+    const cxT = -at * scale + half - 0.5, cyT = -at * scale + half - 0.5, Rc = rO * scale + 6;
+    for (let y = Math.max(0, Math.floor(cyT - Rc)); y <= Math.min(covered.h - 1, Math.ceil(cyT + Rc)); y++)
+      for (let x = Math.max(0, Math.floor(cxT - Rc)); x <= Math.min(covered.w - 1, Math.ceil(cxT + Rc)); x++)
+        covered.data[y * covered.w + x] = pP.render.background;
+    const truth = OC.saddle.modelCorners(pP).map(m => [m[0] * scale + half - 0.5, m[1] * scale + half - 0.5]);
+    const worst = (H) => Math.max.apply(null, OC.saddle.modelCorners(pP).map((m, i) => { const p = OC.geom.applyH(H, m[0], m[1]); return Math.hypot(p[0] - truth[i][0], p[1] - truth[i][1]); }));
+    const fullOnClean = OC.saddle.solve(clean, pP, {});
+    const part = OC.saddle.solve(covered, pP, {});
+    const ppu = part ? OC.saddle.unitScale(part.H, flatR) : 0;
+    const tr = part ? OC.saddle.trackPartial(covered, part.H, pP, part.missing, {}) : null;
+    const lost = part ? OC.saddle.trackSolve(covered, part.H, pP, {}) : null;   // the full tracker cannot hold on three marks
+    const back = part ? OC.saddle.trackSolve(clean, part.H, pP, {}) : null;     // the mark returns: the full tracker takes over from the partial pose
+    const reg = OC.register.registerAll(covered, { profile: pP });
+    const em = reg.emitters[0];
+    record("T24h three corners and the centre: the clean plate solves on four corners; with TL covered the solve returns a PARTIAL pose naming model corner 0 that reprojects all four corners under 1 px at the right scale; the partial tracker refines it (used 3, residual under 0.5 px) where the full tracker cannot hold; the full tracker takes over from the partial pose when the mark returns; registerAll leads with saddles, partial, TL named",
+      !!(fullOnClean && !fullOnClean.partial && part && part.partial === true && part.missing === 0 && worst(part.H) < 1.0 && Math.abs(ppu / scale - 1) < 0.03 &&
+         tr && tr.used === 3 && tr.residPx < 0.5 && lost === null && back && back.used === 4 && worst(back.H) < 0.5 &&
+         em && em.method === "saddles" && em.partial === true && em.missing === 0 && Math.abs(em.fiducialWidthPx / (flatR * scale) - 1) < 0.03),
+      "clean " + (fullOnClean ? (fullOnClean.partial ? "partial" : "full") : "none") +
+      " · covered " + (part ? (part.partial ? "partial missing " + part.missing + " repr " + worst(part.H).toFixed(2) + "px ppu " + ppu.toFixed(1) + "/" + scale + " band " + part.bandContrast.toFixed(3) + " φerr " + part.phiErr.toFixed(2) : "FULL?!") : "none") +
+      " · partial track " + (tr ? "used " + tr.used + " resid " + tr.residPx.toFixed(2) : "none") + " · full track on covered " + (lost ? "HELD?!" : "null") +
+      " · full track on clean " + (back ? "used " + back.used + " repr " + worst(back.H).toFixed(2) : "none") +
+      " · registerAll " + (em ? em.method + (em.partial ? " partial " + em.missing : "") + " fid " + em.fiducialWidthPx.toFixed(1) : "none"));
+  }
+
   // T24d — THE REFEREE. Perspective tilt about the vertical axis at realistic
   // camera distance (18 units ≈ a 4 ft phone on this plate). 30° is where the
   // interim's plain+solve envelope ended; 45° is where both registration paths
@@ -263,10 +306,13 @@ async function main() {
     noise.data.fill(0.62);
     const noisy = OC.degrade.addNoise(noise, 0.05, 77);
     const conC = OC.saddle.constellation(OC.saddle.detect(noisy, {}), pQ, noisy, {});
-    record("T24f decoy safety: v2 QR face, bullseye v3 plate, and pure noise all refuse a saddle constellation (the swap signature + band gate are the vote)",
-      conA === null && conB === null && conC === null,
-      "v2 " + (conA ? "ACCEPTED" : "null") + ", bullseye-v3 " + (conB ? "ACCEPTED" : "null") +
-      ", noise " + (conC ? "ACCEPTED" : "null"));
+    // the whole solve too: the finer rung and the three-marks-and-centre fallback must refuse the same decoys
+    const solA = OC.saddle.solve(v2f, pQ, {}), solB = OC.saddle.solve(v3b, pQ, {}), solC = OC.saddle.solve(noisy, pQ, {});
+    const tag = s => s ? "ACCEPTED" + (s.partial ? " (partial)" : "") : "null";
+    record("T24f decoy safety: v2 QR face, bullseye v3 plate, and pure noise all refuse a saddle constellation (the swap signature + band gate are the vote), and the whole solve — the finer rung and the three-marks-and-centre fallback included — refuses them too",
+      conA === null && conB === null && conC === null && solA === null && solB === null && solC === null,
+      "constellation: v2 " + tag(conA) + ", bullseye-v3 " + tag(conB) + ", noise " + tag(conC) +
+      " · solve: v2 " + tag(solA) + ", bullseye-v3 " + tag(solB) + ", noise " + tag(solC));
   }
 }
 
