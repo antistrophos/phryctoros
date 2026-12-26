@@ -60,10 +60,17 @@ symbol, and rounds it to the nearest step. A low-confidence step becomes an
 
 **The plate.** Registration marks sit at the four corners: bullseyes by default,
 or quadrant swap-targets (`quad=1`, the field configuration), whose crossing
-points are exact under perspective. In the current beacon configurations the
-center is a three-section quadrant target; on an array, the designated tile
-carries the inverted variant, so tile identity is readable from the shape
-alone. A quiet zone separates the center from the rings.
+points are exact under perspective. Each quadrant mark's dark diagonal runs
+along its own radius, which makes the four alike under a quarter turn; on the
+keyed plates (`a42qx`, `a44qx`) the upper-left mark is turned an eighth
+instead, its dark lobes along the plate's horizontal, so the registration
+reads the plate's orientation in full and can tell a mirrored capture (a
+quarter turn would not do: a plate with one quarter-turned mark is its own
+mirror image turned a quarter). In the current beacon configurations the center is a
+three-section quadrant target, which also serves registration as a fifth
+point; on an array, the designated tile carries the inverted variant, so tile
+identity is readable from the shape alone. A quiet zone separates the center
+from the rings.
 
 **Flicker.** `src/flicker.js` computes the worst local flicker per ring and
 harmonic (k·f_rot plus the modulation's deviation) against the 3–60 Hz
@@ -149,14 +156,16 @@ worker (`harness/worker.js`).
 1. **Group** the frames by emission index and keep up to three looks per
    emission frame, so the cleanest look can win.
 2. **Register** every plate in frame (`register.registerAll`: saddle
-   constellations — four corner marks, or three and the centre target when one
-   is lost — then finder patterns, then a ring fit), or take pose priors from
-   the caller (`opts.regPrior`).
+   constellations — four corner marks with the centre target as a fifth
+   point, or three marks and the centre when one is lost — then finder
+   patterns, then a ring fit), or take pose priors from the caller
+   (`opts.regPrior`). On a keyed plate the constellation's labelling is the
+   plate's own; on an unkeyed one it is the quarter turn nearest upright.
 3. **Track the pose** per frame: the saddle tracker re-solves each frame from
-   the previous one (`saddle.trackSolve`, or `saddle.trackPartial` on three
-   marks and the centre while a corner is missing, upgrading the moment all
-   four read); bullseye corners use `plate.plateSolve`, with the static
-   ellipse correction (`conic.js`).
+   the previous one (`saddle.trackSolve` on the four corners and the centre,
+   or `saddle.trackPartial` on three marks and the centre while a corner is
+   missing, upgrading the moment all four read); bullseye corners use
+   `plate.plateSolve`, with the static ellipse correction (`conic.js`).
 4. **Identify tiles**: find the designated tile (the center variant, or the
    breaker on older plates) and index the rest from the lattice. The caller's
    tile hints (`opts.tileHints`) place plates the fresh read could not.
@@ -347,5 +356,6 @@ The findings of the spec's first review.
 | v4 clause 2′ | 2026-08-28 | The bullseye and the breaker retire into a three-section center target; the designated tile carries the inverted variant. |
 | v4 clause 3 | 2026-08-28 | The geometry change: quiet zone to 0.70, band A's inner edge to 0.95, and the control amplitude budget to 0.090, behind family byte 4. |
 | v4 clause 4 | 2026-08-29 | The training window. Its content was refuted — a droplet's CRC binds its slot to its position in the stream — so freeze 0 is the standing posture instead. |
+| the keyed corner | 2026-12-25 | On the keyed plates (`a42qx`, `a44qx`) the upper-left corner mark is turned an eighth, its dark lobes along the plate's horizontal, so the four marks are no longer alike under a quarter turn or a mirror: registration carries the plate's own labelling, roll reads in full, and a mirrored capture can be told. The centre target joins every pose as a fifth point. The receiver still takes handedness from its configuration (C9); the sight reads it from the plate and reports. |
 
 Test IDs (T…, TH…, TR…) name the cases on the suite pages ([testing.md](testing.md)).

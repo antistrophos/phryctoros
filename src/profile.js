@@ -327,8 +327,19 @@
         // quadrant swap-target — saddle center is PROJECTIVELY EXACT (lines map
         // to lines; the circle-center DLT's eccentricity bias vanishes), the
         // swap circle at 0.5·r_out carries sizing + phase-flip verify, and the
-        // folded rendering orients every mark radially from plate center so
-        // diagonal corner pairs share polarity (roll mod 180 for free).
+        // folded rendering orients every mark radially from plate center. That
+        // fold is 4-fold symmetric — a quarter turn carries each mark onto the
+        // next with its diagonal turned along — NOT "mod 180 for free", the
+        // intent this comment once claimed: saddle.js resolves roll mod 90 and
+        // keeps the least-roll labelling. corners.key ("TL" | "TR" | "BR" |
+        // "BL"; the a42qx/a44qx plates key TL; absent = unkeyed) names one
+        // corner whose mark is turned an EIGHTH, its dark lobes along the
+        // plate's x axis: a third state no turn or mirror of the fold
+        // reproduces, so the labelling admits one of the eight (four turns,
+        // two windings), roll reads in full and a mirrored capture can be
+        // told. A QUARTER turn would not do — a plate with one quarter-turned
+        // mark is its own mirror image turned a quarter (T24i found it).
+        // (2026-12-25, the practitioner's ruling.)
         // Default stays "bullseye" — the frozen v3 contract's geometry.
         corner_style: "bullseye",
         corners: { r_out: 0.40, at: 2.65 },
@@ -491,6 +502,13 @@
       errors.push("plate.corner_style must be \"bullseye\" (frozen v3) or \"quadrant\" (v3.1 amendment 2)");
     if (cstyle === "quadrant")
       warnings.push("corner_style quadrant is the v3.1 amendment-2 mark — pending the full v3.1 freeze; the frozen v3 contract's corners are bullseyes");
+    // the keyed corner (2026-12-25): one quadrant mark turned an eighth
+    if (pl.corners.key !== undefined) {
+      if (["TL", "TR", "BR", "BL"].indexOf(pl.corners.key) < 0)
+        errors.push("plate.corners.key must be \"TL\", \"TR\", \"BR\" or \"BL\" (the corner whose mark is turned an eighth), or absent");
+      if (cstyle !== "quadrant")
+        errors.push("plate.corners.key requires corner_style quadrant — a bullseye has nothing to turn");
+    }
     // v4 clause 2′ trial: the CENTER becomes a three-section quadrant target
     // and the breaker retires into it (identity = the designated VARIANT).
     // Requires the a-inner beacon (the breaker was the beacon's carrier
@@ -590,8 +608,9 @@
           var vq = JSON.parse(JSON.stringify({ beacon: p.beacon, bands: p.bands, plate: p.plate }));
           applyDring(vq, vc);
           if (vq.bands[0].lo.fixed !== p.bands[0].lo.fixed || vq.plate.quiet_r !== pl.quiet_r ||
-              vq.plate.center_style !== pl.center_style || (vq.family || 3) !== (p.family || 3))
-            errors.push("beacon_variants[" + vi + "] \"" + vc + "\" moves geometry/family — the array shares ONE plate");
+              vq.plate.center_style !== pl.center_style || (vq.family || 3) !== (p.family || 3) ||
+              (vq.plate.corners.key || "") !== (pl.corners.key || ""))
+            errors.push("beacon_variants[" + vi + "] \"" + vc + "\" moves geometry/family/key — the array shares ONE plate");
           if (vq.beacon.rotation.M !== p.beacon.rotation.M ||
               vq.beacon.rotation.frames_per_symbol !== p.beacon.rotation.frames_per_symbol ||
               (vq.beacon.framing || "") !== (p.beacon.framing || "") ||
@@ -684,7 +703,7 @@
   // Every chunked D-ring code applyDring recognizes (f24 is the default/else).
   // The validator's variant checks read this so a future code auto-qualifies.
   var DRING_CHUNKED = ["c42", "c82", "a42", "a82", "a42r", "a42x", "a42g", "a42q", "a44q",
-                       "a42v", "a42u", "a42k", "a42c"];
+                       "a42v", "a42u", "a42k", "a42c", "a42qx", "a44qx"];
 
   function applyDring(p, code) {
     if (!p || !p.beacon) return p;
@@ -696,7 +715,7 @@
     // can never carry a previous trial's geometry (T22w's stale-split trap,
     // one level up).
     if (p.bands && p.bands[0] && p.bands[0].lo) p.bands[0].lo.fixed = 1.05;
-    if (p.plate) { p.plate.quiet_r = 0.90; p.plate.center_style = "bullseye"; }
+    if (p.plate) { p.plate.quiet_r = 0.90; p.plate.center_style = "bullseye"; if (p.plate.corners) delete p.plate.corners.key; }
     delete p.family;
     delete p.beacon_variants;   // the stale-trap rule: no prior variant map rides a toggle
     if (DRING_CHUNKED.indexOf(code) >= 0) {
@@ -726,7 +745,7 @@
         p.bands[0].lo.fixed = 1.00;
         p.plate.quiet_r = 0.80;
         p.beacon.amplitudes = [0.012, 0.018, 0.045];
-      } else if (code === "a42q" || code === "a44q") {
+      } else if (code === "a42q" || code === "a44q" || code === "a42qx" || code === "a44qx") {
         // THE CENTER REVISION (v4 clause 2′, practitioner's proposal): a42g's
         // proven geometry + the three-section quadrant center — bullseye and
         // breaker retire into the target, the designated tile carries the
@@ -740,7 +759,18 @@
         p.plate.quiet_r = 0.80;
         p.plate.center_style = "quadrant3";
         p.beacon.amplitudes = [0.012, 0.018, 0.045];
-        if (code === "a44q") p.beacon.rotation.frames_per_symbol = 4;
+        if (code === "a44q" || code === "a44qx") p.beacon.rotation.frames_per_symbol = 4;
+        // THE KEYED CORNER (2026-12-25, the practitioner's ruling on the
+        // quarter-turn tie): a42qx / a44qx are a42q / a44q with the UPPER-LEFT
+        // corner mark turned an eighth (plate.corners.key), its dark lobes
+        // along the plate's x axis. The constellation's φ2 gate then singles
+        // out one labelling of the eight, so roll reads in full and a
+        // mirrored capture can be told apart; the centre target joins the
+        // pose as a fifth point on every quadrant3 plate, keyed or not. A
+        // receiver set to the other plate still registers this one on four
+        // marks — one mark an eighth off passes the φ2 gate — but with the
+        // quarter turn nearest upright and no handedness (T24i).
+        if (code === "a42qx" || code === "a44qx") p.plate.corners.key = "TL";
       } else if (code === "a42v") {
         // Contract technical/phryctoros-v4-contract.md (the edition, folded
         // 2026-08-29; the draft chain is superseded).

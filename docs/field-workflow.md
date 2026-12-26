@@ -175,7 +175,21 @@ target, so losing one mark loses only its name: the panel says which, and
 the red circle shows where it should be; the full lock returns within two
 seconds of the mark. The receiver's registration and per-frame tracker hold
 the same three-mark lock (the same module code), so what the sight shows is
-what a harvest gets.
+what a harvest gets. The centre target joins every full solve as a fifth
+point (the badge says 4/4 + centre).
+
+On an unkeyed plate the four corner marks are alike under a quarter turn, so
+the sight's roll reads modulo 90° and the handedness row says "not read". The
+keyed plates, `a42qx` and `a44qx`, turn the upper-left mark an eighth, its
+dark lobes along the plate's horizontal: the lock then carries the plate's own
+labelling, roll reads in full, the handedness row names the image corner the
+key mark sits at (TL when the camera is upright), and a mirrored capture — a
+front camera, a mirror in the path — reads MIRRORED at grade C, since the
+decoder cannot read a mirrored frame without its mirror flag. Emitter and
+receiver should be set to the same code: a receiver set to a42q still locks on
+an a42qx plate (one mark an eighth off passes the gate), but with the quarter
+turn nearest upright and no handedness, and the sight's handedness row says
+"not read" on the wrong code.
 
 A filmed screen is a hard subject for the detector: the screen's pixel rows
 put a stripe texture on the frame, and the bezel's edges crossed by it look

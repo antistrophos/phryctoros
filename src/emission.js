@@ -286,9 +286,12 @@
      verify. Coverage stays analytic: half-plane ramps multiply per quadrant
      (exactly 0.5 on each axis, 0.5 at the crossing = a soft saddle), the
      swap blends by ring membership. Callers pass FOLDED local coords at
-     plate corners (each mark oriented radially from plate center — diagonal
-     pairs share polarity) and ABSOLUTE offsets at gutter vertices (a third
-     φ2 class: vertex-vs-corner identity by phase). */
+     plate corners (each mark oriented radially from plate center; at the
+     keyed corner, plate.corners.key, the folded frame is turned an eighth
+     so that mark's dark lobes lie along the plate's x axis — the one mark
+     that breaks the quarter-turn tie and the mirror, see saddle.js) and
+     ABSOLUTE offsets at gutter vertices (a third φ2 class: vertex-vs-corner
+     identity by phase). */
   function quadrantCov(dx, dy, rr, R, scale, soft) {
     var covDisc = clamp01((R - rr) * scale / soft + 0.5);
     if (covDisc <= 0) return 0;
@@ -497,6 +500,9 @@
 
     var cAt = pl.corners.at, cR = pl.corners.r_out;
     var cornerQuad = pl.corner_style === "quadrant";
+    // the keyed corner (plate.corners.key): its sign pattern, where the folded frame is turned an eighth
+    var keyC = cornerQuad ? (pl.corners.key || null) : null;
+    var kSx = (keyC === "TR" || keyC === "BR") ? 1 : -1, kSy = (keyC === "BR" || keyC === "BL") ? 1 : -1;
     var cLoLim = -cR - pad, cHiLim = cR + pad;
     var half = size / 2, d = img.data;
     for (var py = 0; py < size; py++) {
@@ -537,7 +543,10 @@
           var axc = (x < 0 ? -x : x) - cAt, ayc = (y < 0 ? -y : y) - cAt;
           if (axc >= cLoLim && axc <= cHiLim && ayc >= cLoLim && ayc <= cHiLim) {
             var rc = Math.sqrt(axc * axc + ayc * ayc);
-            var covK = cornerQuad ? quadrantCov(axc, ayc, rc, cR, scale, soft)
+            var keyHere = keyC && (x < 0 ? -1 : 1) === kSx && (y < 0 ? -1 : 1) === kSy;
+            // the eighth turn: boundaries on the diagonals, dark where |x| > |y| — the lobes along the plate's x axis
+            var covK = cornerQuad ? (keyHere ? quadrantCov((axc + ayc) * Math.SQRT1_2, (axc - ayc) * Math.SQRT1_2, rc, cR, scale, soft)
+                                             : quadrantCov(axc, ayc, rc, cR, scale, soft))
                                   : bullseyeCov(rc, cR, scale, soft);
             if (covK > 0) v = bg + (shade - bg) * covK;
           } else {
@@ -699,6 +708,8 @@
 
     var cAt = pl.corners.at, cR = pl.corners.r_out;
     var cornerQuad = pl.corner_style === "quadrant";
+    var keyC = cornerQuad ? (pl.corners.key || null) : null;   // the keyed corner's sign pattern, as in the single-plate path
+    var kSx = (keyC === "TR" || keyC === "BR") ? 1 : -1, kSy = (keyC === "BR" || keyC === "BL") ? 1 : -1;
     var d = img.data, pitch = layout.pitch;
     for (var py = 0; py < hPx; py++) {
       var yG = (py + 0.5) / scale;
@@ -754,7 +765,9 @@
             var axc = (x < 0 ? -x : x) - cAt, ayc = (y < 0 ? -y : y) - cAt;
             if (axc >= -cR - pad && axc <= cR + pad && ayc >= -cR - pad && ayc <= cR + pad) {
               var rc = Math.sqrt(axc * axc + ayc * ayc);
-              var covK = cornerQuad ? quadrantCov(axc, ayc, rc, cR, scale, soft)
+              var keyHere = keyC && (x < 0 ? -1 : 1) === kSx && (y < 0 ? -1 : 1) === kSy;
+              var covK = cornerQuad ? (keyHere ? quadrantCov((axc + ayc) * Math.SQRT1_2, (axc - ayc) * Math.SQRT1_2, rc, cR, scale, soft)
+                                               : quadrantCov(axc, ayc, rc, cR, scale, soft))
                                     : bullseyeCov(rc, cR, scale, soft);
               if (covK > 0) v = bg + (shade - bg) * covK;
             } else {

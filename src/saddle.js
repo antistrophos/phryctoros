@@ -24,13 +24,33 @@
    exact under tilt). Constellation: 4-subset enumeration ordered by angle,
    scored by the fold's φ2 pattern (each plate corner is oriented radially
    from plate center, so a quarter turn carries every mark onto the next
-   corner with its diagonal turned along: roll resolves mod 90°, the
-   constellation keeps the labelling of least roll, and DPSK absorbs the
-   roll) + per-corner scale coherence + a flat-circle band-contrast gate.
-   Three corners and the centre target hold a pose when one corner is lost
-   (solvePartial and trackPartial, below). Mirrored captures produce
-   reversed winding and fall through to ring registration, which is
-   mirror-invariant. */
+   corner with its diagonal turned along: on an UNKEYED plate roll resolves
+   mod 90°, the constellation keeps the labelling of least roll, and DPSK
+   absorbs the roll; on a KEYED plate — plate.corners.key names one corner
+   whose mark is turned an EIGHTH, its dark lobes along the plate's x axis,
+   "TL" on the a42qx/a44qx plates — the true labelling scores a clean φ2
+   match and every other carries at least two quarter-turn mismatches, a
+   mean of π/4 against the 0.7 gate, so the labelling is the plate's own and
+   roll reads in full) + per-corner scale coherence + a flat-circle
+   band-contrast gate; then the centre target (quadrant3) joins the pose as
+   a fifth correspondence by least squares (refineCentre). Three corners
+   and the centre target hold a pose when one corner is lost (solvePartial
+   and trackPartial, below).
+
+   WHY AN EIGHTH AND NOT A QUARTER (2026-12-25, T24i's first run). A
+   quadrant mark has two states, its dark lobes on one plate diagonal or the
+   other, and a mirror of the plate swaps the two along with the corners; so
+   every two-state colouring of four corners keeps one mirror symmetry, and
+   a plate with one mark turned a QUARTER is its own mirror image turned a
+   quarter — the solve read the mirrored frame as an upright plate rolled
+   90°. The eighth turn is a third state no turn or mirror of the fold
+   reproduces: the eight labellings (four turns × two windings) are all
+   distinct. Mirrored captures therefore produce reversed winding and are
+   refused by default (C9: handedness is configuration, never guessed); with
+   opts.mirror "read" the reversed winding is tried too and a lock reports
+   mirrored: true (the sight's handedness row; the receiver does not ask).
+   An unkeyed plate stays achiral — its mirror image registers as an upright
+   plate — so the read is only offered from a keyed one. */
 (function (global) {
   "use strict";
 
@@ -541,6 +561,23 @@
     var a = profile.plate.corners.at;
     return [[-a, -a], [a, -a], [a, a], [-a, a]];
   }
+  var KEY_NAMES = ["TL", "TR", "BR", "BL"];
+  /* THE KEYED CORNER (2026-12-25, the practitioner's ruling on the
+     quarter-turn tie: "let's try upper left corner"). plate.corners.key names
+     the model corner whose mark is turned an EIGHTH — its dark lobes along
+     the plate's x axis instead of its own radius — "TL" on the a42qx/a44qx
+     plates. Returns its model index; −1 on an unkeyed plate. */
+  function keyedCorner(profile) {
+    var k = profile && profile.plate && profile.plate.corners ? profile.plate.corners.key : null;
+    return k ? KEY_NAMES.indexOf(k) : -1;
+  }
+  /* The dark lobes' direction in the model frame at model corner c: (1, ±1)
+     along the corner's own radius on the folded plate; (1, 0), the plate's
+     x axis, at the keyed corner. */
+  function darkDiag(model, c, key) {
+    if (c === key) return [1, 0];
+    return [1, model[c][0] * model[c][1] > 0 ? 1 : -1];
+  }
   /* Pixels per plate unit under H, read along both axes at the flat circle. */
   function unitScale(H, flatR, g) {
     g = g || G();
@@ -563,28 +600,35 @@
   }
 
   /* Score one correspondence hypothesis: model corners (plate units) → 4
-     image candidates. Gates: positive orientation (mirror rejected), φ2
+     image candidates. Gates: orientation (positive — a mirror is refused —
+     unless sign is −1, the reversed winding scored for a mirror READ), φ2
      pattern match through the local Jacobian (the fold's radial orientation
-     — kills labellings off the fold's pattern; the four quarter turns tie,
-     see constellation), per-corner scale coherence (R̂ vs Jacobian scale),
-     then the decisive flat-circle band-contrast gate (C band fill inside
-     r=2.85 vs background outside at r=3.20 — vote-safety against off-plate
-     constellations). */
-  function scoreHypothesis(model, pts, profile, img, g, opts) {
+     — kills labellings off the fold's pattern; on an unkeyed plate the four
+     quarter turns tie, see constellation; on a keyed plate the eighth-turned
+     mark at plate.corners.key gives every wrong labelling at least two
+     quarter-turn mismatches, a mean of π/4 against the 0.7 gate, and the
+     true one a clean match — so when noise lets a wrong one through the
+     gate, the score still ranks the true one first by ~0.2 against a
+     ROT_MARGIN of 0.02), per-corner scale coherence (R̂ vs Jacobian scale),
+     then the decisive flat-circle
+     band-contrast gate (C band fill inside r=2.85 vs background outside at
+     r=3.20 — vote-safety against off-plate constellations). */
+  function scoreHypothesis(model, pts, profile, img, g, opts, sign) {
+    sign = sign || 1;
     var dst = pts.map(function (p) { return [p.x, p.y]; });
     var H = g.homographyFromPoints(model, dst);
     if (!H) return null;
-    if (jacobianAt(H, 0, 0).det <= 0) return null;
-    var cR = profile.plate.corners.r_out;
+    if (jacobianAt(H, 0, 0).det * sign <= 0) return null;
+    var cR = profile.plate.corners.r_out, key = keyedCorner(profile);
     var phiErr = 0, ratios = [];
     for (var c = 0; c < 4; c++) {
       var J = jacobianAt(H, model[c][0], model[c][1]);
-      if (J.det <= 0) return null;
-      var dx = 1, dy = model[c][0] * model[c][1] > 0 ? 1 : -1;   // dark diagonal, model frame
+      if (J.det * sign <= 0) return null;
+      var dd = darkDiag(model, c, key), dx = dd[0], dy = dd[1];   // dark diagonal, model frame
       var ix = J.a * dx + J.b * dy, iy = J.c * dx + J.d * dy;
       var expPhi = Math.PI - 2 * Math.atan2(iy, ix);
       phiErr += Math.abs(wrapPi(pts[c].phi2 - expPhi));
-      ratios.push(pts[c].R / (cR * Math.sqrt(J.det)));
+      ratios.push(pts[c].R / (cR * Math.sqrt(Math.abs(J.det))));
     }
     phiErr /= 4;
     if (phiErr > (opts.phiTol !== undefined ? opts.phiTol : 0.7)) return null;
@@ -606,16 +650,29 @@
   }
 
   /* Constellation: choose 4 of ≤12 candidates, order by angle about their
-     centroid (mirror winds backwards and never matches), try the 4 cyclic
-     assignments, keep the best hypothesis passing every gate. */
+     centroid (mirror winds backwards and never matches — unless the plate is
+     keyed and opts.mirror is "read", when the reversed winding is tried too
+     and the result says mirrored), try the 4 cyclic assignments, keep the
+     best hypothesis passing every gate; then the centre target joins the
+     pose as a fifth correspondence (refineCentre; opts.centre:false holds
+     the four-corner pose). Returns { H, points (the four marks), phiErr,
+     bandContrast, candidates, used (4 or 5), centre, mirrored }. */
   function constellation(cands, profile, img, opts) {
     opts = opts || {};
     if (!cands || cands.length < 4) return null;
     var g = G();
     var model = modelCorners(profile);   // ascending atan2 about origin: TL, TR, BR, BL
+    // THE MIRROR READ (2026-12-25). An unkeyed plate is achiral: its mirror
+    // image is an upright plate to every gate here, and nothing in the frame
+    // says which is true — C9: handedness is configuration. A keyed plate
+    // (the eighth-turned mark, see the header for why a quarter would not
+    // do) is chiral: of the eight labellings (four turns × two windings) the
+    // true one alone matches cleanly, so the winding it belongs to IS the
+    // handedness. Read on request only, and only from a keyed plate.
+    var readMirror = opts.mirror === "read" && keyedCorner(profile) >= 0;
     var n = Math.min(cands.length, opts.maxConstellation || 12);
     var list = cands.slice(0, n);
-    var best = null, bestPts = null;
+    var best = null, bestPts = null, bestSign = 1;
     for (var i = 0; i <= n - 4; i++)
       for (var j = i + 1; j <= n - 3; j++)
         for (var k = j + 1; k <= n - 2; k++)
@@ -639,17 +696,72 @@
             // read (dark where dx·dy > 0) cannot survive (T22z). So rot 0 holds
             // unless a rotation is better by a margin no noise reaches; the
             // choice is the roll nearest zero, which the sort above makes rot 0.
-            var qBest = null, qPts = null;
-            for (var rot = 0; rot < 4; rot++) {
-              var pts = [byAng[rot], byAng[(rot + 1) % 4], byAng[(rot + 2) % 4], byAng[(rot + 3) % 4]];
-              var sc = scoreHypothesis(model, pts, profile, img, g, opts);
-              if (sc && (!qBest || sc.total > qBest.total + ROT_MARGIN)) { qBest = sc; qPts = pts; }
+            // On a keyed plate the tie is broken by the gate itself: three of
+            // the four turns (and, with the mirror read, all four of the
+            // reversed winding) fail it, and the margin never decides.
+            var qBest = null, qPts = null, qSign = 1;
+            for (var wnd = 0; wnd < (readMirror ? 2 : 1); wnd++) {
+              var sign = wnd === 0 ? 1 : -1;
+              var ring = sign > 0 ? byAng : byAng.slice().reverse();
+              for (var rot = 0; rot < 4; rot++) {
+                var pts = [ring[rot], ring[(rot + 1) % 4], ring[(rot + 2) % 4], ring[(rot + 3) % 4]];
+                var sc = scoreHypothesis(model, pts, profile, img, g, opts, sign);
+                if (sc && (!qBest || sc.total > qBest.total + ROT_MARGIN)) { qBest = sc; qPts = pts; qSign = sign; }
+              }
             }
-            if (qBest && (!best || qBest.total > best.total)) { best = qBest; bestPts = qPts; }
+            if (qBest && (!best || qBest.total > best.total)) { best = qBest; bestPts = qPts; bestSign = qSign; }
           }
     if (!best) return null;
-    return { H: best.H, points: bestPts, phiErr: best.phiErr,
-             bandContrast: best.bandContrast, candidates: cands.length };
+    var res = { H: best.H, points: bestPts, phiErr: best.phiErr, bandContrast: best.bandContrast,
+                candidates: cands.length, used: 4, mirrored: readMirror ? bestSign < 0 : undefined };
+    // THE CENTRE AS THE FIFTH POINT (2026-12-25, the practitioner's ruling):
+    // the quadrant3 target at the plate's origin, refined and verified, then
+    // the five correspondences fit by least squares. The four-corner pose
+    // stands when the centre does not verify.
+    if (opts.centre !== false) {
+      var c5 = refineCentre(img, best.H, profile, g, opts);
+      if (c5) {
+        var H5 = g.homographyFromPointsN(model.concat([[0, 0]]),
+                   bestPts.map(function (p) { return [p.x, p.y]; }).concat([[c5.x, c5.y]]));
+        if (H5 && jacobianAt(H5, 0, 0).det * bestSign > 0) { res.H = H5; res.used = 5; res.centre = { x: c5.x, y: c5.y, devPx: c5.devPx }; }
+      }
+    }
+    return res;
+  }
+
+  /* THE CENTRE AS THE FIFTH POINT (2026-12-25, the practitioner's ruling:
+     "a common reference directly between all of the points"). The quadrant3
+     centre target is a saddle mark at the plate's origin — the sampler's own
+     origin, and the point keystone moves most. Project (0, 0) through the
+     four-corner pose, refine with the cross-selective Förstner inside the
+     target's innermost section (two fifths of its radius), verify the
+     section signature (the inner and middle sections are in anti-phase: the
+     ring at 0.2 R against the ring at 0.5 R), and accept when the refined
+     point sits within max(3 px, a tenth of the target's radius) of the
+     projection — a centre farther off is covered, blurred or not this
+     plate's, and the four-corner pose stands alone. Plates whose centre is a
+     bullseye have no saddle there: null. Returns { x, y, devPx } or null. */
+  function refineCentre(img, H, profile, g, opts) {
+    var pl = profile.plate;
+    if (!pl || pl.center_style !== "quadrant3" || !pl.center || !(pl.center.r_out > 0)) return null;
+    opts = opts || {};
+    var floorC = opts.contrastFloor !== undefined ? opts.contrastFloor : 0.01;
+    var c0 = g.applyH(H, 0, 0);
+    var det = Math.abs(jacobianAt(H, 0, 0).det);
+    if (!(det > 0)) return null;
+    var rPx = pl.center.r_out * Math.sqrt(det);   // the target's radius in pixels
+    var rad = Math.max(4, Math.min(opts.forstnerRadMax || FORSTNER_RAD_MAX, 0.9 * 0.4 * rPx));
+    var f1 = forstner(img, c0[0], c0[1], rad, true);
+    if (!f1) return null;
+    var f2 = forstner(img, f1.x, f1.y, rad, true) || f1;
+    var hIn = ringHarm(img, f2.x, f2.y, Math.max(2, 0.2 * rPx));
+    var hMid = ringHarm(img, f2.x, f2.y, Math.max(3, 0.5 * rPx));
+    if (!hIn || !hMid) return null;
+    if (hMid.m2 < floorC || hMid.m2 < 1.2 * Math.max(hMid.m1, hMid.m3)) return null;
+    if (Math.cos(hIn.phi2 - hMid.phi2) > -0.2) return null;
+    var dev = Math.hypot(f2.x - c0[0], f2.y - c0[1]);
+    if (dev > Math.max(3, 0.1 * rPx)) return null;
+    return { x: f2.x, y: f2.y, devPx: dev };
   }
 
   /* One-call registration: detect + constellation.
@@ -774,7 +886,16 @@
     }
     var Hn = g.homographyFromPoints(model, pts);
     if (!Hn) return null;
-    return { H: Hn, points: pts, residPx: moved / 4, used: 4 };
+    var res = { H: Hn, points: pts, residPx: moved / 4, used: 4 };
+    // the centre target as the fifth point, as the constellation takes it (opts.centre:false holds the four-corner pose)
+    if (opts.centre !== false) {
+      var c5 = refineCentre(img, Hn, profile, g, opts);
+      if (c5) {
+        var H5 = g.homographyFromPointsN(model.concat([[0, 0]]), pts.concat([[c5.x, c5.y]]));
+        if (H5 && jacobianAt(H5, 0, 0).det > 0) { res.H = H5; res.used = 5; res.centre = [c5.x, c5.y]; }
+      }
+    }
+    return res;
   }
 
   /* THREE CORNERS AND THE CENTRE (2026-12-25; built in the sight after "if I
@@ -799,12 +920,15 @@
      gates it), and on the flat circle's band contrast. The best by the
      constellation's own total wins. Returns the pose, which MODEL corner is
      missing (0 TL, 1 TR, 2 BR, 3 BL), partial: true. Keystone is not
-     measurable from it (an affine pose has none), and the labelling is the
-     least-roll one, as the constellation's. */
+     measurable from it (an affine pose has none). The labelling is the
+     least-roll one on an unkeyed plate and the plate's own on a keyed one
+     (the four labellings are tried, see inside); the partial lock does not
+     read mirrors. */
   function solvePartial(cands, profile, img, opts) {
     opts = opts || {};
     if (!cands || cands.length < 4) return null;
     var g = G(), model = modelCorners(profile), flatR = profile.flat_circle_r, rOut = profile.plate.corners.r_out;
+    var key = keyedCorner(profile);
     var bcMin = opts.bandContrastMin !== undefined ? opts.bandContrastMin : 0.06;
     var phiTol = opts.phiTol !== undefined ? opts.phiTol : 0.7;
     var n = Math.min(cands.length, opts.maxPartial || 10);
@@ -834,33 +958,50 @@
             // image-angle order about the centre over the three marks and the missing corner, completed as the parallelogram's fourth point
             var four = [[Pa.x, Pa.y, Pa], [Pb.x, Pb.y, Pb], [Pc.x, Pc.y, Pc], [Pa.x + Pb.x - Pc.x, Pa.y + Pb.y - Pc.y, null]]
               .sort(function (u, v) { return Math.atan2(u[1] - M.y, u[0] - M.x) - Math.atan2(v[1] - M.y, v[0] - M.x); });
-            var missing = -1;
-            for (var f = 0; f < 4; f++) if (four[f][2] === null) missing = f;
-            var Hh = g.homographyFromPoints(model, four.map(function (p) { return [p[0], p[1]]; }));
-            if (!Hh || jacobianAt(Hh, 0, 0).det <= 0) continue;
-            var ppu = unitScale(Hh, flatR, g);
-            if (!(ppu > 0)) continue;
-            var ratio = (Pa.R + Pb.R + Pc.R) / 3 / (rOut * ppu);
-            if (ratio < 0.5 || ratio > 2.0) continue;
-            // the fold's pattern at the three marks read
-            var phiErr = 0, bad = false;
-            for (var c = 0; c < 4 && !bad; c++) {
-              if (four[c][2] === null) continue;
-              var J = jacobianAt(Hh, model[c][0], model[c][1]);
-              if (J.det <= 0) { bad = true; break; }
-              var dy = model[c][0] * model[c][1] > 0 ? 1 : -1;
-              var expPhi = Math.PI - 2 * Math.atan2(J.c + J.d * dy, J.a + J.b * dy);
-              phiErr += Math.abs(wrapPi(four[c][2].phi2 - expPhi));
+            var missingSorted = -1;
+            for (var f = 0; f < 4; f++) if (four[f][2] === null) missingSorted = f;
+            // THE FOUR LABELLINGS (2026-12-25, with the keyed corner): the
+            // image-angle order fixes the cyclic order, not which mark is TL.
+            // On an unkeyed plate the four tie and rot 0 — the least roll —
+            // holds unless beaten by ROT_MARGIN, as in the constellation; on a
+            // keyed plate the fold's pattern at the marks READ singles out
+            // one: with the keyed mark among the three, every other labelling
+            // carries two quarter-turn mismatches and fails the gate; with the
+            // keyed mark the one missing, the three read are all radial and
+            // only the labelling that puts the missing mark at the key is
+            // free of a mismatch — a labelling that puts a radial mark there
+            // carries one and may pass the gate, but loses the score by ~0.16.
+            var qBest = null;
+            for (var rot = 0; rot < 4; rot++) {
+              var lab = [four[rot], four[(rot + 1) % 4], four[(rot + 2) % 4], four[(rot + 3) % 4]];
+              var missing = (missingSorted - rot + 4) % 4;
+              var Hh = g.homographyFromPoints(model, lab.map(function (p) { return [p[0], p[1]]; }));
+              if (!Hh || jacobianAt(Hh, 0, 0).det <= 0) continue;
+              var ppu = unitScale(Hh, flatR, g);
+              if (!(ppu > 0)) continue;
+              var ratio = (Pa.R + Pb.R + Pc.R) / 3 / (rOut * ppu);
+              if (ratio < 0.5 || ratio > 2.0) continue;
+              // the fold's pattern at the three marks read
+              var phiErr = 0, bad = false;
+              for (var c = 0; c < 4 && !bad; c++) {
+                if (lab[c][2] === null) continue;
+                var J = jacobianAt(Hh, model[c][0], model[c][1]);
+                if (J.det <= 0) { bad = true; break; }
+                var dd = darkDiag(model, c, key);
+                var expPhi = Math.PI - 2 * Math.atan2(J.c * dd[0] + J.d * dd[1], J.a * dd[0] + J.b * dd[1]);
+                phiErr += Math.abs(wrapPi(lab[c][2].phi2 - expPhi));
+              }
+              if (bad) continue;
+              phiErr /= 3;
+              if (phiErr > phiTol) continue;
+              var bc = bandContrast(img, Hh, profile, g);
+              if (bc === null || bc < bcMin) continue;
+              var total = bc + 0.3 * (0.7 - phiErr);
+              if (!qBest || total > qBest.total + ROT_MARGIN)
+                qBest = { total: total, H: Hh, missing: missing, phiErr: phiErr, bandContrast: bc,
+                          points: [Pa, Pb, Pc], centre: M, partial: true, candidates: cands.length };
             }
-            if (bad) continue;
-            phiErr /= 3;
-            if (phiErr > phiTol) continue;
-            var bc = bandContrast(img, Hh, profile, g);
-            if (bc === null || bc < bcMin) continue;
-            var total = bc + 0.3 * (0.7 - phiErr);
-            if (!best || total > best.total)
-              best = { total: total, H: Hh, missing: missing, phiErr: phiErr, bandContrast: bc,
-                       points: [Pa, Pb, Pc], centre: M, partial: true, candidates: cands.length };
+            if (qBest && (!best || qBest.total > best.total)) best = qBest;
           }
         }
       }
@@ -919,6 +1060,7 @@
   var API = { detect: detect, detectUpscaled: detectUpscaled, measureAt: measureAt, constellation: constellation,
               solve: solve, solveAll: solveAll, solvePartial: solvePartial, trackSolve: trackSolve, trackPartial: trackPartial,
               modelCorners: modelCorners, unitScale: unitScale, bandContrast: bandContrast,
+              keyedCorner: keyedCorner, refineCentre: refineCentre,
               ringHarm: ringHarm, forstner: forstner };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   global.OC = global.OC || {}; global.OC.saddle = API;

@@ -652,6 +652,55 @@ async function main() {
       "A " + (emA ? emA.method + (emA.partial ? " partial " + emA.missing : " full") + " centre " + JSON.stringify(emA.center) + " solved " + svA.solved + "/" + svA.frames + " partial " + (svA.partial || 0) + " usedMin " + svA.usedMin : "no emitter: " + JSON.stringify(resA).slice(0, 120)) +
       " · B " + (emB ? emB.method + (emB.partial ? " partial " + emB.missing : " full") + " centre " + JSON.stringify(emB.center) + " solved " + svB.solved + "/" + svB.frames + " partial " + (svB.partial || 0) + " (covered " + (nF - cutF) + ") usedMin " + svB.usedMin : "no emitter: " + JSON.stringify(resB).slice(0, 120)));
   }
+
+  // ——— TR14: the keyed plate through the pipeline, turned a quarter ———
+  // The a42qx plate (the upper-left mark's diagonal tangential, 2026-12-25):
+  // a window filmed a quarter turn round registers with the labelling the
+  // plate carries (model TL on the key mark, now at the image's top-right),
+  // the tracker takes the centre target as a fifth point on every frame, and
+  // the payload decodes through the turned pose as it would upright.
+  if (caseOn("TR14")) {
+    await tick("TR14: the keyed plate (a42qx) through the pipeline, turned a quarter — the labelling follows the key, the centre rides every solve, the payload decodes…");
+    const pK = OC.profile.profileV3();
+    pK.plate.corner_style = "quadrant";
+    OC.profile.applyDring(pK, "a42qx");
+    pK.render = Object.assign({}, pK.render, { size_px: 448, scale_px_per_unit: 70 });
+    const loopK = 40;
+    pK.countdown = { freeze_s: 0, loop_s: loopK };
+    const RK = pK.frame_rate_hz, nK = Math.round(loopK * RK);
+    // a short message, as the suite's decode cases carry (T24d: "V3!" over 240 frames) — a long one needs more droplets
+    // than eight seconds deliver, keyed or not (the first run: 38 bytes, K 22, 9 recovered in 120 frames)
+    const msgK = "keyed";
+    const payK = OC.fountain.textToBytes(msgK);
+    const encK = OC.fountain.encodeCarousels(pK, payK);
+    const wireK = OC.fountain.selfFrame(payK, 1);
+    const envK = OC.emission.envelopeBytes(pK, { K: encK.K, len: wireK.length, pcrc: OC.fountain.crc16(wireK), capability: 1 });
+    const schedK = OC.emission.buildSchedules(pK, nK, encK.carousels);
+    const bschedK = OC.emission.buildBeaconSchedule(pK, nK, envK);
+    const halfK = pK.render.size_px / 2, atK = pK.plate.corners.at, scaleK = pK.render.scale_px_per_unit;
+    const turn = (img) => { const o = OC.degrade.clone(img), w = img.w; for (let y = 0; y < img.h; y++) for (let x = 0; x < w; x++) o.data[x * w + (w - 1 - y)] = img.data[y * w + x]; return o; };
+    const nFK = 240, oK = { schedules: schedK, beaconSchedule: bschedK, envBytes: envK };
+    // the same frames upright first, for the comparison (one set of frames in memory at a time — the heap edge)
+    let framesU = [];
+    for (let f = 0; f < nFK; f++) framesU.push({ f, img: OC.emission.renderFrameV3(pK, f, oK) });
+    const resU = OC.pipeline.decodeSequence(framesU, pK, { payload: true, beacon: true, plateSolve: true });
+    const emU = !resU.error && resU.emitters[0], payU = emU && emU.payload;
+    framesU = null;
+    const framesK = [];
+    for (let f = 0; f < nFK; f++) framesK.push({ f, img: turn(OC.emission.renderFrameV3(pK, f, oK)) });
+    const resK = OC.pipeline.decodeSequence(framesK, pK, { payload: true, beacon: true, plateSolve: true });
+    const emK = !resK.error && resK.emitters[0], svK = emK && emK.plateSolve, payT = emK && emK.payload;
+    // the key mark (plate TL) sits at the image's top-right after a clockwise quarter turn
+    const keyTruth = [447 - (-atK * scaleK + halfK - 0.5), -atK * scaleK + halfK - 0.5];
+    const keyAt = emK && emK.H ? OC.geom.applyH(emK.H, -atK, -atK) : null;
+    const keyErr = keyAt ? Math.hypot(keyAt[0] - keyTruth[0], keyAt[1] - keyTruth[1]) : null;
+    const centreOkK = !!(emK && emK.center && Math.hypot(emK.center[0] - (halfK - 0.5), emK.center[1] - (halfK - 0.5)) < 2);
+    const payOk = !!(payT && payT.ok === true && payT.text === msgK);
+    const paySum = (p) => p ? JSON.stringify({ ok: p.ok, text: p.text, K: p.K, recovered: p.recovered }) : "none";
+    record("TR14 the keyed plate through the pipeline, turned a quarter: registers on saddles, full, with model TL on the key mark at the image's top-right (within 2 px) and the centre within 2 px; ≥ 90% of frames solved with the centre as the fifth point on every one (usedMin 5); the payload decodes through the turned pose as it does upright",
+      !!(emK && emK.method === "saddles" && !emK.partial && keyErr !== null && keyErr < 2 && centreOkK && svK && svK.solved >= 0.9 * svK.frames && svK.usedMin === 5 && payOk),
+      emK ? emK.method + (emK.partial ? " partial " + emK.missing : " full") + " key err " + (keyErr === null ? "—" : keyErr.toFixed(2)) + " px centre " + JSON.stringify(emK.center) + " solved " + svK.solved + "/" + svK.frames + " usedMin " + svK.usedMin + " · payload turned " + paySum(payT) + " · upright " + paySum(payU) + (emU && emU.plateSolve ? " (upright usedMin " + emU.plateSolve.usedMin + ")" : "") : "no emitter: " + JSON.stringify(resK).slice(0, 160));
+  }
 }
 
 suiteStart(main);

@@ -185,15 +185,96 @@ async function main() {
     const back = part ? OC.saddle.trackSolve(clean, part.H, pP, {}) : null;     // the mark returns: the full tracker takes over from the partial pose
     const reg = OC.register.registerAll(covered, { profile: pP });
     const em = reg.emitters[0];
-    record("T24h three corners and the centre: the clean plate solves on four corners; with TL covered the solve returns a PARTIAL pose naming model corner 0 that reprojects all four corners under 1 px at the right scale; the partial tracker refines it (used 3, residual under 0.5 px) where the full tracker cannot hold; the full tracker takes over from the partial pose when the mark returns; registerAll leads with saddles, partial, TL named",
-      !!(fullOnClean && !fullOnClean.partial && part && part.partial === true && part.missing === 0 && worst(part.H) < 1.0 && Math.abs(ppu / scale - 1) < 0.03 &&
-         tr && tr.used === 3 && tr.residPx < 0.5 && lost === null && back && back.used === 4 && worst(back.H) < 0.5 &&
+    record("T24h three corners and the centre: the clean plate solves on four corners and the centre (used 5); with TL covered the solve returns a PARTIAL pose naming model corner 0 that reprojects all four corners under 1 px at the right scale; the partial tracker refines it (used 3, residual under 0.5 px) where the full tracker cannot hold; the full tracker takes over from the partial pose when the mark returns (four corners and the centre, used 5); registerAll leads with saddles, partial, TL named",
+      !!(fullOnClean && !fullOnClean.partial && fullOnClean.used === 5 && part && part.partial === true && part.missing === 0 && worst(part.H) < 1.0 && Math.abs(ppu / scale - 1) < 0.03 &&
+         tr && tr.used === 3 && tr.residPx < 0.5 && lost === null && back && back.used === 5 && worst(back.H) < 0.5 &&
          em && em.method === "saddles" && em.partial === true && em.missing === 0 && Math.abs(em.fiducialWidthPx / (flatR * scale) - 1) < 0.03),
-      "clean " + (fullOnClean ? (fullOnClean.partial ? "partial" : "full") : "none") +
+      "clean " + (fullOnClean ? (fullOnClean.partial ? "partial" : "full used " + fullOnClean.used) : "none") +
       " · covered " + (part ? (part.partial ? "partial missing " + part.missing + " repr " + worst(part.H).toFixed(2) + "px ppu " + ppu.toFixed(1) + "/" + scale + " band " + part.bandContrast.toFixed(3) + " φerr " + part.phiErr.toFixed(2) : "FULL?!") : "none") +
       " · partial track " + (tr ? "used " + tr.used + " resid " + tr.residPx.toFixed(2) : "none") + " · full track on covered " + (lost ? "HELD?!" : "null") +
       " · full track on clean " + (back ? "used " + back.used + " repr " + worst(back.H).toFixed(2) : "none") +
       " · registerAll " + (em ? em.method + (em.partial ? " partial " + em.missing : "") + " fid " + em.fiducialWidthPx.toFixed(1) : "none"));
+  }
+
+  // T24i — THE KEYED CORNER AND THE CENTRE (2026-12-25, the practitioner's
+  // ruling on the quarter-turn tie: "let's try upper left corner and add the
+  // center"). On the a42qx plate the TL mark is turned an EIGHTH — its dark
+  // lobes along the plate's x axis (emission.quadrantCov fed the folded frame
+  // turned 45°) — a third φ2 state no turn or mirror of the fold reproduces:
+  // the solve follows the plate through every quarter turn; the partial lock
+  // labels right whether the key mark is read or is the one missing; a
+  // mirrored frame is refused by default (C9) and READ with opts.mirror
+  // "read"; the quadrant3 centre joins the full solve and the tracker as a
+  // fifth point, and the four-corner pose stands when the centre is covered.
+  // This case's first run, with the mark turned a QUARTER (its diagonal
+  // tangential), read the mirrored frame as an upright plate rolled 90°: a
+  // plate with one quarter-turned mark is its own mirror image turned a
+  // quarter, so that key could never carry handedness. Receivers set to the
+  // other plate still lock on four marks, one an eighth off passing the gate,
+  // with the quarter turn nearest upright: measured.
+  await tick("T24i: the keyed corner — the render, four quarter turns, the partial lock either way, the mirror, the centre as a fifth point…");
+  {
+    const mkP = (code) => { const p = OC.profile.profileV3(); p.plate.corner_style = "quadrant"; OC.profile.applyDring(p, code); p.countdown = Object.assign({}, p.countdown, { freeze_s: 0 }); p.render = Object.assign({}, p.render, { size_px: 448, scale_px_per_unit: 70 }); return p; };
+    const pK = mkP("a42qx"), pU = mkP("a42q");
+    const vK = OC.profile.validate(pK);
+    const scale = 70, half = 224, at = pK.plate.corners.at, rO = pK.plate.corners.r_out, model = OC.saddle.modelCorners(pK);
+    const imgK = OC.emission.renderFrame(pK, 0, {}), imgU = OC.emission.renderFrame(pU, 0, {});
+    const px = (img, ux, uy) => img.data[Math.round(uy * scale + half - 0.5) * img.w + Math.round(ux * scale + half - 0.5)];
+    // the render: TL's outer lobes dark along the plate's x axis and light along its y axis (an eighth turn); TR's as before, on its radius
+    const tlX = px(imgK, -at - 0.212, -at), tlY = px(imgK, -at, -at - 0.212), trRad = px(imgK, at + 0.212, -at - 0.212);
+    const renderOk = pK.plate.corners.key === "TL" && vK.ok && pU.plate.corners.key === undefined && tlX < 0.35 && tlY > 0.59 && trRad < 0.35;
+    const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+    const at2 = (H, m) => OC.geom.applyH(H, m[0], m[1]);
+    // an exact quarter turn of a square frame, clockwise on screen: (x, y) → (w−1−y, x)
+    const turn = (img) => { const o = OC.degrade.clone(img), w = img.w; for (let y = 0; y < img.h; y++) for (let x = 0; x < w; x++) o.data[x * w + (w - 1 - y)] = img.data[y * w + x]; return o; };
+    const turnPt = (p) => [447 - p[1], p[0]];
+    const keyT = [-at * scale + half - 0.5, -at * scale + half - 0.5], centreT = [half - 0.5, half - 0.5];
+    // four quarter turns: the solved model TL lands on the key mark wherever it has turned to, with the centre as the fifth point
+    const turns = []; let img = imgK, pt = keyT;
+    for (let k = 0; k < 4; k++) {
+      const s = OC.saddle.solve(img, pK, {});
+      turns.push(s ? { partial: !!s.partial, used: s.used, keyErr: +dist(at2(s.H, model[0]), pt).toFixed(2), centreErr: s.centre ? +dist([s.centre.x, s.centre.y], centreT).toFixed(2) : null, phiErr: +s.phiErr.toFixed(3) } : null);
+      img = turn(img); pt = turnPt(pt);
+    }
+    const turnsOk = turns.every(t => t && !t.partial && t.used === 5 && t.keyErr < 0.7 && t.centreErr < 0.5);
+    // the unkeyed plate turned a quarter keeps the least-roll labelling (model TL on the image's top-left), as before
+    const sU = OC.saddle.solve(turn(imgU), pU, {});
+    const leastRoll = !!(sU && !sU.partial && sU.used === 5 && dist(at2(sU.H, model[0]), keyT) < 0.7);
+    // the partial lock: the key mark covered → missing 0; TR covered → missing 1 with model TL on the key; the same turned a quarter
+    const cover = (img0, ux, uy, Ru) => { const o = OC.degrade.clone(img0), cx = ux * scale + half - 0.5, cy = uy * scale + half - 0.5, Rc = Ru * scale + 6;
+      for (let y = Math.max(0, Math.floor(cy - Rc)); y <= Math.min(o.h - 1, Math.ceil(cy + Rc)); y++) for (let x = Math.max(0, Math.floor(cx - Rc)); x <= Math.min(o.w - 1, Math.ceil(cx + Rc)); x++) o.data[y * o.w + x] = pK.render.background; return o; };
+    const pTL = OC.saddle.solve(cover(imgK, -at, -at, rO), pK, {});
+    const pTR = OC.saddle.solve(cover(imgK, at, -at, rO), pK, {});
+    const pTRt = OC.saddle.solve(turn(cover(imgK, at, -at, rO)), pK, {});
+    const partialOk = !!(pTL && pTL.partial && pTL.missing === 0 && dist(at2(pTL.H, [0, 0]), centreT) < 1 &&
+                         pTR && pTR.partial && pTR.missing === 1 && dist(at2(pTR.H, model[0]), keyT) < 1 &&
+                         pTRt && pTRt.partial && pTRt.missing === 1 && dist(at2(pTRt.H, model[0]), turnPt(keyT)) < 1);
+    // the mirror: refused by default (no four-mark lock; the partial lock may explain the odd mark away — C9 holds at the
+    // receiver), READ on request with model TL landing on the mirrored key mark; an unkeyed plate's mirror image is an
+    // upright plate to the solve (achiral), so it registers full with no handedness reported
+    const mir = OC.degrade.flipH(imgK);
+    const mDefault = OC.saddle.solve(mir, pK, {});
+    const mRead = OC.saddle.solve(mir, pK, { mirror: "read" });
+    const uRead = OC.saddle.solve(OC.degrade.flipH(imgU), pU, { mirror: "read" });
+    const mirrorOk = (!mDefault || mDefault.partial === true) && !!(mRead && !mRead.partial && mRead.mirrored === true && mRead.used === 5 && dist(at2(mRead.H, model[0]), [447 - keyT[0], keyT[1]]) < 0.7) && !!(uRead && !uRead.partial && uRead.mirrored === undefined);
+    // receivers set to the other plate: the keyed render under the unkeyed model, and the unkeyed render under the keyed model,
+    // still register on four marks (one mark an eighth off passes the gate) with the least-roll labelling (model TL on the image's top-left)
+    const xK = OC.saddle.solve(imgK, pU, {}), xU = OC.saddle.solve(imgU, pK, {});
+    const crossOk = !!(xK && !xK.partial && dist(at2(xK.H, model[0]), keyT) < 0.7 && xU && !xU.partial && dist(at2(xU.H, model[0]), keyT) < 0.7);
+    // the tracker: four corners and the centre (used 5); with the centre painted over, the four corners alone (used 4), and the solve too
+    const s0 = turns[0] ? OC.saddle.solve(imgK, pK, {}) : null;
+    const tr5 = s0 ? OC.saddle.trackSolve(imgK, s0.H, pK, {}) : null;
+    const noC = cover(imgK, 0, 0, pK.plate.center.r_out);
+    const tr4 = s0 ? OC.saddle.trackSolve(noC, s0.H, pK, {}) : null;
+    const s4 = OC.saddle.solve(noC, pK, {});
+    const centreOk = !!(tr5 && tr5.used === 5 && tr5.centre && dist(tr5.centre, centreT) < 0.5 && dist(at2(tr5.H, model[0]), keyT) < 0.5 &&
+                        tr4 && tr4.used === 4 && dist(at2(tr4.H, model[0]), keyT) < 0.5 && s4 && !s4.partial && s4.used === 4);
+    record("T24i the keyed corner and the centre: the a42qx render turns TL an eighth (dark along x, light along y) and validates; the solve follows the plate through four quarter turns (model TL on the key mark within 0.7 px, the centre as a fifth point within 0.5 px) while the unkeyed plate keeps its least-roll labelling; the partial lock names the covered mark by the key whether the key is read or missing, upright or turned; a mirrored frame is refused by default and read with mirror:\"read\" (mirrored: true, model TL on the mirrored key), while an unkeyed plate's mirror image registers as an upright plate with no handedness; a receiver set to the other plate still registers on four marks with the least-roll labelling; the tracker uses the centre (used 5) and holds on four corners when it is covered",
+      renderOk && turnsOk && leastRoll && partialOk && mirrorOk && crossOk && centreOk,
+      "render " + renderOk + " (TL x/y " + tlX.toFixed(2) + "/" + tlY.toFixed(2) + ", TR radial " + trRad.toFixed(2) + ", validate " + vK.ok + (vK.ok ? "" : ": " + vK.errors.join("; ")) + ") · turns " + JSON.stringify(turns) + " · unkeyed turned least-roll " + leastRoll +
+      " · partial " + partialOk + " (" + [pTL, pTR, pTRt].map(p => p ? (p.partial ? "missing " + p.missing : "FULL") : "none").join(", ") + ")" +
+      " · mirror " + mirrorOk + " (default " + (mDefault ? (mDefault.partial ? "partial" : "FULL?!") : "null") + ", read " + (mRead ? "mirrored " + mRead.mirrored + " used " + mRead.used : "null") + ", unkeyed mirrored " + (uRead ? (uRead.partial ? "partial" : "full, handedness " + uRead.mirrored) : "null") + ")" +
+      " · cross " + crossOk + " (" + [xK, xU].map(s => s ? (s.partial ? "partial" : "full φerr " + s.phiErr.toFixed(2)) : "none").join(", ") + ") · centre " + centreOk + " (track " + (tr5 ? "used " + tr5.used : "none") + ", centre covered: track " + (tr4 ? "used " + tr4.used : "none") + ", solve " + (s4 ? (s4.partial ? "partial" : "used " + s4.used) : "none") + ")");
   }
 
   // T24d — THE REFEREE. Perspective tilt about the vertical axis at realistic

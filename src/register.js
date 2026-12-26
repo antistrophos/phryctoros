@@ -514,6 +514,8 @@
           H: sres.H, moduleSizePx: sEff / 25, fiducialWidthPx: sEff, chirality: 1,
           corners: { TL: mkS(-FC, -FC), TR: mkS(FC, -FC), BL: mkS(-FC, FC) },
           method: "saddles", partial: sres.partial ? true : undefined, missing: sres.partial ? sres.missing : undefined,
+          used: sres.partial ? 3 : (sres.used || 4),            // 5 when the centre target joined the solve (2026-12-25)
+          mirrored: sres.mirrored === true ? true : undefined,   // only ever set when a caller asked the keyed plate for its handedness (saddleOpts.mirror "read"); the pipeline never does — C9
           timingScore: sres.bandContrast, structureScore: 1 - sres.phiErr / 0.7
         };
       };

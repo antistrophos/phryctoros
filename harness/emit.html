@@ -90,6 +90,8 @@
       <option value="a42g">a42g — THE GEOMETRY TRIAL: floor 1.00, quiet 0.80, class 0.075 k3-heavy (+14.5 dB estimate)</option>
       <option value="a42q">a42q — THE CENTER REVISION: a42g + 3-section quadrant center, variant = identity (freeze must be OFF)</option>
       <option value="a44q">a44q — a42q at F=4: tag ~2.7 s, +3 dB/symbol at half rate (the rate lever; freeze OFF)</option>
+      <option value="a42qx">a42qx — a42q KEYED: the upper-left corner mark turned an eighth, its dark lobes along the plate's horizontal (full roll + handedness at the receiver; set the receiver to a42qx too)</option>
+      <option value="a44qx">a44qx — a44q KEYED: the same key at F=4</option>
       <option value="a42v">a42v — THE v4 DIVIDEND: floor 0.95, quiet 0.70, class 0.090; announces family 4 (freeze OFF)</option>
       <option value="a42u">a42u — UNDER-CEILING PROBE: a42v's plate at a42q's class 0.075 (the field A/B vs a42v; freeze OFF)</option>
       <option value="a42k">a42k — k-SPLIT RESCUE: [2,3,5] no-k1 at the full 0.075 class (+3.6 dB over a42q; freeze OFF)</option>
@@ -322,9 +324,12 @@ function bullseyeLive(ctx, cx, cy, Rpx, shade, bg) {
    dark bowtie sectors, polarity inverted inside the swap circle at 0.5R.
    flip=false → dark where Δx·Δy > 0 (sectors [0,90°] and [180°,270°], canvas
    y-down); flip=true rotates the dark pair 90° — the FOLD's mirroring, so
-   diagonal plate corners share polarity and adjacent ones differ. */
-function quadrantLive(ctx, cx, cy, Rpx, shade, bg, flip) {
-  const a0 = flip ? Math.PI / 2 : 0;
+   diagonal plate corners share polarity and adjacent ones differ. eighth=true
+   is the KEYED corner (plate.corners.key, 2026-12-25): the dark pair turned
+   45°, centred on the plate's horizontal (sectors [−45°,45°] and [135°,225°])
+   — the one state no turn or mirror of the fold reproduces. */
+function quadrantLive(ctx, cx, cy, Rpx, shade, bg, flip, eighth) {
+  const a0 = eighth ? -Math.PI / 4 : (flip ? Math.PI / 2 : 0);
   ctx.fillStyle = gray(bg);
   ctx.beginPath(); ctx.arc(cx, cy, Rpx, 0, 2 * Math.PI); ctx.fill();
   ctx.fillStyle = gray(shade);
@@ -346,10 +351,11 @@ function quadrantLive(ctx, cx, cy, Rpx, shade, bg, flip) {
 }
 
 /* Corner/vertex mark dispatch: quadrant when the profile says so. flip
-   follows the fold (corners: sx·sy < 0; vertices draw unfolded = false). */
-function plateMarkLive(ctx, cx, cy, Rpx, shade, bg, flip) {
+   follows the fold (corners: sx·sy < 0; vertices draw unfolded = false);
+   eighth marks the keyed corner. */
+function plateMarkLive(ctx, cx, cy, Rpx, shade, bg, flip, eighth) {
   if (profile.plate && profile.plate.corner_style === "quadrant")
-    quadrantLive(ctx, cx, cy, Rpx, shade, bg, !!flip);
+    quadrantLive(ctx, cx, cy, Rpx, shade, bg, !!flip, !!eighth);
   else
     bullseyeLive(ctx, cx, cy, Rpx, shade, bg);
 }
@@ -420,9 +426,13 @@ function v3PlateBase(ctx, f, cx, cy, sched, bsched, bv) {
     ctx.fillStyle = gray(R.fill);
     ctx.fill(path, "evenodd");
   });
+  // the fold: the dark pair turned where sx·sy < 0 so every diagonal is radial; the KEYED corner (plate.corners.key,
+  // 2026-12-25) is turned an eighth instead, its dark lobes along the plate's horizontal — the one mark that breaks the
+  // quarter-turn tie and the mirror (see saddle.js for why a quarter turn would not)
+  const keyC = pl.corners.key, kSx = (keyC === "TR" || keyC === "BR") ? 1 : -1, kSy = (keyC === "BR" || keyC === "BL") ? 1 : -1;
   for (const sx of [-1, 1]) for (const sy of [-1, 1])
     plateMarkLive(ctx, cx + sx * pl.corners.at * scale, cy + sy * pl.corners.at * scale,
-                  pl.corners.r_out * scale, shade, R.background, sx * sy < 0);
+                  pl.corners.r_out * scale, shade, R.background, sx * sy < 0, !!(keyC && sx === kSx && sy === kSy));
   return { scale, pl, shade };
 }
 
@@ -1047,6 +1057,8 @@ function ocRefreshMode() {
      dr === "a42g" ? "A-INNER GEOMETRY TRIAL floor 1.00 class 0.075" :
      dr === "a42q" ? "A-INNER CENTER REVISION quadrant3 + variant identity" :
      dr === "a44q" ? "A-INNER CENTER REVISION @ F=4 (rate lever)" :
+     dr === "a42qx" ? "A-INNER CENTER REVISION, KEYED TL (full roll + handedness)" :
+     dr === "a44qx" ? "A-INNER CENTER REVISION @ F=4, KEYED TL" :
      dr === "a42v" ? "A-INNER v4 DIVIDEND floor 0.95 class 0.090 — FAMILY 4 on the wire" :
      dr === "a42u" ? "A-INNER UNDER-CEILING PROBE: v4 plate @ class 0.075 — FAMILY 4 on the wire" :
      dr === "a42k" ? "A-INNER k-SPLIT RESCUE [2,3,5] no-k1 @ class 0.075 (+3.6 dB)" :
