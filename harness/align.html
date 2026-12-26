@@ -120,11 +120,29 @@
    what is analysed is at most one camera frame old however slow a search.
 
    Frames: the receiver's grabber (grab-worker.js off the main thread where
-   the browser allows it, else a canvas grab), analysed at most ten times a
-   second. A full search costs 80 ms when the marks verify natively and
-   ~400 ms when only the 2× rung finds them; once locked, the per-frame
-   tracker costs a few milliseconds, and a full search repeats every two
-   seconds or when the track is lost. Posts: a heartbeat to
+   the browser allows it, else a canvas grab). A full search costs 80 ms
+   when the marks verify natively and ~400 ms when only the 2× rung finds
+   them; once locked, the per-frame tracker costs a few milliseconds, and a
+   full search repeats every two seconds or when the track is lost.
+
+   THE OVERLAY'S LAG (2026-12-25, after "a bit of lag between changing the
+   frame and the saddle updating"): the loop analysed at most ten frames a
+   second and asked the worker for the next only once a 100 ms cadence had
+   run out, and that frame then took ~25 ms more to arrive — the camera's
+   next frame plus the worker's copy — so readings came every ~134 ms on a
+   tracker that costs 15–25, and the overlay stood ~105 ms behind the camera
+   on average, 170 at worst; and every two seconds the re-search, taking the
+   2× rung on a frame the native search could not solve, froze it for half a
+   second and more (1.9 s under the earlier detector). Now: while a track
+   holds, the next frame is asked for AS the analysis starts, so the worker's
+   wait and copy overlap it and the frame lands as it ends, and the loop runs
+   at up to twenty-five a second (TRACK_CADENCE_MS); a frame that waited
+   behind a slow analysis is dropped for a fresh one rather than drawn where
+   the plate was; the re-search skips the rung while a track holds (the track
+   already sees the plate at this scale); the panel re-renders at most ten
+   times a second, the overlay every frame; and the analysis row reports the
+   overlay's age — from the frame in the worker's hands to the reading drawn
+   — so the lag is measured, not felt. Posts: a heartbeat to
    results/align.json every two seconds; Snapshot posts the reading with the
    frame's luma as a PNG to results/align-<stamp>.json so a reader without
    the camera can see what the camera saw. ?selftest=1 runs the analysis on
@@ -169,7 +187,10 @@ const CENTER_TOL = 0.05;     // of the frame's width, both axes: inside this the
 const KEY_TOL = 0.025;       // keystone: a side shorter than its opposite by more than this is "turned"
 const ROLL_TOL = 2.0;        // degrees
 const HIST = 30;             // readings in the rolling window
-const CADENCE_MS = 100;      // at most ten analyses a second
+const CADENCE_MS = 100;      // searching: at most ten analyses a second
+const TRACK_CADENCE_MS = 40; // a track held: up to twenty-five, the next frame asked for as each analysis starts
+const STALE_MS = 40;         // a frame that waited this long past its expected lead is dropped for a fresh one
+const PANEL_MS = 100;        // the panel re-renders at most this often (the overlay draws every frame)
 const REDETECT_MS = 2000;    // a full search at least this often while tracking
 const RINGS_EVERY_MS = 1500; // the ring fallback is slow: at most this often, its last fit reused between runs
 const PLATE_REACH_U = 3.05;  // corner marks at 2.65 + r_out 0.40 (receive.html's pre-scan constant)
@@ -228,7 +249,7 @@ function ocGrabber(stream, video, onFrame, opts) {
         g.frames++; g.src = m.src; g.fmt = m.fmt; if (m.seen != null) g.seen = m.seen; if (m.dropped != null) g.dropped = m.dropped;
         if (g.t0 === null) g.t0 = m.t; g.tLast = m.t;
         if (m.ms != null) g.ms = g.ms === null ? m.ms : +(g.ms * 0.95 + m.ms * 0.05).toFixed(1);
-        onFrame(m.t, { w: m.w, h: m.h, data: new Uint8Array(m.data), norm: 255 });
+        onFrame(m.t, { w: m.w, h: m.h, data: new Uint8Array(m.data), norm: 255 }, m.wall);   // wall: Date.now() when the worker had the frame in hand — the overlay's age is measured from it
       };
       w.onerror = (ev) => { g.error = String((ev && ev.message) || "grab worker failed"); if (opts.onError) opts.onError(g.error); };
       w.postMessage({ readable: proc.readable, targetW, pull: !!opts.pull }, [proc.readable]);
@@ -249,7 +270,7 @@ function ocGrabber(stream, video, onFrame, opts) {
     const img = toLum(ctx, W, H);
     g.frames++; g.seen++; if (g.t0 === null) g.t0 = t; g.tLast = t;
     g.ms = g.ms === null ? +(performance.now() - tA).toFixed(1) : +(g.ms * 0.95 + (performance.now() - tA) * 0.05).toFixed(1);
-    onFrame(t, img);
+    onFrame(t, img, Date.now());
     if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(grab); else requestAnimationFrame(grab);
   };
   if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(grab); else requestAnimationFrame(grab);
@@ -285,15 +306,19 @@ $("startBtn").onclick = async () => {
 };
 $("stopBtn").onclick = () => { stopAll(); setStatus("stopped", ""); };
 async function stopAll() {
-  running = false; trackH = null;
+  running = false; trackH = null; latest = null; asked = false;
+  if (askTimer) { clearTimeout(askTimer); askTimer = null; }
+  if (gateTimer) { clearTimeout(gateTimer); gateTimer = null; }
   if (grabber) { try { grabber.stop(); } catch (e) {} grabber = null; }
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   if (heartbeat) { clearInterval(heartbeat); heartbeat = null; }
   $("stopBtn").disabled = true; $("snapBtn").disabled = true;
 }
 
-/* ---------- the loop: one frame at a time, pulled when the last is done, at most ten a second ---------- */
+/* ---------- the loop: one frame at a time, asked for so that it lands as the last analysis ends ---------- */
 let latest = null, busy = false, lastRun = 0, heartbeat = null;
+let asked = false, askTimer = null, gateTimer = null, droppedStale = false;   // pull mode: one request outstanding at a time
+let lastRenderAt = 0, lastShown = null, ageMean = null;
 const roll = [];                 // the rolling window of readings
 let lastReading = null, lastImg = null, bestSharp = 0, bestSharpAt = 0, analyses = 0, msSum = 0;
 let trackH = null, trackMissing = -1, lastDetectAt = 0, lastSearch = null;   // the tracker's pose (and which model corner it lacks), the last full search's marks
@@ -301,15 +326,47 @@ let lastRings = null, lastRingsAt = -1e9;
 window.ocSlowMs = 0;             // the selftest's drag: a busy-wait after each analysis, to prove the loop keeps up however slow
 function startLoop(stream, v) {
   running = true; roll.length = 0; bestSharp = 0; analyses = 0; msSum = 0; trackH = null; lastSearch = null; lastRings = null; lastRingsAt = -1e9;
-  grabber = ocGrabber(stream, v, (t, img) => { latest = { t, img }; schedule(); }, { targetW: AW, pull: true, onError: err => setStatus("grab worker: " + err, "bad") });
+  latest = null; droppedStale = false; ageMean = null; lastShown = null; lastRenderAt = 0; lastRun = 0;
+  if (askTimer) { clearTimeout(askTimer); askTimer = null; }
+  if (gateTimer) { clearTimeout(gateTimer); gateTimer = null; }
+  grabber = ocGrabber(stream, v, (t, img, wall) => { asked = false; latest = { t, img, wall: wall || Date.now() }; schedule(); }, { targetW: AW, pull: true, onError: err => setStatus("grab worker: " + err, "bad") });
+  asked = !!grabber.pull;        // the worker posts its first frame unasked
   heartbeat = setInterval(postHeartbeat, 2000);
+}
+/* The lead: how long a frame takes to reach the page once asked for — the
+   wait for the camera's next frame (half a period on average) plus the
+   worker's copy and luma. A request made this far before an analysis ends
+   lands as it ends. */
+function leadMs() {
+  const g = grabber, fps = +camRate() || 60;
+  return (g && g.ms != null ? g.ms : 17) + 500 / fps + 2;
+}
+/* Ask the worker for one frame — now, or after `delay` ms; one request
+   outstanding at a time. postMessage is delivered whatever the page is
+   doing, so an ask at the start of an analysis overlaps the worker's wait
+   and copy with it; a timer only fires once the page is idle. */
+function askNext(delay) {
+  const g = grabber;
+  if (!running || !g || !g.pull || asked) return;
+  if (askTimer) { clearTimeout(askTimer); askTimer = null; }
+  const ask = () => { askTimer = null; if (running && grabber === g && !asked) { asked = true; g.next(); } };
+  if (delay > 0) askTimer = setTimeout(ask, delay); else ask();
 }
 function schedule() {
   if (!running || busy || !latest) return;
   const now = performance.now();
-  if (!(grabber && grabber.pull) && now - lastRun < CADENCE_MS) { setTimeout(schedule, CADENCE_MS - (now - lastRun)); return; }   // the canvas path paces itself here; the pull path paces by asking late
-  busy = true; lastRun = now;
+  const pull = !!(grabber && grabber.pull);
+  // the pace: a track held is a few milliseconds a frame and may run at the tracker's cadence; a search, at the search's
+  const cheap = !!trackH && now - lastDetectAt < REDETECT_MS;
+  const cadence = cheap ? TRACK_CADENCE_MS : CADENCE_MS;
+  if (now - lastRun < cadence) { if (!gateTimer) gateTimer = setTimeout(() => { gateTimer = null; schedule(); }, cadence - (now - lastRun)); return; }
   const fr = latest; latest = null;
+  // A frame that waited behind a slow analysis — a track lost mid-flight, a full search — is stale: analysed, it would
+  // draw the overlay where the plate WAS. Drop it and ask for a fresh one; never two in a row, so a slow grab still reads.
+  if (pull && !droppedStale && Date.now() - fr.wall > leadMs() + STALE_MS) { droppedStale = true; askNext(0); return; }
+  droppedStale = false;
+  busy = true; lastRun = now;
+  if (pull && cheap) askNext(0);   // ask now: the worker's wait and copy overlap this analysis, and the frame lands as it ends
   try {
     const r = analyze(fr.img, fr.t);
     r.wall = +(now / 1000).toFixed(3);
@@ -317,15 +374,17 @@ function schedule() {
     analyses++; msSum += r.ms;
     roll.push(r); while (roll.length > HIST) roll.shift();
     draw(r, fr.img);
-    render(r);
+    // the panel: at most ten times a second, and at once when the lock's state changes
+    const shown = (r.method || "none") + "/" + (r.partial ? r.missing : "") + "/" + r.grade;
+    if (shown !== lastShown || performance.now() - lastRenderAt >= PANEL_MS) { render(r); lastShown = shown; lastRenderAt = performance.now(); }
+    // the overlay's age: from the frame in the worker's hands to this reading drawn
+    r.age_ms = Math.max(0, Date.now() - fr.wall);
+    ageMean = ageMean === null ? r.age_ms : ageMean * 0.9 + r.age_ms * 0.1;
     if (window.ocSlowMs > 0) { const until = performance.now() + window.ocSlowMs; while (performance.now() < until) { /* drag */ } }
   } catch (e) { setStatus("analysis failed: " + e.message, "bad"); console.error(e); }
   busy = false;
-  if (grabber && grabber.pull) {
-    const wait = Math.max(0, CADENCE_MS - (performance.now() - now));
-    const g = grabber;
-    setTimeout(() => { if (running && grabber === g) g.next(); }, wait);
-  } else if (latest) schedule();
+  if (latest) schedule();   // the frame asked for ahead has landed: straight on (or the gate holds it to the cadence)
+  else if (pull && !asked) askNext(Math.max(0, cadence - (performance.now() - now) - leadMs()));   // after a search: timed to land at the cadence, fresh
 }
 
 /* ---------- the analysis: registration, then the pose read off the homography ---------- */
@@ -347,13 +406,16 @@ function analyze(img, tCam) {
   if (trackH && t0 - lastDetectAt < REDETECT_MS) track();
   // 2. the full search: every corner-like mark, then the constellation, then three corners and the centre
   if (!Hm) {
+    const held = !!trackH;   // a re-search while a track holds: the track already sees the plate at this scale
     let cands = OC.saddle.detect(img, { upscale: false });
     let con = OC.saddle.constellation(cands, PROFILE, img, {});
     // The rung on the solve, as saddle.solve takes it: the centre target and
     // the odd ring crossing are candidates too, so a native count of four can
     // be three corners and junk. When the native set does not solve, take the
-    // 2× rung and keep its set if it found more.
-    if (!con && cands.length) {
+    // 2× rung and keep its set if it found more — unless a track holds: the
+    // rung costs 300–500 ms, which would freeze the overlay for a plate the
+    // tracker is reading, and the track resumes below when the search fails.
+    if (!con && cands.length && !held) {
       const up = OC.saddle.detectUpscaled(img, {});
       if (up && up.length > cands.length) { cands = up; con = OC.saddle.constellation(cands, PROFILE, img, {}); }
     }
@@ -710,6 +772,9 @@ function rolling() {
     o.fid_mean = +mf.toFixed(1); o.fid_sd = +Math.sqrt(sad.reduce((s, x) => s + (x.fid - mf) ** 2, 0) / sad.length).toFixed(2);
   }
   if (n >= 2 && roll[n - 1].t != null && roll[0].t != null) o.behind_s = +Math.max(0, (roll[n - 1].wall - roll[0].wall) - (roll[n - 1].t - roll[0].t)).toFixed(2);   // wall time elapsed beyond camera time elapsed: the lag a backlog would show
+  const ages = roll.map(x => x.age_ms).filter(a => a != null);
+  if (ages.length) { o.age_mean_ms = Math.round(ages.reduce((s, a) => s + a, 0) / ages.length); o.age_max_ms = Math.max(...ages); }   // the overlay's lag over the window
+  if (n >= 2) o.period_ms = Math.round((roll[n - 1].wall - roll[0].wall) * 1000 / (n - 1));   // between readings
   return o;
 }
 function render(r) {
@@ -739,7 +804,8 @@ function render(r) {
   if (r.sharp !== undefined) rows.push(["sharpness", r.sharp + (r.sharp_best !== undefined ? " · best " + r.sharp_best + " (15 s hold)" : "")]);
   if (r.exposure) rows.push(["exposure", "p2 " + r.exposure.p2 + " · p50 " + r.exposure.p50 + " · p98 " + r.exposure.p98 + (r.exposure.clipHi ? " · CLIPS" : "") + (r.exposure.clipLo ? " · CRUSHES" : "")]);
   if (ro) rows.push(["last " + ro.n, "saddle lock " + Math.round(ro.lock_rate * 100) + "% (" + ro.partial + " partial) · rings " + Math.round(ro.rings_rate * 100) + "%" + (ro.jitter_px !== undefined ? " · jitter " + ro.jitter_px + " px · fid " + ro.fid_mean + " ± " + ro.fid_sd : "") + (ro.behind_s > 0.5 ? " · BEHIND " + ro.behind_s + " s" : "")]);
-  rows.push(["analysis", r.w + "×" + r.h + " · " + r.ms + " ms (mean " + (analyses ? (msSum / analyses).toFixed(0) : "—") + ")" + (grabber ? " · grab " + grabber.mode + (grabber.pull ? " pull" : "") + (grabber.ms != null ? " " + grabber.ms + " ms" : "") + " · camera " + camRate() + " fps · analysed " + grabber.frames + (grabber.dropped ? " · dropped " + grabber.dropped : "") : "")]);
+  rows.push(["analysis", r.w + "×" + r.h + " · " + r.ms + " ms (mean " + (analyses ? (msSum / analyses).toFixed(0) : "—") + ")" + (ro && ro.period_ms ? " · a reading every " + ro.period_ms + " ms" : "") + (grabber ? " · grab " + grabber.mode + (grabber.pull ? " pull" : "") + (grabber.ms != null ? " " + grabber.ms + " ms" : "") + " · camera " + camRate() + " fps · analysed " + grabber.frames + (grabber.dropped ? " · dropped " + grabber.dropped : "") : "")]);
+  if (ro && ro.age_mean_ms != null) rows.push(["overlay lag", ro.age_mean_ms + " ms behind the camera on average over the last " + ro.n + " (worst " + ro.age_max_ms + ")" + (ageMean !== null ? " · now " + Math.round(ageMean) : "") + " — from the frame in the worker's hands to the reading drawn"]);
   $("kv").innerHTML = rows.map(([k, v]) => "<tr><td>" + esc(k) + "</td><td>" + esc(v) + "</td></tr>").join("");
 }
 function camRate() { return grabber && grabber.seen > 1 && grabber.tLast > grabber.t0 ? ((grabber.seen - 1) / (grabber.tLast - grabber.t0)).toFixed(1) : "—"; }
@@ -752,7 +818,7 @@ function bodyOf(extra) {
     page: "align", stamp: new Date().toISOString(), analysis_w: AW, fid_band: FID_BAND, plate: $("m_code").value,
     camera: camInfo, grab: grabber ? { mode: grabber.mode, pull: grabber.pull, analysed: grabber.frames, seen: grabber.seen, dropped: grabber.dropped, camera_fps: +camRate() || undefined, src: grabber.src, fmt: grabber.fmt, ms: grabber.ms, error: grabber.error || undefined } : undefined,
     last: lastReading, last_search: lastSearch, rolling: rolling(),
-    history: roll.slice(-20).map(x => ({ t: x.t, wall: x.wall, method: x.method, tracked: x.tracked, partial: x.partial, missing: x.missing, center: x.center, fid: x.fid, grade: x.grade, sharp: x.sharp, ms: x.ms }))
+    history: roll.slice(-20).map(x => ({ t: x.t, wall: x.wall, method: x.method, tracked: x.tracked, partial: x.partial, missing: x.missing, center: x.center, fid: x.fid, grade: x.grade, sharp: x.sharp, ms: x.ms, age_ms: x.age_ms }))
   }, extra || {});
 }
 async function postHeartbeat() {
@@ -789,8 +855,9 @@ $("snapBtn").onclick = async () => {
    of a third of a second per analysis, during which the frames analysed
    must keep up with the camera's clock and the worker must be dropping
    the frames nobody asked for — and then at full speed with the tracker
-   carrying frames between searches; and the heartbeat must post. Posts
-   align-selftest.json. */
+   carrying frames between searches, readings at least every 90 ms and the
+   overlay under 120 ms behind the camera; and the heartbeat must post.
+   Posts align-selftest.json. */
 if (q.get("selftest")) {
   window.addEventListener("load", async () => {
     const asserts = [], info = {};
@@ -859,9 +926,13 @@ if (q.get("selftest")) {
       const span = (list) => list.length >= 2 ? { cam: +(list[list.length - 1].t - list[0].t).toFixed(2), wall: +(list[list.length - 1].wall - list[0].wall).toFixed(2) } : null;
       const sD = span(dragged);
       const free = all.slice(dragged.length);
-      info.live = { grab: grabMode, dragged: { readings: dragged.length, span: sD, ms: dragged.map(x => x.ms), grab: gDrag }, free: { readings: free.length, locks: free.filter(x => x.method === "saddles").length, tracked: free.filter(x => x.tracked).length }, grab_end: gEnd };
+      const ages = free.map(x => x.age_ms).filter(a => a != null);
+      const ageFree = ages.length ? Math.round(ages.reduce((s, a) => s + a, 0) / ages.length) : null;
+      const periodFree = free.length >= 2 ? Math.round((free[free.length - 1].wall - free[0].wall) * 1000 / (free.length - 1)) : null;
+      info.live = { grab: grabMode, dragged: { readings: dragged.length, span: sD, ms: dragged.map(x => x.ms), grab: gDrag }, free: { readings: free.length, locks: free.filter(x => x.method === "saddles").length, tracked: free.filter(x => x.tracked).length, period_ms: periodFree, age_ms: { mean: ageFree, max: ages.length ? Math.max(...ages) : null }, ms: free.map(x => x.ms) }, grab_end: gEnd };
       ok("the dragged live loop keeps up with the camera's clock (the frames analysed span ≥ 70% of the wall time) and the worker drops the frames nobody asked for", dragged.length >= 3 && sD && sD.cam >= 0.7 * sD.wall && (grabMode !== "worker" || (gEnd && gEnd.dropped > 0)), JSON.stringify({ readings: dragged.length, span: sD, grab: gDrag, grab_end: gEnd }));
       ok("the free live loop produced ≥ 6 readings in 1.6 s, most of them saddle locks, with the tracker carrying frames between searches", free.length >= 6 && free.filter(x => x.method === "saddles").length >= 0.8 * free.length && free.filter(x => x.tracked).length >= 1, free.length + " readings, " + free.filter(x => x.method === "saddles").length + " locks, " + free.filter(x => x.tracked).length + " tracked, grab " + grabMode);
+      ok("the free live loop follows the camera: a reading at least every 90 ms on average, and the overlay under 120 ms behind the camera on average (from the frame in the worker's hands to the reading drawn)", periodFree !== null && periodFree <= 90 && ageFree !== null && ageFree < 120, "period " + periodFree + " ms, age mean " + ageFree + " max " + (ages.length ? Math.max(...ages) : null) + " ms over " + free.length + " readings");
       ok("the heartbeat posts to results/align.json", posted, posted ? "HTTP ok" : "post failed");
     } catch (e) { ok("selftest ran", false, String(e.stack || e).slice(0, 600)); }
     const fails = asserts.filter(a => !a.ok).length;

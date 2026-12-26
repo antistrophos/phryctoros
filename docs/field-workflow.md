@@ -191,8 +191,17 @@ detector.
 
 The sight asks the camera for one frame at a time and drops the
 rest at the source, so what it shows is never older than the frame it last
-analysed, however slow a search. The emitter's content is never read, so the
-rings may spin or stand still. The heartbeat posts to `results/align.json` every two seconds;
+analysed, however slow a search. While a track holds it asks for the next
+frame as each analysis starts, so the camera's wait and the worker's copy
+overlap the analysis and readings come up to twenty-five times a second; a
+frame that waited behind a slow search is dropped for a fresh one; and the
+two-second re-search does not take the slow 2× rung while a track holds.
+The panel's overlay-lag row measures how far the drawn marks run behind the
+camera — from the frame in the worker's hands to the reading drawn — so the
+lag is a number rather than a feeling: tens of milliseconds with a track
+held (the first build sat about a tenth of a second behind on average, and
+froze for the re-search). The emitter's content is never read, so the rings
+may spin or stand still. The heartbeat posts to `results/align.json` every two seconds;
 **Snapshot** posts the reading with the frame's luma to
 `results/align-<stamp>.json`, so a reader without the camera can see what the
 camera saw. `?fid=lo-hi` sets the size band, `?w=` the analysis width (640,

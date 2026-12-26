@@ -12,9 +12,12 @@
 
    Messages in:  { readable, targetW, pull } — start; { next: true } — in
    pull mode, the request for one frame; { stop: true } — end.
-   Messages out: { t, w, h, data, fmt, n, seen, dropped } per frame (t in
-   seconds, from the frame's timestamp; seen = frames read from the track,
-   dropped = frames closed unposted), or { error }.
+   Messages out: { t, w, h, data, fmt, n, seen, dropped, ms, wall } per
+   frame (t in seconds, from the frame's timestamp; seen = frames read from
+   the track, dropped = frames closed unposted; ms = this frame's copy and
+   luma cost; wall = Date.now() when the frame was in hand, a clock the page
+   shares, so the page can measure how far its overlay runs behind the
+   camera), or { error }.
 
    PULL MODE (2026-12-25, the sight): a consumer slower than the camera
    cannot be left to queue every posted frame — a page analysing at one
@@ -83,7 +86,7 @@ self.onmessage = async (ev) => {
       if (pull && !wanted) { dropped++; frame.close(); continue; }
       if (pull) wanted = false;
       try {
-        const tA = performance.now();
+        const tA = performance.now(), wall = Date.now();
         const vr = frame.visibleRect;
         const W = vr ? vr.width : frame.codedWidth, H = vr ? vr.height : frame.codedHeight;
         const size = frame.allocationSize();
@@ -94,7 +97,7 @@ self.onmessage = async (ev) => {
         n++;
         // ms: this frame's copy + luma cost — the worker's own receipt, so a
         // run says whether 60 fps was within reach of this machine
-        self.postMessage({ t, w: out.w, h: out.h, data: out.data.buffer, fmt: frame.format, src: W + "×" + H, n, seen, dropped, ms: +(performance.now() - tA).toFixed(1) }, [out.data.buffer]);
+        self.postMessage({ t, w: out.w, h: out.h, data: out.data.buffer, fmt: frame.format, src: W + "×" + H, n, seen, dropped, ms: +(performance.now() - tA).toFixed(1), wall }, [out.data.buffer]);
       } finally { frame.close(); }
     }
   } catch (e) {
