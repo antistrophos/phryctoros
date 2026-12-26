@@ -40,7 +40,7 @@ Built and covered by the suites:
   fifth point, and any three corners and the center hold the pose when one
   corner is lost. On the keyed plates (`a42qx`, `a44qx`) the upper-left mark
   breaks the quarter-turn symmetry, so the plate's orientation reads in full
-  and a mirrored capture can be told. A three-section center target marks the
+  and a mirrored capture is told and flipped before decoding. A three-section center target marks the
   designated tile of an array by its shape.
 - **The beacon** — chunked framing with a whitening rotor, a fast identity tag,
   and a lease that binds, holds, and releases an emitter's identity.

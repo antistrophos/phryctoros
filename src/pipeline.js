@@ -1,7 +1,9 @@
 /* pipeline.js — the decoder pipeline, stages 1–8 + scoring, per emitter.
    Multi-emitter is structural: registration returns a LIST and the
    pipeline decodes each. Mirror parity is applied ONCE, to the frame, before
-   registration (C9 — config flag, never auto-detected). */
+   registration (C9: the flag rules where it is set; left unset, a KEYED
+   plate declares its own handedness and the frames follow — ruled
+   2026-12-26; an unkeyed plate still takes the flag alone). */
 (function (global) {
   "use strict";
 
@@ -13,7 +15,9 @@
   var ARC_PITCH_PX = 2.4;
 
   /* frames: [{ f, img }] — f is the capture/emission frame index.
-     opts: { mirror: {receive}, aligned, staticCamera (default true), maxEmitters } */
+     opts: { mirror: {receive}, aligned, staticCamera (default true), maxEmitters,
+             diag (true: the beacon row carries every look's spectral receipt
+             and the per-frame centre; "all": every ring does) } */
   function decodeSequence(frames, profile, opts) {
     opts = opts || {};
     var register = dep("register"), sample = dep("sample"), transform = dep("transform"),
@@ -23,27 +27,51 @@
     // result.timings — the CPU map (where a phone's decode time goes).
     var T = opts.timing ? { register: 0, conic: 0, solve: 0, sample: 0, dft: 0, rowtime: 0, track: 0, align: 0, demod: 0, samples: 0, downstreams: 0 } : null;
     var tnow = (typeof performance !== "undefined" && performance.now) ? function () { return performance.now(); } : function () { return Date.now(); };
-    var work = frames;
-    if (opts.mirror && opts.mirror.receive)
-      work = frames.map(function (fr) { return { f: fr.f, img: degrade.flipH(fr.img) }; });
+    // THE MIRROR (C9, as ruled 2026-12-26). A mirror in the path — a front
+    // camera, a reflection — reverses the frame's handedness, and a mirrored
+    // frame decodes to nothing: registration winds backwards and every
+    // symbol direction reverses. The parity is applied ONCE, to the frame,
+    // before registration. mirror.receive true flips every frame, false
+    // flips none. Left unset, a KEYED plate decides: its eighth-turned mark
+    // makes the plate chiral, so the saddle solve, asked for the mirror read,
+    // tells a mirrored capture from an upright one (saddle.js — the reversed
+    // winding is tried too and the lock says mirrored). When the first
+    // registration reads MIRRORED the frames are flipped and registration
+    // runs again on them; the result carries mirrored: true so a driver can
+    // hold the flag for the windows that follow (a pose prior or tile hints
+    // it feeds back are in flipped coordinates). An unkeyed plate is achiral
+    // — nothing in the frame says which way it winds — so there the flag
+    // alone decides, as it always has, and the receiver never guesses.
+    var mirrorMode = opts.mirror ? opts.mirror.receive : undefined;
+    var flipAll = function (frs) { return frs.map(function (fr) { return { f: fr.f, img: degrade.flipH(fr.img) }; }); };
+    var work = mirrorMode === true ? flipAll(frames) : frames;
+    var mirrorRead = mirrorMode !== true && mirrorMode !== false &&
+                     !!(profile.plate && profile.plate.corner_style === "quadrant") &&
+                     dep("saddle").keyedCorner(profile) >= 0;
+    var mirrored = mirrorMode === true ? true : undefined;
 
     // Group capture frames by EMISSION index f. A 30 fps capture of the 15 fps
     // emission delivers ~2 candidates per emission frame; the tear (field-clip-2)
     // corrupts at most one of them, and each annulus later SELECTS its cleanest
     // candidate by spectral residual. Cap 3 candidates (60 fps recordings).
-    var groups = [], byF = {};
-    for (var wi = 0; wi < work.length; wi++) {
-      var fr2 = work[wi];
-      var g = byF[fr2.f];
-      if (!g) { g = { f: fr2.f, imgs: [] }; byF[fr2.f] = g; groups.push(g); }
-      if (g.imgs.length < 3) g.imgs.push(fr2.img);
-    }
+    var groupFrames = function (frs) {
+      var gs = [], byF = {};
+      for (var wi = 0; wi < frs.length; wi++) {
+        var fr2 = frs[wi];
+        var g = byF[fr2.f];
+        if (!g) { g = { f: fr2.f, imgs: [] }; byF[fr2.f] = g; gs.push(g); }
+        if (g.imgs.length < 3) g.imgs.push(fr2.img);
+      }
+      return gs;
+    };
+    var groups = groupFrames(work);
 
     // Registration anchors at the FIRST group where it succeeds — captures routinely
     // begin on a dead screen (the emitter's countdown freeze, or pre-framing wobble).
     // opts.registerOn: an alternate (already parity-corrected) frame to register on —
     // harness-only isolation of annulus degradation from registration death.
-    var regOpts = { profile: profile, maxEmitters: opts.maxEmitters };
+    var regOpts = { profile: profile, maxEmitters: opts.maxEmitters,
+                    saddleOpts: mirrorRead ? { mirror: "read" } : undefined };
     var reg = null, regFrame = 0;
     var tReg = T && tnow();
     if (opts.regPrior && opts.regPrior.length) {
@@ -68,17 +96,35 @@
       // candidates (registration is the expensive stage — never per-frame);
       // stop early the moment the declared count is met. Untiled behavior
       // unchanged: first hit wins on the same spread.
-      var wantN = profile.plate ? (profile.tiling || 1) : 1;
-      var triesN = Math.min(groups.length, wantN > 1 ? 8 : groups.length);
-      for (var rt2 = 0; rt2 < triesN; rt2++) {
-        var rf = wantN > 1 ? Math.min(groups.length - 1, Math.floor(rt2 * groups.length / triesN)) : rt2;
-        var rTry = register.registerAll(groups[rf].imgs[0], regOpts);
-        if (rTry.emitters.length > (reg ? reg.emitters.length : 0)) { reg = rTry; regFrame = rf; }
-        if (reg && reg.emitters.length >= wantN) break;
+      var registerSpread = function (gs) {
+        var bestR = null, bestF = 0;
+        var wantN = profile.plate ? (profile.tiling || 1) : 1;
+        var triesN = Math.min(gs.length, wantN > 1 ? 8 : gs.length);
+        for (var rt2 = 0; rt2 < triesN; rt2++) {
+          var rf = wantN > 1 ? Math.min(gs.length - 1, Math.floor(rt2 * gs.length / triesN)) : rt2;
+          var rTry = register.registerAll(gs[rf].imgs[0], regOpts);
+          if (rTry.emitters.length > (bestR ? bestR.emitters.length : 0)) { bestR = rTry; bestF = rf; }
+          if (bestR && bestR.emitters.length >= wantN) break;
+        }
+        return { reg: bestR, regFrame: bestF };
+      };
+      var rs = registerSpread(groups);
+      reg = rs.reg; regFrame = rs.regFrame;
+      // The keyed plate read MIRRORED: flip every frame and register again
+      // on the flipped set (the mirror read stays on; an upright read is
+      // what the flipped frames should now give). A flipped set that
+      // registers nothing keeps the first read — the mirrored frames then
+      // decode as they would have, which is to say not at all.
+      if (mirrorRead && reg && reg.emitters.some(function (emM) { return emM.mirrored === true; })) {
+        var workM = flipAll(frames), groupsM = groupFrames(workM);
+        var rsM = registerSpread(groupsM);
+        if (rsM.reg && rsM.reg.emitters.length) {
+          work = workM; groups = groupsM; reg = rsM.reg; regFrame = rsM.regFrame; mirrored = true;
+        }
       }
     }
     if (!reg || !reg.emitters.length)
-      return { error: "no emitter found in any frame", frames: work.length, emitters: [] };
+      return { error: "no emitter found in any frame", frames: work.length, emitters: [], mirrored: mirrored };
     if (T) T.register += tnow() - tReg;
     var emitters = reg.emitters.slice(0, opts.maxEmitters || 4);
 
@@ -381,6 +427,38 @@
           contrastAct += best.contrast;
           series.push({ f: groups[i].f, spec: best.spec, rRaw: best.rRaw, H: tracksH[emIdx].Hs[i] });
         }
+        // THE DIAGNOSTIC DUMP (opts.diag; the beacon investigation,
+        // 2026-12-26). The verdict rows say THAT a window's symbols failed,
+        // never why: the raw measurements behind them are gone by the time
+        // the row is written. With opts.diag the row also carries every
+        // camera look's spectral receipt per emission frame — the noise
+        // sigma the selection ranked by, the harmonics' magnitudes and
+        // phases, which look the row kept — and the per-frame registration
+        // centre, so a no-lock window can be re-decoded offline from what
+        // the camera actually delivered (a temporal blend of two emission
+        // frames, a slipped look, a wandering centre) instead of inferred.
+        // Beacon rows only, unless opts.diag === "all". Nothing here
+        // changes a decode; the pre-repair spectra are what is recorded.
+        var diagRow = null;
+        if (opts.diag && (a.beacon || opts.diag === "all")) {
+          var gD = dep("geom");
+          diagRow = { frames: [], pick: [], looks: [], centres: [] };
+          for (var di = 0; di < groups.length; di++) {
+            var cd = candsPerGroup[di] || [];
+            var pk = -1;
+            for (var dj = 0; dj < cd.length; dj++) if (pk < 0 || cd[dj].sigma < cd[pk].sigma) pk = dj;
+            diagRow.frames.push(groups[di].f);
+            diagRow.pick.push(pk);
+            diagRow.looks.push(cd.map(function (c) {
+              return { s: round4(c.sigma), c: round3(c.contrast),
+                       m: a.boundary.harmonics.map(function (k) { return round4(c.spec.mag[k]); }),
+                       a: a.boundary.harmonics.map(function (k) { return round3(c.spec.arg[k]); }) };
+            }));
+            var Hd = tracksH[emIdx].Hs[di];
+            var cD = Hd ? gD.applyH(Hd, 0, 0) : null;
+            diagRow.centres.push(cD ? [round3(cD[0]), round3(cD[1])] : null);
+          }
+        }
         var activeN = firstValidIdx >= 0 ? groups.length - firstValidIdx : 0;
         var meanContrast = valid ? contrastAct / valid : 0;
         var present = firstValidIdx >= 0 && valid >= activeN * 0.6 && meanContrast > 0.02;
@@ -540,6 +618,7 @@
                      phi: a.beacon ? Array.from(track.phi) : undefined,
                      phiFirstValid: a.beacon ? track.firstValid : undefined,
                      phiMeanMag: a.beacon ? track.meanMag : undefined,
+                     diag: diagRow || undefined,
                      chunkSweep: sweep && sweep.passes ? sweep.chunks : undefined,
                      chunkSweepPasses: sweep ? sweep.passes : undefined,
                      tagSeen: sweep && sweep.tagSeen != null ? ("0000" + (sweep.tagSeen >>> 0).toString(16)).slice(-4) : undefined,
@@ -601,6 +680,7 @@
               contrast: round3(meanContrast), validFrames: valid, snr_db: snrBk,
               // the stream's raw material (phase B) — see the no-lock row
               phi: Array.from(track.phi), phiFirstValid: track.firstValid, phiMeanMag: track.meanMag,
+              diag: diagRow || undefined,
               carrierRatio: carrierRatio, alignMethod: align.method || "preamble",
               alignOffset: align.offset, alignLag: align.lag,
               framing: align.framing || "frame",
@@ -649,7 +729,8 @@
               dropletsPassed: col.passed.length, dropletsTried: col.tried,
               droplets: col.passed.map(function (d) { return { c: d.c, hex: toHex(d.bytes) }; }),
               _droplets: col.passed,
-              snr_db: snr, tear: tearBrief(tearX)
+              snr_db: snr, tear: tearBrief(tearX),
+              diag: diagRow || undefined
             };
           }
 
@@ -820,6 +901,7 @@
 
     return { emitters: results, emitterCount: emitters.length, regFrame: regFrame,
              designatedTile: designatedIdx >= 0 ? designatedIdx : undefined, pooled: pooled,
+             mirrored: mirrored,   // true when the frames were flipped before registration (the flag, or the keyed plate's read)
              timings: T || undefined };
   }
 
@@ -904,6 +986,7 @@
   }
 
   function round3(x) { return Math.round(x * 1000) / 1000; }
+  function round4(x) { return Math.round(x * 10000) / 10000; }
   function round1(x) { return Math.round(x * 10) / 10; }
 
   var API = { decodeSequence: decodeSequence, decodeV3Auto: decodeV3Auto, placeByHints: placeByHints };

@@ -147,8 +147,9 @@
     var BL = cross > 0 ? P2 : P1;
     var chirality = 1;
     // (If both assignments were negative the frame is mirrored — registration still
-    // returns a homography; C9 says the flip is CONFIG, never auto-detected. The
-    // pipeline flips the frame before registration when mirror.receive is set.)
+    // returns a homography; the finder path never reads handedness (C9). The
+    // pipeline flips the frame before registration when mirror.receive is set,
+    // or when a keyed plate's saddle read says mirrored — ruled 2026-12-26.)
     var D = { x: TR2.x + BL.x - A.x, y: TR2.y + BL.y - A.y };
     var H = G().homographyFromPoints(
       [[-FC, -FC], [FC, -FC], [-FC, FC], [FC, FC]],
@@ -220,7 +221,8 @@
           coefficient IS the centering error (F5b's diagnostic becomes the
           corrector), and the mean radius calibrates scale.
      Rotation is deliberately unresolved: DPSK differencing absorbs a constant
-     roll, so the similarity H uses rotation 0. Mirror stays config (C9).
+     roll, so the similarity H uses rotation 0. Mirror stays config here (C9:
+     the ring fit cannot read handedness; only a keyed plate's saddles can).
      Limitation: the outer ring must lie mostly in frame. */
 
   function SAMP() { return (typeof module !== "undefined" && module.exports) ? require("./sample.js") : global.OC.sample; }
@@ -515,7 +517,7 @@
           corners: { TL: mkS(-FC, -FC), TR: mkS(FC, -FC), BL: mkS(-FC, FC) },
           method: "saddles", partial: sres.partial ? true : undefined, missing: sres.partial ? sres.missing : undefined,
           used: sres.partial ? 3 : (sres.used || 4),            // 5 when the centre target joined the solve (2026-12-25)
-          mirrored: sres.mirrored === true ? true : undefined,   // only ever set when a caller asked the keyed plate for its handedness (saddleOpts.mirror "read"); the pipeline never does — C9
+          mirrored: sres.mirrored === true ? true : undefined,   // only ever set when a caller asked the keyed plate for its handedness (saddleOpts.mirror "read"): the sight, and the pipeline with its mirror flag unset (C9 as ruled 2026-12-26)
           timingScore: sres.bandContrast, structureScore: 1 - sres.phiErr / 0.7
         };
       };

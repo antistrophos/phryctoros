@@ -52,7 +52,13 @@
   }
 
   function flipH(img) {
-    var out = { w: img.w, h: img.h, data: new Float32Array(img.w * img.h) };
+    // The flip keeps the frame's own sample type and its norm: a camera frame
+    // is Uint8 with norm 255, and every contrast gate downstream divides by
+    // img.norm (sample.js, saddle.js) — a Float32 copy without it read a
+    // 0–255 frame as 0–1 and failed every gate. (Found 2026-12-26 when the
+    // pipeline began flipping camera frames on the keyed plate's word.)
+    var out = { w: img.w, h: img.h, data: new img.data.constructor(img.w * img.h) };
+    if (img.norm !== undefined) out.norm = img.norm;
     for (var y = 0; y < img.h; y++)
       for (var x = 0; x < img.w; x++)
         out.data[y * img.w + x] = img.data[y * img.w + (img.w - 1 - x)];

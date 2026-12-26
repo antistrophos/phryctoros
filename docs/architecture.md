@@ -321,7 +321,7 @@ The original spec's hard constraints on the deployment environment.
 | C6 | Global-shutter phone cameras exist: never depend on rolling-shutter behavior. |
 | C7 | Visible light only in practice: near-infrared is never required. |
 | C8 | The decoder is plain JavaScript: no WASM and no libraries. |
-| C9 | A mirror flips handedness. The receiver is told through a configuration flag and never guesses. |
+| C9 | A mirror flips handedness. A keyed plate declares its own: the receiver reads the key mark's winding at registration and flips the frames of a mirrored capture before decoding (ruled 2026-12-26). An unkeyed plate is achiral, so there the configuration flag decides and the receiver never guesses. |
 | C10 | Front and rear cameras are different instruments: measure each separately. |
 | C11 | People can see the emission, so photosensitivity limits its parameters (see F1). |
 
@@ -356,6 +356,7 @@ The findings of the spec's first review.
 | v4 clause 2′ | 2026-08-28 | The bullseye and the breaker retire into a three-section center target; the designated tile carries the inverted variant. |
 | v4 clause 3 | 2026-08-28 | The geometry change: quiet zone to 0.70, band A's inner edge to 0.95, and the control amplitude budget to 0.090, behind family byte 4. |
 | v4 clause 4 | 2026-08-29 | The training window. Its content was refuted — a droplet's CRC binds its slot to its position in the stream — so freeze 0 is the standing posture instead. |
-| the keyed corner | 2026-12-25 | On the keyed plates (`a42qx`, `a44qx`) the upper-left corner mark is turned an eighth, its dark lobes along the plate's horizontal, so the four marks are no longer alike under a quarter turn or a mirror: registration carries the plate's own labelling, roll reads in full, and a mirrored capture can be told. The centre target joins every pose as a fifth point. The receiver still takes handedness from its configuration (C9); the sight reads it from the plate and reports. |
+| the keyed corner | 2026-12-25 | On the keyed plates (`a42qx`, `a44qx`) the upper-left corner mark is turned an eighth, its dark lobes along the plate's horizontal, so the four marks are no longer alike under a quarter turn or a mirror: registration carries the plate's own labelling, roll reads in full, and a mirrored capture can be told. The centre target joins every pose as a fifth point. The sight reads the handedness from the plate and reports it; the receiver followed a day later (the next row). |
+| handedness from the keyed plate | 2026-12-26 | With the mirror flag unset, the receiver asks a keyed plate for its handedness at registration and flips every frame of a mirrored capture before decoding; the result says so, and the flag then holds for the rest of the harvest. An explicit flag still rules either way, and an unkeyed plate still takes handedness from the flag alone (C9, amended). |
 
 Test IDs (T…, TH…, TR…) name the cases on the suite pages ([testing.md](testing.md)).

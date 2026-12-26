@@ -46,11 +46,13 @@
    90°. The eighth turn is a third state no turn or mirror of the fold
    reproduces: the eight labellings (four turns × two windings) are all
    distinct. Mirrored captures therefore produce reversed winding and are
-   refused by default (C9: handedness is configuration, never guessed); with
-   opts.mirror "read" the reversed winding is tried too and a lock reports
-   mirrored: true (the sight's handedness row; the receiver does not ask).
-   An unkeyed plate stays achiral — its mirror image registers as an upright
-   plate — so the read is only offered from a keyed one. */
+   refused by default (C9: handedness is never guessed from an achiral
+   frame); with opts.mirror "read" the reversed winding is tried too and a
+   lock reports mirrored: true — the sight's handedness row, and since the
+   ruling of 2026-12-26 the pipeline's own read when its mirror flag is
+   unset (it then flips the frames and registers again). An unkeyed plate
+   stays achiral — its mirror image registers as an upright plate — so the
+   read is only offered from a keyed one. */
 (function (global) {
   "use strict";
 
@@ -664,11 +666,13 @@
     var model = modelCorners(profile);   // ascending atan2 about origin: TL, TR, BR, BL
     // THE MIRROR READ (2026-12-25). An unkeyed plate is achiral: its mirror
     // image is an upright plate to every gate here, and nothing in the frame
-    // says which is true — C9: handedness is configuration. A keyed plate
-    // (the eighth-turned mark, see the header for why a quarter would not
-    // do) is chiral: of the eight labellings (four turns × two windings) the
-    // true one alone matches cleanly, so the winding it belongs to IS the
-    // handedness. Read on request only, and only from a keyed plate.
+    // says which is true — C9: there, handedness is configuration. A keyed
+    // plate (the eighth-turned mark, see the header for why a quarter would
+    // not do) is chiral: of the eight labellings (four turns × two windings)
+    // the true one alone matches cleanly, so the winding it belongs to IS
+    // the handedness. Read on request only, and only from a keyed plate; the
+    // sight asks, and the pipeline asks when its mirror flag is unset
+    // (ruled 2026-12-26).
     var readMirror = opts.mirror === "read" && keyedCorner(profile) >= 0;
     var n = Math.min(cands.length, opts.maxConstellation || 12);
     var list = cands.slice(0, n);

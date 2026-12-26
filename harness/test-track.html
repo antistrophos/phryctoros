@@ -701,6 +701,54 @@ async function main() {
       !!(emK && emK.method === "saddles" && !emK.partial && keyErr !== null && keyErr < 2 && centreOkK && svK && svK.solved >= 0.9 * svK.frames && svK.usedMin === 5 && payOk),
       emK ? emK.method + (emK.partial ? " partial " + emK.missing : " full") + " key err " + (keyErr === null ? "—" : keyErr.toFixed(2)) + " px centre " + JSON.stringify(emK.center) + " solved " + svK.solved + "/" + svK.frames + " usedMin " + svK.usedMin + " · payload turned " + paySum(payT) + " · upright " + paySum(payU) + (emU && emU.plateSolve ? " (upright usedMin " + emU.plateSolve.usedMin + ")" : "") : "no emitter: " + JSON.stringify(resK).slice(0, 160));
   }
+
+  // ——— TR15: the mirrored keyed plate through the pipeline (C9 as ruled 2026-12-26) ———
+  // A mirrored capture of the a42qx plate (a front camera, a mirror in the
+  // path): with the mirror flag unset the pipeline asks the keyed plate for
+  // its handedness, reads MIRRORED, flips every frame before registration
+  // and decodes the payload as an upright capture would; the result says
+  // mirrored. An explicit false still rules — nothing is flipped, and the
+  // mirrored frames do not decode — as it must for the unkeyed plates,
+  // whose only word on handedness is the flag.
+  if (caseOn("TR15")) {
+    await tick("TR15: the mirrored keyed plate (a42qx) through the pipeline — read, flipped, decoded…");
+    const pM = OC.profile.profileV3();
+    pM.plate.corner_style = "quadrant";
+    OC.profile.applyDring(pM, "a42qx");
+    pM.render = Object.assign({}, pM.render, { size_px: 448, scale_px_per_unit: 70 });
+    const loopM = 40;
+    pM.countdown = { freeze_s: 0, loop_s: loopM };
+    const RM = pM.frame_rate_hz, nM = Math.round(loopM * RM);
+    const msgM = "keyed";
+    const payM = OC.fountain.textToBytes(msgM);
+    const encM = OC.fountain.encodeCarousels(pM, payM);
+    const wireM = OC.fountain.selfFrame(payM, 1);
+    const envM = OC.emission.envelopeBytes(pM, { K: encM.K, len: wireM.length, pcrc: OC.fountain.crc16(wireM), capability: 1 });
+    const schedM = OC.emission.buildSchedules(pM, nM, encM.carousels);
+    const bschedM = OC.emission.buildBeaconSchedule(pM, nM, envM);
+    const nFM = 240, oM = { schedules: schedM, beaconSchedule: bschedM, envBytes: envM };
+    const framesM = [];
+    for (let f = 0; f < nFM; f++) framesM.push({ f, img: OC.degrade.flipH(OC.emission.renderFrameV3(pM, f, oM)) });
+    // the flag unset: the plate decides
+    const resA = OC.pipeline.decodeSequence(framesM, pM, { payload: true, beacon: true, plateSolve: true });
+    const emA = !resA.error && resA.emitters[0], payA = emA && emA.payload, svA = emA && emA.plateSolve;
+    // the flag false: nothing is flipped
+    const resF = OC.pipeline.decodeSequence(framesM, pM, { payload: true, beacon: true, plateSolve: true, mirror: { receive: false } });
+    const emF = !resF.error && resF.emitters[0], payF = emF && emF.payload;
+    const paySumM = (p) => p ? JSON.stringify({ ok: p.ok, text: p.text, K: p.K, recovered: p.recovered }) : "none";
+    // once the frames are flipped back the key mark (plate TL) is at the image's top-left again
+    const halfM = pM.render.size_px / 2, atM = pM.plate.corners.at, scaleM = pM.render.scale_px_per_unit;
+    const keyTruthM = [-atM * scaleM + halfM - 0.5, -atM * scaleM + halfM - 0.5];
+    const keyAtM = emA && emA.H ? OC.geom.applyH(emA.H, -atM, -atM) : null;
+    const keyErrM = keyAtM ? Math.hypot(keyAtM[0] - keyTruthM[0], keyAtM[1] - keyTruthM[1]) : null;
+    const okA = !!(resA.mirrored === true && emA && emA.method === "saddles" && !emA.partial && keyErrM !== null && keyErrM < 2 &&
+                   svA && svA.solved >= 0.9 * svA.frames && payA && payA.ok === true && payA.text === msgM);
+    const okF = !resF.mirrored && !(payF && payF.ok === true && payF.text === msgM);
+    record("TR15 the mirrored keyed plate through the pipeline: with the mirror flag unset the keyed plate reads MIRRORED, every frame is flipped before registration, the lock is full on saddles with the key mark back at the image's top-left (within 2 px), ≥ 90% of frames track, the payload decodes and the result says mirrored; with the flag false nothing is flipped and the mirrored frames do not decode",
+      okA && okF,
+      "flag unset: mirrored " + resA.mirrored + " · " + (emA ? emA.method + (emA.partial ? " partial " + emA.missing : " full") + " key err " + (keyErrM === null ? "—" : keyErrM.toFixed(2)) + " px solved " + (svA ? svA.solved + "/" + svA.frames : "—") + " · payload " + paySumM(payA) : "no emitter: " + JSON.stringify(resA).slice(0, 120)) +
+      " | flag false: mirrored " + resF.mirrored + " · " + (emF ? emF.method + (emF.partial ? " partial " + emF.missing : " full") + " · payload " + paySumM(payF) : "no emitter"));
+  }
 }
 
 suiteStart(main);

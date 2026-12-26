@@ -110,6 +110,13 @@ it posts:
 
 Within 10 s the order window counts the log against its tickets.
 
+With `?diag=1` on the receiver's URL (the bench too), every window's beacon
+row also carries its raw receipts: the per-frame phase track, each camera
+look's noise sigma, harmonic magnitudes and phases with the look the decoder
+kept, and the per-frame registration centre. A no-lock window can then be
+re-decoded offline from what the camera delivered. The log grows by about
+40 KB a window; nothing in the decode changes.
+
 ## Live capture
 
 The receiver can also decode straight from a camera. In the metadata row, pick
@@ -184,8 +191,12 @@ keyed plates, `a42qx` and `a44qx`, turn the upper-left mark an eighth, its
 dark lobes along the plate's horizontal: the lock then carries the plate's own
 labelling, roll reads in full, the handedness row names the image corner the
 key mark sits at (TL when the camera is upright), and a mirrored capture — a
-front camera, a mirror in the path — reads MIRRORED at grade C, since the
-decoder cannot read a mirrored frame without its mirror flag. Emitter and
+front camera, a mirror in the path — reads MIRRORED at grade C. The receiver
+reads the same handedness at registration and flips the frames before
+decoding, so a mirrored capture of a keyed plate still decodes (the window
+line and the harvest log say MIRRORED); a straight capture remains the one to
+aim for, and an unkeyed plate's handedness is still the receiver's mirror flag
+alone. Emitter and
 receiver should be set to the same code: a receiver set to a42q still locks on
 an a42qx plate (one mark an eighth off passes the gate), but with the quarter
 turn nearest upright and no handedness, and the sight's handedness row says
