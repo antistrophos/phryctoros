@@ -79,6 +79,7 @@
 <script src="../src/ser.js"></script>
 <script src="../src/degrade.js"></script>
 <script src="../src/pipeline.js"></script>
+<script src="grab.js"></script>
 <script>
 /* align.html — THE SIGHT (2026-12-25).
 
@@ -122,8 +123,9 @@
    the worker sends a frame only when asked and drops the rest unread — so
    what is analysed is at most one camera frame old however slow a search.
 
-   Frames: the receiver's grabber (grab-worker.js off the main thread where
-   the browser allows it, else a canvas grab). A full search costs 80 ms
+   Frames: the receiver's grabber (harness/grab.js: grab-worker.js off the
+   main thread where the browser allows it, else a canvas grab), at the
+   receiver's analysis width (OC.register.ANALYSIS_W). A full search costs 80 ms
    when the marks verify natively and ~400 ms when only the 2× rung finds
    them; once locked, the per-frame tracker costs a few milliseconds, and a
    full search repeats every two seconds or when the track is lost.
@@ -158,7 +160,7 @@ const q = new URLSearchParams(location.search);
    so the sight analyses at 640 by default and its fiducial figure matches
    the receiver's window lines (the 2026-12-25 baseline run registered on
    saddles at fid ≈ 163 in 46 of 48 windows). ?w= overrides. */
-const AW = Math.max(320, Math.min(1920, +q.get("w") || 640));
+const AW = Math.max(320, Math.min(1920, +q.get("w") || OC.register.ANALYSIS_W));
 $("aw").textContent = AW;
 /* The size band: the fiducial (the flat circle's 3.00 units in analysis
    pixels, register.js's saddle figure) the receiver registers in. The
@@ -196,7 +198,6 @@ const STALE_MS = 40;         // a frame that waited this long past its expected 
 const PANEL_MS = 100;        // the panel re-renders at most this often (the overlay draws every frame)
 const REDETECT_MS = 2000;    // a full search at least this often while tracking
 const RINGS_EVERY_MS = 1500; // the ring fallback is slow: at most this often, its last fit reused between runs
-const PLATE_REACH_U = 3.05;  // corner marks at 2.65 + r_out 0.40 (receive.html's pre-scan constant)
 const NAMES = ["TL", "TR", "BR", "BL"];
 
 function buildProfile(code) {
@@ -228,62 +229,11 @@ listCameras();
 try { const r = localStorage.getItem("oc_cam_res"); if (r && [...$("m_res").options].some(o => o.value === r)) $("m_res").value = r; } catch (e) {}
 if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", listCameras);
 
-/* The grabber, as receive.html has it: a MediaStreamTrackProcessor's stream
-   transferred to grab-worker.js, one Uint8 luma frame back per camera
-   frame; the canvas grab where the API is missing. opts.pull asks the
-   worker for frames one at a time (g.next()) and drops the rest at the
-   source — the sight's mode; the receiver's ring buffer takes every frame. */
-function ocGrabber(stream, video, onFrame, opts) {
-  opts = opts || {};
-  const targetW = opts.targetW || 640;
-  let stopped = false;
-  const track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
-  if (track && window.MediaStreamTrackProcessor && window.Worker && location.protocol !== "file:" && !opts.canvasOnly) {
-    try {
-      const proc = new MediaStreamTrackProcessor({ track });
-      const w = new Worker("grab-worker.js");
-      const g = { mode: "worker", pull: !!opts.pull, frames: 0, seen: 0, dropped: 0, src: null, fmt: null, error: null, ms: null, t0: null, tLast: null,
-        next() { if (!stopped && this.pull) { try { w.postMessage({ next: true }); } catch (e) {} } },
-        stop() { if (stopped) return; stopped = true; try { w.postMessage({ stop: true }); } catch (e) {} setTimeout(() => { try { w.terminate(); } catch (e) {} }, 300); } };
-      w.onmessage = (ev) => {
-        const m = ev.data || {};
-        if (m.error) { g.error = m.error; if (opts.onError) opts.onError(m.error); return; }
-        if (m.ended || stopped || !m.data) return;
-        g.frames++; g.src = m.src; g.fmt = m.fmt; if (m.seen != null) g.seen = m.seen; if (m.dropped != null) g.dropped = m.dropped;
-        if (g.t0 === null) g.t0 = m.t; g.tLast = m.t;
-        if (m.ms != null) g.ms = g.ms === null ? m.ms : +(g.ms * 0.95 + m.ms * 0.05).toFixed(1);
-        onFrame(m.t, { w: m.w, h: m.h, data: new Uint8Array(m.data), norm: 255 }, m.wall);   // wall: Date.now() when the worker had the frame in hand — the overlay's age is measured from it
-      };
-      w.onerror = (ev) => { g.error = String((ev && ev.message) || "grab worker failed"); if (opts.onError) opts.onError(g.error); };
-      w.postMessage({ readable: proc.readable, targetW, pull: !!opts.pull }, [proc.readable]);
-      return g;
-    } catch (e) { /* fall through to the canvas grab */ }
-  }
-  const v = video;
-  const W = targetW, H = Math.round(targetW * v.videoHeight / v.videoWidth) || Math.round(targetW * 9 / 16);
-  const c = document.createElement("canvas"); c.width = W; c.height = H;
-  const ctx = c.getContext("2d", { willReadFrequently: true });
-  const t0Wall = performance.now();
-  const g = { mode: "canvas", pull: false, frames: 0, seen: 0, dropped: 0, src: v.videoWidth + "×" + v.videoHeight, fmt: "canvas", error: null, ms: null, t0: null, tLast: null, next() {}, stop() { stopped = true; } };
-  const grab = (now, meta) => {
-    if (stopped) return;
-    const t = meta ? meta.mediaTime : (now - t0Wall) / 1000;
-    const tA = performance.now();
-    ctx.drawImage(v, 0, 0, W, H);
-    const img = toLum(ctx, W, H);
-    g.frames++; g.seen++; if (g.t0 === null) g.t0 = t; g.tLast = t;
-    g.ms = g.ms === null ? +(performance.now() - tA).toFixed(1) : +(g.ms * 0.95 + (performance.now() - tA) * 0.05).toFixed(1);
-    onFrame(t, img, Date.now());
-    if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(grab); else requestAnimationFrame(grab);
-  };
-  if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(grab); else requestAnimationFrame(grab);
-  return g;
-}
-function toLum(ctx, w, h) {
-  const id = ctx.getImageData(0, 0, w, h).data, out = new Uint8Array(w * h);
-  for (let i = 0, j = 0; i < out.length; i++, j += 4) out[i] = (id[j] * 77 + id[j + 1] * 150 + id[j + 2] * 29) >> 8;
-  return { w, h, data: out, norm: 255 };
-}
+/* The grabber (ocGrabber) and toLum come from grab.js, shared with the
+   receiver: grab-worker.js off the main thread, the canvas grab where the
+   API is missing; opts.pull asks the worker for frames one at a time
+   (g.next()) and drops the rest at the source — the sight's mode; each
+   frame arrives with the wall time it was in hand, for the overlay's age. */
 
 let camInfo = null;
 $("startBtn").onclick = async () => {
@@ -387,7 +337,10 @@ function schedule() {
   } catch (e) { setStatus("analysis failed: " + e.message, "bad"); console.error(e); }
   busy = false;
   if (latest) schedule();   // the frame asked for ahead has landed: straight on (or the gate holds it to the cadence)
-  else if (pull && !asked) askNext(Math.max(0, cadence - (performance.now() - now) - leadMs()));   // after a search: timed to land at the cadence, fresh
+  else if (pull && !asked) {   // after a search: timed to land fresh at the pace the NEXT analysis runs at (the search may just have set a track)
+    const cadenceNext = (!!trackH && performance.now() - lastDetectAt < REDETECT_MS) ? TRACK_CADENCE_MS : CADENCE_MS;
+    askNext(Math.max(0, cadenceNext - (performance.now() - now) - leadMs()));
+  }
 }
 
 /* ---------- the analysis: registration, then the pose read off the homography ---------- */
@@ -465,10 +418,11 @@ function analyze(img, tCam) {
     const dx = c[0] - (W - 1) / 2, dy = c[1] - (H - 1) / 2;
     r.offset = { dx: +dx.toFixed(1), dy: +dy.toFixed(1), fx: +(dx / W).toFixed(3), fy: +(dy / H).toFixed(3) };
     // margins: the plate's full reach against the frame, and which corner marks sit too near the edge to verify
+    const reachU = at + rOut;   // the corner marks' outer reach, from the profile (2.65 + 0.40 on the amended plate)
     let minMargin = Infinity;
     for (let i = 0; i <= 8; i++) {
-      const t = -PLATE_REACH_U + 2 * PLATE_REACH_U * i / 8;
-      for (const p of [A(Hm, t, -PLATE_REACH_U), A(Hm, t, PLATE_REACH_U), A(Hm, -PLATE_REACH_U, t), A(Hm, PLATE_REACH_U, t)])
+      const t = -reachU + 2 * reachU * i / 8;
+      for (const p of [A(Hm, t, -reachU), A(Hm, t, reachU), A(Hm, -reachU, t), A(Hm, reachU, t)])
         minMargin = Math.min(minMargin, p[0], W - 1 - p[0], p[1], H - 1 - p[1]);
     }
     r.margin_px = +minMargin.toFixed(1);

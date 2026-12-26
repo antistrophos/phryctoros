@@ -162,52 +162,46 @@ walks out past the mark's edge; a mark cut short by the frame fails however
 well it reads, so a plate can be fully in view and still not register on
 saddles. At the receiver's 640×360 analysis a fiducial of 150 is a plate
 spanning 83% of the frame's height with ±20 px of centring to spare, and
-169 is the frame's hard ceiling with the plate dead-centre; the baseline
-run's ≈163 left a few pixels. The sight's band therefore runs from 125 — the
-fiducial from which the receiver's native search solves the practitioner's
-own frames, measured 2026-12-25 (the 2× rung carries it down to about 80, at
-five times the cost) — up to the frame's ceiling less 10 px, with the target
-at the ceiling less 20 px. The dashed box on the preview is where the
-plate's centre may sit at its current size with every mark still verifiable,
-and the margin row says how many pixels of centring are left. The sight
-names the marks at risk and draws, in red, where marks should be and are not
-read. A lock holds on any three corner marks and the centre target, so
-losing one mark loses only its name: the panel says which, and the red
-circle shows where it should be; the full lock returns within two seconds of
-the mark. The receiver's registration and per-frame tracker hold the same
-three-mark lock (the same module code), so what the sight shows is what a
-harvest gets.
+169 is the frame's hard ceiling with the plate dead-centre. The sight's band
+runs from 125 — the fiducial from which the native search solves a plate
+filmed off a laptop screen (measured 2026-12-25; the 2× rung carries it down
+to about 80, at five times the cost) — up to the frame's ceiling less 10 px,
+with the target at the ceiling less 20 px. The dashed box on the preview is
+where the plate's centre may sit at its current size with every mark still
+verifiable, and the margin row says how many pixels of centring are left.
+The sight names the marks at risk and draws, in red, where marks should be
+and are not read. A lock holds on any three corner marks and the centre
+target, so losing one mark loses only its name: the panel says which, and
+the red circle shows where it should be; the full lock returns within two
+seconds of the mark. The receiver's registration and per-frame tracker hold
+the same three-mark lock (the same module code), so what the sight shows is
+what a harvest gets.
 
-The sight's first snapshots found the registration itself at fault on a
-filmed screen. The screen's pixel rows put a stripe texture on the frame;
-the bezel edges crossed by it out-scored the corner marks in the detector's
-scan, so the marks never reached the verifier; and the verifier, walked from
-a seed a pixel or two off a mark, failed the mark on its own symmetry gate.
-The detector now ranks scan hits by the mark's anti-phase signature, centres
-each candidate by symmetry before the gates, and takes the 2× rung when the
-constellation fails rather than when the candidate count is short. On those
-snapshots it solves from fiducial 78 to 202, where before it solved at 155
-only by tracking from an earlier lock. The receiver registers with the same
-code, so bench rows from before 2026-12-25 were registered by the earlier
-detector.
+A filmed screen is a hard subject for the detector: the screen's pixel rows
+put a stripe texture on the frame, and the bezel's edges crossed by it look
+like marks to a plain scan. The detector ranks scan hits by the mark's own
+anti-phase signature, centres each candidate by symmetry before its gates,
+and takes the 2× rung when the constellation fails rather than when the
+candidate count is short, so it solves such frames from fiducial 78 to 202.
+Bench rows from before 2026-12-25 were registered by an earlier detector and
+are not comparable on lock time.
 
-The sight asks the camera for one frame at a time and drops the
-rest at the source, so what it shows is never older than the frame it last
-analysed, however slow a search. While a track holds it asks for the next
-frame as each analysis starts, so the camera's wait and the worker's copy
-overlap the analysis and readings come up to twenty-five times a second; a
-frame that waited behind a slow search is dropped for a fresh one; and the
-two-second re-search does not take the slow 2× rung while a track holds.
-The panel's overlay-lag row measures how far the drawn marks run behind the
-camera — from the frame in the worker's hands to the reading drawn — so the
-lag is a number rather than a feeling: tens of milliseconds with a track
-held (the first build sat about a tenth of a second behind on average, and
-froze for the re-search). The emitter's content is never read, so the rings
-may spin or stand still. The heartbeat posts to `results/align.json` every two seconds;
-**Snapshot** posts the reading with the frame's luma to
-`results/align-<stamp>.json`, so a reader without the camera can see what the
-camera saw. `?fid=lo-hi` sets the size band, `?w=` the analysis width (640,
-the live receiver's).
+The sight asks the camera for one frame at a time and drops the rest at the
+source, so what it shows is never older than the frame it last analysed,
+however slow a search. While a track holds it asks for the next frame as
+each analysis starts, so the camera's wait and the worker's copy overlap the
+analysis and readings come up to twenty-five times a second; a frame that
+waited behind a slow search is dropped for a fresh one; and the two-second
+re-search does not take the slow 2× rung while a track holds. The panel's
+overlay-lag row measures how far the drawn marks run behind the camera —
+from the frame in the worker's hands to the reading drawn — so the lag is a
+number rather than a feeling: tens of milliseconds with a track held. The
+emitter's content is never read, so the rings may spin or stand still. The
+heartbeat posts to `results/align.json` every two seconds; **Snapshot**
+posts the reading with the frame's luma to `results/align-<stamp>.json`, so
+a reader without the camera can see what the camera saw. `?fid=lo-hi` sets
+the size band, `?w=` the analysis width (the live receiver's 640 by
+default).
 
 ## The bench
 

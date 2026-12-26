@@ -1,0 +1,12 @@
+# One line ending everywhere: the repository stores LF and checks out LF on
+# every platform. The pages and modules are LF; a CRLF checkout would flip
+# whole files in a diff and git warns on every commit without this.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webm binary
+*.mp4 binary
+*.mov binary
+*.zip binary

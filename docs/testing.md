@@ -204,5 +204,7 @@ epochs. Field clips themselves are never committed.
 - **A change to the bench** (the bench block in `receive.html`, the plate
   window block in `emit.html`, `applyOverlay` in `profile.js`): the plate
   window's selftest and the bench twin.
-- **Any change to `src/` or `receive.html`**: rebuild the single-file receiver
-  with `python build_standalone.py`.
+- **Any change to `src/`, `receive.html` or a harness script it inlines**:
+  rebuild the single-file receiver with `python build_standalone.py`, after
+  the last edit; `python build_standalone.py --check` says whether the
+  committed file is current (exit 1 when stale).

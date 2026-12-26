@@ -257,8 +257,8 @@
       refineA = outerA;
     }
 
-    // --- decimate for the vote/profile passes ---
-    var dec = Math.max(1, Math.ceil(Math.max(img.w, img.h) / 640));
+    // --- decimate for the vote/profile passes: the longer side down to the analysis width ---
+    var dec = Math.max(1, Math.ceil(Math.max(img.w, img.h) / ANALYSIS_W));
     var W = Math.floor(img.w / dec), H = Math.floor(img.h / dec);
     if (W < 32 || H < 32) return [];
     var lum = new Float64Array(W * H);
@@ -571,7 +571,17 @@
     return { emitters: emitters, candidates: cands };
   }
 
-  var API = { registerAll: registerAll, ringRegisterAll: ringRegisterAll, findFinderCandidates: findFinderCandidates, groupTriples: groupTriples, threshold: threshold, FC: FC };
+  /* THE ANALYSIS WIDTH (2026-12-25): the one number the live receiver's
+     frame size hangs on — the camera grabber's luma width (harness/grab.js,
+     the receiver's ring buffer and gauge, the sight's default), and the side
+     the ring register decimates a larger frame down to, so a wider capture
+     is not quietly scanned at half its resolution. 640 fixes the plate's
+     share of the frame at a given fiducial (fid 150 = 83% of a 360-px
+     height); raising it buys the decoder pixels per unit at the same
+     framing for 2.25–4× the scan and ring-buffer cost. */
+  var ANALYSIS_W = 640;
+
+  var API = { registerAll: registerAll, ringRegisterAll: ringRegisterAll, findFinderCandidates: findFinderCandidates, groupTriples: groupTriples, threshold: threshold, FC: FC, ANALYSIS_W: ANALYSIS_W };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   global.OC = global.OC || {}; global.OC.register = API;
 })(typeof window !== "undefined" ? window : globalThis);

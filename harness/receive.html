@@ -102,6 +102,7 @@
 <script src="../src/ser.js"></script>
 <script src="../src/degrade.js"></script>
 <script src="../src/pipeline.js"></script>
+<script src="grab.js"></script>
 <script>
 "use strict";
 const OC = window.OC;
@@ -209,13 +210,7 @@ function decodeAsync(frames, profile, opts, auto) {
   });
 }
 
-function toLumFromCanvas(ctx, w, h) {
-  const id = ctx.getImageData(0, 0, w, h).data;
-  const out = new Uint8Array(w * h);
-  for (let i = 0, j = 0; i < out.length; i++, j += 4)
-    out[i] = (id[j] * 77 + id[j + 1] * 150 + id[j + 2] * 29) >> 8;
-  return { w, h, data: out, norm: 255 };
-}
+// toLum(ctx, w, h) — the luma of a canvas's pixels — comes from grab.js, shared with the sight.
 
 function layerSummary(res) {
   if (res.error) return "<span class='bad'>" + res.error + "</span>";
@@ -416,7 +411,7 @@ $("capBtn").onclick = () => {
     const idx = Math.round(t * fps);
     if ((perIdx[idx] || 0) < 3) {
       ctx.drawImage(v, 0, 0, W, H);
-      camFrames.push({ f: idx, img: toLumFromCanvas(ctx, W, H) });
+      camFrames.push({ f: idx, img: toLum(ctx, W, H) });
       perIdx[idx] = (perIdx[idx] || 0) + 1;
     }
     times.push(now);
@@ -434,65 +429,11 @@ $("capBtn").onclick = () => {
    are full-frame 640-px luma (the recording path's pre-scan crop is a later
    refinement for live); retention 30 s covers the scheduler's lag. Stop ends
    the source: the driver drains what remains and exits. */
-/* THE GRABBER (2026-12-24, after the first photon session): camera frames →
-   640-px luma frames stamped with the capture's own clock, OFF the main
-   thread when the browser allows. A MediaStreamTrackProcessor turns the
-   camera track into VideoFrames; its readable stream is transferred to
-   grab-worker.js, which copies each frame once, box-downsamples its luma
-   plane, and posts one Uint8 frame back by transfer. The main thread only
-   pushes into the ring buffer. Without the API (or under file://) the old
-   canvas grab runs here: drawImage + getImageData per presented frame.
-   Why: the canvas grab at 1080p60 held the main thread so hard that the
-   plate window sharing its process skipped 29% of its frames and the grab
-   itself managed 27 of 60 — no carrier survives that on either side.
-   `onFrame(t, img)` gets seconds on the camera's clock (normalize to the
-   first frame yourself) and { w, h, data, norm }. Returns { mode, frames,
-   src, fmt, error, stop }. */
-function ocGrabber(stream, video, onFrame, opts) {
-  opts = opts || {};
-  const targetW = opts.targetW || 640;
-  let stopped = false;
-  const track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
-  if (track && window.MediaStreamTrackProcessor && window.Worker && location.protocol !== "file:" && !opts.canvasOnly) {
-    try {
-      const proc = new MediaStreamTrackProcessor({ track });
-      const w = new Worker("grab-worker.js");
-      const g = { mode: "worker", frames: 0, src: null, fmt: null, error: null, ms: null,
-        stop() { if (stopped) return; stopped = true; try { w.postMessage({ stop: true }); } catch (e) {} setTimeout(() => { try { w.terminate(); } catch (e) {} }, 300); } };
-      w.onmessage = (ev) => {
-        const m = ev.data || {};
-        if (m.error) { g.error = m.error; if (opts.onError) opts.onError(m.error); return; }
-        if (m.ended || stopped || !m.data) return;
-        g.frames++; g.src = m.src; g.fmt = m.fmt;
-        if (m.ms != null) g.ms = g.ms === null ? m.ms : +(g.ms * 0.95 + m.ms * 0.05).toFixed(1);   // the worker's cost per frame, smoothed
-        onFrame(m.t, { w: m.w, h: m.h, data: new Uint8Array(m.data), norm: 255 });
-      };
-      w.onerror = (ev) => { g.error = String((ev && ev.message) || "grab worker failed"); if (opts.onError) opts.onError(g.error); };
-      w.postMessage({ readable: proc.readable, targetW }, [proc.readable]);
-      return g;
-    } catch (e) { /* fall through to the canvas grab */ }
-  }
-  const v = video;
-  const W = targetW, H = Math.round(targetW * v.videoHeight / v.videoWidth) || Math.round(targetW * 9 / 16);
-  const c = document.createElement("canvas"); c.width = W; c.height = H;
-  const ctx = c.getContext("2d", { willReadFrequently: true });
-  const t0Wall = performance.now();
-  const g = { mode: "canvas", frames: 0, src: v.videoWidth + "×" + v.videoHeight, fmt: "canvas", error: null, ms: null, stop() { stopped = true; } };
-  const grab = (now, meta) => {
-    if (stopped) return;
-    const t = meta ? meta.mediaTime : (now - t0Wall) / 1000;
-    const tA = performance.now();
-    ctx.drawImage(v, 0, 0, W, H);
-    const img = toLumFromCanvas(ctx, W, H);
-    const ms = performance.now() - tA;
-    g.ms = g.ms === null ? +ms.toFixed(1) : +(g.ms * 0.95 + ms * 0.05).toFixed(1);   // the main thread's cost per frame
-    g.frames++;
-    onFrame(t, img);
-    if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(grab); else requestAnimationFrame(grab);
-  };
-  if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(grab); else requestAnimationFrame(grab);
-  return g;
-}
+/* THE GRABBER lives in harness/grab.js, shared with the sight (2026-12-25):
+   ocGrabber(stream, video, onFrame, opts) — grab-worker.js off the main
+   thread where the browser allows it (the first photon session's lesson: a
+   canvas grab at 1080p60 starved the plate window sharing this process),
+   the canvas grab otherwise; onFrame(t, img, wall). */
 
 let liveSrc = null, liveGrabbing = false;
 $("liveBtn").onclick = async () => {
@@ -506,7 +447,7 @@ $("liveBtn").onclick = async () => {
   // The capture's own receipt — frames grabbed, the rate they arrived at,
   // the ring buffer's size, the grab's mode — shown once a second and logged
   // with the final. The live take prices these.
-  const stats = { grabs: 0, t0: null, tLast: null, nextGauge: 0, W: 640, H: 360 };
+  const stats = { grabs: 0, t0: null, tLast: null, nextGauge: 0, W: OC.register.ANALYSIS_W, H: Math.round(OC.register.ANALYSIS_W * 9 / 16) };
   // The camera's clock is its uptime (minutes, if the camera was started
   // before the harvest); the harvest's axis starts at its first frame, or
   // the scheduler "skips" the camera's whole past first.
@@ -616,7 +557,7 @@ async function seekWindow(v, geo, tA, tB, capFps, emitFps, onStep) {
     const idx = Math.floor(t * emitFps) - fBase;
     if ((perIdx[idx] || 0) < 2) {
       geo.ctx.drawImage(v, geo.sx, geo.sy, geo.sw, geo.sh, 0, 0, geo.W, geo.H);
-      frames.push({ f: idx, img: toLumFromCanvas(geo.ctx, geo.W, geo.H) });
+      frames.push({ f: idx, img: toLum(geo.ctx, geo.W, geo.H) });
       perIdx[idx] = (perIdx[idx] || 0) + 1;
     }
     if (seeks % 60 === 0) {
@@ -1579,7 +1520,8 @@ $("fileIn").onchange = async () => {
     // shrinks relative to the plate exactly when tilt is steepest. Projecting
     // the plate's own outer reach (corner marks at 2.65 + r_out 0.40) is
     // pose-correct by construction, and at tilt the box hugs the ellipse.
-    const PLATE_REACH_U = 3.05;
+    const plC = currentProfile().plate && currentProfile().plate.corners;
+    const PLATE_REACH_U = plC ? plC.at + plC.r_out : 3.05;   // from the profile: 2.65 + 0.40 on the amended plate
     // TILING: the decoder maps over ALL emitters and identifies the designated
     // tile by its breaker ring, so every tile must be inside the capture. A box
     // hugging ONE plate would take one tile and silently drop the rest. We do
@@ -1628,7 +1570,7 @@ $("fileIn").onchange = async () => {
       for (const t of [0.5, v.duration * 0.3, v.duration * 0.6, Math.max(0.5, v.duration - 1)]) {
         await seek(Math.min(t, v.duration - 0.1));
         pctx.drawImage(v, 0, 0, PWs, PHs);
-        const reg = OC.register.registerAll(toLumFromCanvas(pctx, PWs, PHs), { profile: currentProfile() });
+        const reg = OC.register.registerAll(toLum(pctx, PWs, PHs), { profile: currentProfile() });
         // EVERY emitter, not just the first: a tiled emission registers one per
         // tile and the decoder maps over all of them.
         if (reg.emitters.length) {
@@ -1660,7 +1602,7 @@ $("fileIn").onchange = async () => {
         for (const t of dense) {
           await seek(Math.min(Math.max(0.1, t), v.duration - 0.1));
           pctx.drawImage(v, 0, 0, PWs, PHs);
-          const reg = OC.register.registerAll(toLumFromCanvas(pctx, PWs, PHs), { profile: currentProfile() });
+          const reg = OC.register.registerAll(toLum(pctx, PWs, PHs), { profile: currentProfile() });
           if (reg.emitters.length) {
             const sc = v.videoWidth / PWs;
             for (const em of reg.emitters) hits.push(hitOf(em, sc));
