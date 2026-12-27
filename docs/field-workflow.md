@@ -48,7 +48,11 @@ with the ticket's card.
   or a list of six for a 6-up sweep), the profile (v3.1 resilient or
   high-rate), the tiling, the loop length (default 180 s), quadrant corners
   (on), the countdown freeze (off: the current center target requires none),
-  and the payload text. The window floor and ceiling are optional.
+  and the payload text. The window floor and ceiling are optional, and so is
+  the bank hold (`hold=` in the receiver's URL, in envelope cycles, default 3):
+  after the payload completes, how long the harvest keeps taking windows for a
+  beacon bank that has stopped gaining chunk indices. The log's notes say why
+  a hold ended ("bank … left at 2/5 idx — no new index for 41.2 s").
 - **The shot**: distance (ft), angle (°), zoom (×), lux, lighting, device,
   mount (tripod, handheld, or braced), and notes. The console stamps a take id.
 

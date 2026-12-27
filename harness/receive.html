@@ -60,6 +60,7 @@
   <label><input id="m_harvest" type="checkbox" checked> harvest file decodes</label>
   <label>bootstrap (s) <input id="m_boot" type="number" value="10" min="4" style="width:3.5rem"></label>
   <label>window min/max (s) <input id="m_minwin" type="number" value="8" min="4" style="width:3rem"> / <input id="m_maxwin" type="number" value="12" min="6" style="width:3rem"></label>
+  <label title="after the payload completes, the harvest keeps taking windows for a beacon bank still gaining chunk indices; the bank is stale after this many envelope cycles without a new one (the whole hold is capped at twice this, at least 4 cycles)">bank hold (cycles) <input id="m_hold" type="number" value="3" min="0.5" step="0.5" style="width:3rem"></label>
   <button id="ledSaveBtn">Export ledger</button>
   <button id="ledClearBtn">Clear ledger</button>
   <label style="border:1px dashed #555; padding:.2rem .4rem">load ledger: <input id="ledIn" type="file" accept="application/json,.json"></label>
@@ -742,6 +743,15 @@ async function harvestDecode(v, geo, file) {
   // every follow-on window starts this early so no slot straddles uncovered.
   const overlapF = HV.maxDropletFrames(profile);
   const bootF = Math.min(Math.max(minWinF, Math.round((+$("m_boot").value || 10) * R)), durF);
+  // Hold-for-bank, time-priced (the rule itself sits with bankLiveNow below):
+  // a bank mid-assembly is stale after `holdCycles` envelope cycles without a
+  // new chunk index, and the whole hold is capped at twice that (at least
+  // the 4 cycles ruled 2026-09-01). The default moved 1.5 → 3 cycles on
+  // 2026-12-27: on photons a chunk passes about one time in three, so a
+  // missing index needs ~3 cycles to come round, and 1.5 quit just before it
+  // (the bench of 2026-12-27 left six of eight banks at 1–3 of 5 indices).
+  const holdCycles = Math.max(0.5, +($("m_hold") && $("m_hold").value) || 3);
+  const HOLD_STALE_S = cycleS ? holdCycles * cycleS : null, HOLD_CAP_S = cycleS ? Math.max(4, 2 * holdCycles) * cycleS : null;
   const t0Wall = performance.now();
   const ctxLocks = {};
   let seeks = 0, wrun = 0, pa = peelAll();
@@ -768,7 +778,9 @@ async function harvestDecode(v, geo, file) {
     clock: window.ocClockOff ? "off" : undefined,
     camera: source.live && window.ocCamera ? window.ocCamera : undefined,   // what the camera delivered, read from its track
     bench: window.ocBench || undefined,   // a bench trial: its label, overlay, plate look and the plate's digest
-    windows_cfg: { min_s: minWinF / R, max_s: maxWinF / R, boot_s: bootF / R },
+    windows_cfg: { min_s: minWinF / R, max_s: maxWinF / R, boot_s: bootF / R,
+                   hold_cycles: holdCycles, hold_stale_s: HOLD_STALE_S ? +HOLD_STALE_S.toFixed(1) : undefined,
+                   hold_cap_s: HOLD_CAP_S ? +HOLD_CAP_S.toFixed(1) : undefined },
     // EVENT TELEMETRY (phase C): one clip-wide stream — windows with their
     // kind and peel progress, the lease's receipts, the track's
     // adjudications, the scheduler's decisions, the exit — beside the
@@ -798,7 +810,8 @@ async function harvestDecode(v, geo, file) {
   $("harvest").innerHTML = "<b>harvest: " + file.name + "</b> — " + (source.live ? "LIVE (" + source.kind + ")" : durS.toFixed(1) + " s, baseline " + baseline + " seeks") +
     ", overlap " + (overlapF / R).toFixed(1) + " s, window floor " + (minWinF / R).toFixed(1) + " s" +
     (minWinF > userMinF ? " <span class='warn'>(raised from " + (userMinF / R).toFixed(1) +
-      " s — the slowest ring needs " + (dropletF / R).toFixed(1) + " s per droplet)</span>" : "") + "<br>";
+      " s — the slowest ring needs " + (dropletF / R).toFixed(1) + " s per droplet)</span>" : "") +
+    (HOLD_STALE_S ? ", bank hold " + holdCycles + " cycles (stale after " + HOLD_STALE_S.toFixed(0) + " s, cap " + HOLD_CAP_S.toFixed(0) + " s)" : "") + "<br>";
   // THE SCHEDULER AS ITS OWN STAGE (phase C): which spans to materialize
   // and when to stop — bootstrap, the ledger-steered plan (nextPlanned is
   // handed in as the planner), the unvisited sweep, growth, hold-for-bank,
@@ -808,7 +821,7 @@ async function harvestDecode(v, geo, file) {
   // before the clip is touched (never pay twice for the same drop).
   const sched = OC.schedule.schedCreate({
     R, minWinF, maxWinF, joinGapF, chunkF, overlapF, bootF,
-    holdCapS: cycleS ? 4 * cycleS : null, holdCapWindows: 4,
+    holdCapS: HOLD_CAP_S, holdCapWindows: 4,
     live: !!source.live, deadAirS: 30,
     carriedComplete: pa.any && pa.allOk
   });
@@ -837,12 +850,13 @@ async function harvestDecode(v, geo, file) {
   // race must not forfeit identity — the a82 real-photon take reached 4/5
   // chunk indices and the early exit abandoned the bank with half the clip
   // unread. While any beacon bank is mid-assembly and PROGRESSING (a fresh
-  // idx within the staleness bound — 1.5 cycles when time-priced, else 2
+  // idx within the staleness bound — `holdCycles` envelope cycles when
+  // time-priced (the "bank hold" field; HOLD_STALE_S above), else 2
   // windows), the harvest keeps taking windows after the payload peels;
-  // the scheduler caps the hold (4 cycles / 4 windows). Patience scales
-  // with proximity: at 4/5 the bank gets the whole cap.
+  // the scheduler caps the hold (HOLD_CAP_S: twice the bound, at least
+  // 4 cycles / 4 windows). Patience scales with proximity: at 4/5 the bank
+  // gets the whole cap.
   const HOLD_BANK_N = 2, HOLD_BANK_CAP = 4;
-  const HOLD_STALE_S = cycleS ? 1.5 * cycleS : null, HOLD_CAP_S = cycleS ? 4 * cycleS : null;
   const bankState = {};   // target → { have, freshW, freshT }
   const bankTargetsOfIndex = {};   // emitter index → every bank label it has used (phase B)
   const bankLiveNow = (tNowS) => Object.keys(bankState).some(t => {
@@ -1248,6 +1262,23 @@ async function harvestDecode(v, geo, file) {
       fieldLog.notes.push({ w: wrun, note: "holding for the chunk bank (" + bh + " idx; held " + heldTxt + ")" });
       $("harvest").innerHTML += "<span class='warn'>payload complete — holding for the chunk bank (" + bh + " idx; held " + heldTxt + ")</span><br>";
     }
+    if (verdict.exit && sched.exitReason === "early-exit") {
+      // a bank left mid-assembly: say why the hold ended, so the log reads
+      // "stale" or "budget spent" instead of a bare early exit
+      Object.keys(bankState).forEach(t => {
+        const bs = bankState[t];
+        if (!(bs.have > 0 && bs.have < 5)) return;
+        const budgetSpent = HOLD_CAP_S ? sched.heldS >= HOLD_CAP_S : sched.heldWindows >= HOLD_BANK_CAP;
+        const staleS = HOLD_STALE_S ? (bs.have >= 4 ? HOLD_CAP_S : HOLD_STALE_S) : null;
+        const why = budgetSpent
+          ? "the hold's budget is spent (" + (HOLD_CAP_S ? HOLD_CAP_S.toFixed(1) + " s" : HOLD_BANK_CAP + " windows") + ")"
+          : (staleS !== null
+              ? "no new index for " + (wf1 / R - bs.freshT).toFixed(1) + " s (stale after " + staleS.toFixed(1) + " s — the bank hold field)"
+              : "no new index for " + (wrun - bs.freshW) + " windows (stale after " + (bs.have >= 4 ? HOLD_BANK_CAP : HOLD_BANK_N) + ")");
+        fieldLog.notes.push({ w: wrun, note: "bank " + t + " left at " + bs.have + "/5 idx — " + why });
+        $("harvest").innerHTML += "<span class='warn'>bank " + t + " left at " + bs.have + "/5 idx — " + why + "</span><br>";
+      });
+    }
     if (verdict.exit && sched.exitReason === "dead-clip") {
       fieldLog.notes.push({ w: wrun, note: "dead-clip guard: nothing locks anywhere — stopped early" });
       $("harvest").innerHTML += "<span class='bad'>nothing locks anywhere after " + wrun +
@@ -1447,6 +1478,7 @@ function synthSource(msg, loopS) {
       // needs IN-WINDOW seals — window ≥ the envelope cycle).
       if ($("m_minwin") && q.get("minwin")) $("m_minwin").value = q.get("minwin");
       if ($("m_maxwin") && q.get("maxwin")) $("m_maxwin").value = q.get("maxwin");
+      if ($("m_hold") && q.get("hold")) $("m_hold").value = q.get("hold");
       if ($("m_harvest")) $("m_harvest").checked = true;
       // The cure fixture (?poison=w0-w1[&poisonscale=]): windows in range get
       // the engineered false-solve treatment — see the injection block in the
@@ -1938,6 +1970,7 @@ window.ocIntakeReady = (async function () {
   // window ≥ the envelope cycle for per-tile in-window seals).
   if ($("m_minwin") && q.get("minwin")) $("m_minwin").value = q.get("minwin");
   if ($("m_maxwin") && q.get("maxwin")) $("m_maxwin").value = q.get("maxwin");
+  if ($("m_hold") && q.get("hold")) $("m_hold").value = q.get("hold");   // the bank hold, in envelope cycles
   if (q.get("take")) {
     let phys = null;
     try { phys = JSON.parse(q.get("phys") || "null"); } catch (e) {}

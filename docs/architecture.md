@@ -273,8 +273,8 @@ count envelope cycles; data-priced rules count seconds.
 |---|---|
 | grace before a lost context is clipped | 2 envelope cycles |
 | a coasting hold ends after a zero-lock stretch of | 8 s |
-| a beacon bank is stale after no new chunk for | 1.5 envelope cycles |
-| holding for a beacon after the payload completes, at most | 4 envelope cycles |
+| a beacon bank is stale after no new chunk index for | 3 envelope cycles (the receiver's "bank hold" field, `hold=` in its URL; 1.5 until 2026-12-27) |
+| holding for a beacon after the payload completes, at most | twice the staleness bound, at least 4 envelope cycles |
 
 Profiles without a beacon count windows instead.
 
@@ -369,5 +369,6 @@ The findings of the spec's first review, and F10 from the bench.
 | the keyed corner | 2026-12-25 | On the keyed plates (`a42qx`, `a44qx`) the upper-left corner mark is turned an eighth, its dark lobes along the plate's horizontal, so the four marks are no longer alike under a quarter turn or a mirror: registration carries the plate's own labelling, roll reads in full, and a mirrored capture can be told. The centre target joins every pose as a fifth point. The sight reads the handedness from the plate and reports it; the receiver followed a day later (the next row). |
 | handedness from the keyed plate | 2026-12-26 | With the mirror flag unset, the receiver asks a keyed plate for its handedness at registration and flips every frame of a mirrored capture before decoding; the result says so, and the flag then holds for the rest of the harvest. An explicit flag still rules either way, and an unkeyed plate still takes handedness from the flag alone (C9, amended). |
 | the frame clock | 2026-12-26 | A timestamped capture's looks are regrouped into the frames the display showed, read from the beacon ring's phases, before any ring is decoded; straddling exposures are dropped and a skipped frame leaves a gap in the numbering (F10). The beacon stream's stitch tolerates a one-frame disagreement between windows. The receiver's window line and field log carry the clock's receipt; the camera twin (`?cam=`, `?exp=`, `?phase=` on a synthetic run) emulates a camera over the display so the suites and the bench prove it without photons. |
+| the bank hold | 2026-12-27 | After the payload completes, the harvest keeps taking windows for a beacon bank that is still gaining chunk indices; the bank is stale after 3 envelope cycles without a new index (the receiver's "bank hold" field, `hold=` in its URL; 1.5 before), and the whole hold is capped at twice that, at least 4 cycles. On photons a chunk passed about one time in three, so a missing index needed about 3 cycles to come round and the old bound quit just before it; the log's notes now say why a hold ended. The pass rate itself is the open question (the shutter first). |
 
 Test IDs (T…, TH…, TR…) name the cases on the suite pages ([testing.md](testing.md)).
