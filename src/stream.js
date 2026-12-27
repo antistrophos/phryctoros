@@ -61,19 +61,43 @@
       st.f0 = fBase;
     }
     var rel0 = fBase - st.f0;
-    while (st.phi.length < rel0 + phi.length) st.phi.push(NaN);
+    while (st.phi.length < rel0 + 1 + phi.length) st.phi.push(NaN);
     // ——— stitch over the shared frames ———
-    var diffs = [];
-    for (var i = 0; i < phi.length; i++) {
-      var v = phi[i];
-      if (v === null || v === undefined || isNaN(v)) continue;
-      var h = st.phi[rel0 + i];
-      if (h === undefined || isNaN(h)) continue;
-      diffs.push(v - h);
+    // The frame clock (pipeline.js, 2026-12-26) numbers a window's frames
+    // from its first look's time-derived index; a look near a display change
+    // can take either neighbouring index, so two windows may disagree by ONE
+    // frame on the absolute axis. Try the shift that makes the shared frames'
+    // differences agree (the median's spread): a wrong shift pairs each frame
+    // with its neighbour and the differences scatter by whole symbol steps.
+    var tryShift = function (sh) {
+      var ds = [];
+      for (var i = 0; i < phi.length; i++) {
+        var v = phi[i];
+        if (v === null || v === undefined || isNaN(v)) continue;
+        var h = st.phi[rel0 + sh + i];
+        if (h === undefined || isNaN(h)) continue;
+        ds.push(v - h);
+      }
+      if (!ds.length) return { diffs: ds, spread: Infinity };
+      ds.sort(function (a, b) { return a - b; });
+      var md = ds[ds.length >> 1], dev = [];
+      for (var k = 0; k < ds.length; k++) { var r = (ds[k] - md) % TAU; if (r > Math.PI) r -= TAU; if (r <= -Math.PI) r += TAU; dev.push(Math.abs(r)); }
+      dev.sort(function (a, b) { return a - b; });
+      return { diffs: ds, spread: dev[dev.length >> 1] };
+    };
+    var cand = tryShift(0), shift = 0;
+    if (cand.diffs.length >= 3) {
+      var alts = [-1, 1];
+      for (var si = 0; si < alts.length; si++) {
+        if (rel0 + alts[si] < 0) continue;
+        var c2 = tryShift(alts[si]);
+        if (c2.diffs.length >= 3 && c2.spread < cand.spread * 0.5) { cand = c2; shift = alts[si]; }
+      }
     }
+    rel0 += shift;
+    var diffs = cand.diffs;
     var turns = 0, stitched = false, seam = false, resid = null;
     if (diffs.length) {
-      diffs.sort(function (a, b) { return a - b; });
       var med = diffs[diffs.length >> 1];
       turns = Math.round(med / TAU);
       resid = Math.round((med - turns * TAU) * 1000) / 1000;
@@ -100,7 +124,7 @@
       st.f0 += cut;
     }
     return { emKey: emKey, fBase: fBase, added: added, kept: kept, blanked: blanked,
-             stitched: stitched, turns: turns, resid: resid, seam: seam,
+             stitched: stitched, turns: turns, resid: resid, seam: seam, shift: shift || undefined,
              held: countFinite(st.phi), span: [st.f0, st.f0 + st.phi.length - 1] };
   }
 

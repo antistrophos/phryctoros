@@ -14,10 +14,14 @@
      in decodeSequence for the measurement this came from. */
   var ARC_PITCH_PX = 2.4;
 
-  /* frames: [{ f, img }] — f is the capture/emission frame index.
+  /* frames: [{ f, img, t }] — f is the capture/emission frame index the
+     source assigned; t (optional) the look's camera time in seconds — with
+     it, and more than one look per index, the FRAME CLOCK regroups the looks
+     into the frames the display showed (frameClock below).
      opts: { mirror: {receive}, aligned, staticCamera (default true), maxEmitters,
-             diag (true: the beacon row carries every look's spectral receipt
-             and the per-frame centre; "all": every ring does) } */
+             frameClock (false: never regroup — the source's indices as given),
+             diag (true: the beacon row carries every look's spectral receipt,
+             camera time and the per-frame centre; "all": every ring does) } */
   function decodeSequence(frames, profile, opts) {
     opts = opts || {};
     var register = dep("register"), sample = dep("sample"), transform = dep("transform"),
@@ -43,7 +47,7 @@
     // — nothing in the frame says which way it winds — so there the flag
     // alone decides, as it always has, and the receiver never guesses.
     var mirrorMode = opts.mirror ? opts.mirror.receive : undefined;
-    var flipAll = function (frs) { return frs.map(function (fr) { return { f: fr.f, img: degrade.flipH(fr.img) }; }); };
+    var flipAll = function (frs) { return frs.map(function (fr) { return { f: fr.f, t: fr.t, img: degrade.flipH(fr.img) }; }); };
     var work = mirrorMode === true ? flipAll(frames) : frames;
     var mirrorRead = mirrorMode !== true && mirrorMode !== false &&
                      !!(profile.plate && profile.plate.corner_style === "quadrant") &&
@@ -59,8 +63,8 @@
       for (var wi = 0; wi < frs.length; wi++) {
         var fr2 = frs[wi];
         var g = byF[fr2.f];
-        if (!g) { g = { f: fr2.f, imgs: [] }; byF[fr2.f] = g; gs.push(g); }
-        if (g.imgs.length < 3) g.imgs.push(fr2.img);
+        if (!g) { g = { f: fr2.f, imgs: [], ts: [] }; byF[fr2.f] = g; gs.push(g); }
+        if (g.imgs.length < 3) { g.imgs.push(fr2.img); g.ts.push(fr2.t); }
       }
       return gs;
     };
@@ -362,6 +366,25 @@
         var bvE = dep("profile").beaconVariantFor(profile, tvE);
         chans = profile.annuli.concat([dep("plate").beaconAnnulus(profile, bvE)]);
       }
+      // The arc-pitch ray count per annulus (the comment below, at its old
+      // place); computed from THIS emitter's registration H, once per ring.
+      var sampOptsFor = function (a) {
+        var pitchPx = opts.arcPitchPx != null ? opts.arcPitchPx
+                    : ((profile.bands && profile.plate) ? ARC_PITCH_PX : 0);
+        if (!(pitchPx > 0)) return null;
+        var scale0 = sample.unitScale(em.H);
+        var nWant = Math.round(2 * Math.PI * a.r0 * scale0 / pitchPx);
+        return { N: Math.max(256, Math.min(1024, 2 * Math.round(nWant / 2))) };
+      };
+      // THE FRAME CLOCK (2026-12-26; frameClock below): the camera's looks
+      // regrouped into the frames the DISPLAY actually showed, straddling
+      // exposures dropped. Without timestamps, with one look per index, or
+      // without a beacon channel it is the identity — one group per source
+      // index, every look of it — and every ring below reads exactly as before.
+      var tFc = T && tnow();
+      var fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, opts, sample, transform, sampOptsFor, T, tnow);
+      var fgroups = fc.groups;
+      if (T) T.clock = (T.clock || 0) + (tnow() - tFc);
       var annuliPairs = chans.map(function (a) {
         var kmax = Math.max.apply(null, a.boundary.harmonics) + 4;
         // ARC-PITCH SAMPLING. The sampler used a fixed 256 rays per ring
@@ -385,26 +408,25 @@
         // profileV3("classic") around for field37–44. (Enabling it for v2 moved
         // T12's torn-duplicate stress case across its tolerance bar, which is
         // the archived-decode drift this rule exists to prevent.)
-        var pitchPx = opts.arcPitchPx != null ? opts.arcPitchPx
-                    : ((profile.bands && profile.plate) ? ARC_PITCH_PX : 0);
-        var sampOpts = null;
-        if (pitchPx > 0) {
-          var scale0 = sample.unitScale(em.H);
-          var nWant = Math.round(2 * Math.PI * a.r0 * scale0 / pitchPx);
-          sampOpts = { N: Math.max(256, Math.min(1024, 2 * Math.round(nWant / 2))) };
-        }
+        var sampOpts = sampOptsFor(a);
         // Presence is judged over the ACTIVE span (first valid frame onward) — a
         // capture that starts on the countdown freeze has honest dead frames first.
         var series = [], contrastAct = 0, valid = 0, firstValidIdx = -1, tornRejected = 0;
-        var candsPerGroup = new Array(groups.length);
-        for (var i = 0; i < groups.length; i++) {
-          // Candidate selection, pass 1 (spatial): sample every capture of this
-          // emission frame; keep the lowest inactive-bin residual — a torn frame's
+        var candsPerGroup = new Array(fgroups.length);
+        // The clock ring's looks were sampled by the clock already: reuse them.
+        var cacheA = (fc.clock && fc.clock.annulus === a) ? fc.clock.cache : null;
+        for (var i = 0; i < fgroups.length; i++) {
+          // Candidate selection, pass 1 (spatial): sample every look of this
+          // displayed frame; keep the lowest inactive-bin residual — a torn frame's
           // r(θ) step splashes broadband energy the clean duplicate doesn't have.
-          var cands = [];
-          for (var ci = 0; ci < groups[i].imgs.length; ci++) {
+          var cands = [], lks = fgroups[i].looks;
+          for (var ci = 0; ci < lks.length; ci++) {
+            var gi = lks[ci].gi, cj = lks[ci].ci;
+            var cached = cacheA && cacheA[gi] ? cacheA[gi][cj] : undefined;
+            if (cached === false) continue;                       // the clock found this look unreadable
+            if (cached) { cands.push({ spec: cached.spec, sigma: cached.sigma, contrast: cached.contrast, rRaw: cached.rRaw, gi: gi }); continue; }
             var tSm = T && tnow();
-            var s = sample.sampleBoundary(groups[i].imgs[ci], tracksH[emIdx].Hs[i], a, sampOpts);
+            var s = sample.sampleBoundary(groups[gi].imgs[cj], tracksH[emIdx].Hs[gi], a, sampOpts);
             // Pre-fill copy for the F2 row-time scan: gap-filled angles are
             // fabrications the least-squares refit must never see, and each
             // retained radius + H reproduces its own image row on demand.
@@ -414,7 +436,7 @@
             if (gapFrac < 0 || s.found < s.N * 0.7) continue;
             var tDf = T && tnow();
             var spec2 = transform.dft(s.r, kmax);
-            cands.push({ spec: spec2, sigma: transform.noiseSigma(spec2, a.boundary.harmonics, kmax), contrast: s.contrast, rRaw: rRaw });
+            cands.push({ spec: spec2, sigma: transform.noiseSigma(spec2, a.boundary.harmonics, kmax), contrast: s.contrast, rRaw: rRaw, gi: gi });
             if (T) T.dft += tnow() - tDf;
           }
           candsPerGroup[i] = cands;
@@ -425,7 +447,7 @@
           if (firstValidIdx < 0) firstValidIdx = i;
           valid++;
           contrastAct += best.contrast;
-          series.push({ f: groups[i].f, spec: best.spec, rRaw: best.rRaw, H: tracksH[emIdx].Hs[i] });
+          series.push({ f: fgroups[i].f, spec: best.spec, rRaw: best.rRaw, H: tracksH[emIdx].Hs[best.gi] });
         }
         // THE DIAGNOSTIC DUMP (opts.diag; the beacon investigation,
         // 2026-12-26). The verdict rows say THAT a window's symbols failed,
@@ -442,24 +464,26 @@
         var diagRow = null;
         if (opts.diag && (a.beacon || opts.diag === "all")) {
           var gD = dep("geom");
-          diagRow = { frames: [], pick: [], looks: [], centres: [] };
-          for (var di = 0; di < groups.length; di++) {
+          diagRow = { frames: [], pick: [], looks: [], centres: [], t: [], clock: fc.clock ? fc.clock.brief : { identity: fc.why } };
+          for (var di = 0; di < fgroups.length; di++) {
             var cd = candsPerGroup[di] || [];
             var pk = -1;
             for (var dj = 0; dj < cd.length; dj++) if (pk < 0 || cd[dj].sigma < cd[pk].sigma) pk = dj;
-            diagRow.frames.push(groups[di].f);
+            diagRow.frames.push(fgroups[di].f);
             diagRow.pick.push(pk);
             diagRow.looks.push(cd.map(function (c) {
               return { s: round4(c.sigma), c: round3(c.contrast),
                        m: a.boundary.harmonics.map(function (k) { return round4(c.spec.mag[k]); }),
                        a: a.boundary.harmonics.map(function (k) { return round3(c.spec.arg[k]); }) };
             }));
-            var Hd = tracksH[emIdx].Hs[di];
+            // the camera time of each look of the frame (seconds, the source's clock)
+            diagRow.t.push(fgroups[di].ts.map(function (tv) { return typeof tv === "number" ? Math.round(tv * 10000) / 10000 : null; }));
+            var Hd = fgroups[di].looks.length ? tracksH[emIdx].Hs[fgroups[di].looks[0].gi] : null;
             var cD = Hd ? gD.applyH(Hd, 0, 0) : null;
             diagRow.centres.push(cD ? [round3(cD[0]), round3(cD[1])] : null);
           }
         }
-        var activeN = firstValidIdx >= 0 ? groups.length - firstValidIdx : 0;
+        var activeN = firstValidIdx >= 0 ? fgroups.length - firstValidIdx : 0;
         var meanContrast = valid ? contrastAct / valid : 0;
         var present = firstValidIdx >= 0 && valid >= activeN * 0.6 && meanContrast > 0.02;
         if (!present)
@@ -722,8 +746,8 @@
             if (T) T.demod += tnow() - tDm;
             return {
               annulus: a.index, layer: a.layer, present: true,
-              contrast: round3(meanContrast), validFrames: valid, firstValidFrame: firstValidIdx >= 0 ? groups[firstValidIdx].f : null,
-              duplicatesSeen: work.length - groups.length,
+              contrast: round3(meanContrast), validFrames: valid, firstValidFrame: firstValidIdx >= 0 ? fgroups[firstValidIdx].f : null,
+              duplicatesSeen: work.length - fgroups.length,
               carrierRatio: carrierRatio, alignMethod: align.method,
               alignOffset: align.offset, alignLag: align.lag, alignScore: align.score,
               dropletsPassed: col.passed.length, dropletsTried: col.tried,
@@ -738,8 +762,8 @@
           if (T) T.demod += tnow() - tDm;
           return {
             annulus: a.index, layer: a.layer, present: true,
-            contrast: round3(meanContrast), validFrames: valid, firstValidFrame: firstValidIdx >= 0 ? groups[firstValidIdx].f : null,
-            duplicatesSeen: work.length - groups.length,
+            contrast: round3(meanContrast), validFrames: valid, firstValidFrame: firstValidIdx >= 0 ? fgroups[firstValidIdx].f : null,
+            duplicatesSeen: work.length - fgroups.length,
             carrierRatio: carrierRatio, alignMethod: align.method, alignMatchFrac: align.matchFrac,
             alignOffset: align.offset, alignLag: align.lag, alignScore: align.score,
             ser: round3(score.ser), errors: score.errors, compared: score.compared,
@@ -883,6 +907,7 @@
                plateSolve: solveBriefs ? solveBriefs[emIdx] : undefined,
                tile: tileOf ? tileOf[emIdx] : undefined,
                tileHinted: tileHinted && tileHinted[emIdx] ? true : undefined,
+               frameClock: fc.clock ? fc.clock.brief : { identity: fc.why },   // the camera's looks → displayed frames (frameClock), or why the clock stood aside
                annuli: annuli, payload: payload };
     });
 
@@ -954,6 +979,213 @@
      (the lease's nearPlate tolerance: 0.75 × the larger fiducial width).
      Mutates tileOf in place for entries at −1; returns a per-emitter
      hinted flag array. Pure — the suite drives it directly. */
+  /* THE FRAME CLOCK (2026-12-26). The source groups camera frames by its own
+     clock — floor(t·fps) — and never learns where the DISPLAY's frame changes
+     fall in camera time. A camera faster than the emission (60 fps on the 30
+     fps plate) takes two looks per emission period, and the phase of those
+     looks against the display's changes sweeps with the beat between the two
+     clocks, so in about half of all periods the two looks show two DIFFERENT
+     displayed frames; the noise-ranked pick between two clean frames is a
+     coin flip, and the kept sequence ran 12% duplicated frames and 12%
+     skipped ones on the a6700 rig (bench-20261226230557, 157 trials with the
+     diagnostic dump: 27% bad frame steps, 20% beacon symbol erasures, one
+     CRC8 chunk a window where the twin gets five to seven). The shutter was
+     not it — a look whose exposure straddles a change is a BLEND of two
+     frames, and those were a minority at both exposures tried.
+
+     The clock reads the displayed frames from the content. The beacon ring is
+     on every a42q-family plate, its per-frame rotation is never below ω/fps
+     (0.157 rad at 0.75 Hz; the symbol steps add multiples of π/(M·F)), and
+     its highest harmonic reads a look's pattern angle to ~0.005 rad. Walking
+     the looks in camera order, a look near the current frame's anchor (its
+     strongest look) belongs to that frame — a candidate for the rings when
+     it agrees closely, absorbed when it is a straddling exposure that read
+     mostly as this frame; a look that differs founds the next frame — unless
+     it stands alone between two frames one clean step apart, which is a
+     straddling exposure too: it is dropped, or, when it is the stronger look
+     (a blend's harmonic magnitude falls), it takes the anchor from the blend
+     that founded the frame. A double step is a frame the display skipped or
+     the camera never caught: the index advances by two so the symbol
+     boundaries hold. Every look that is not a straddler stays a candidate for
+     every ring's own noise-ranked pick, exactly as before; the clock only
+     decides WHICH looks are one displayed frame. Frames without
+     timestamps, one look per index (the twins, a native-rate file), no
+     beacon channel, a beacon the clock cannot read, or opts.frameClock ===
+     false: the identity — one group per source index, every look of it, as
+     it always was, bit for bit. */
+  function frameClock(groups, Hs, chans, profile, opts, sample, transform, sampOptsFor, T, tnow) {
+    var identity = function (why) {
+      var gs = groups.map(function (g, gi) {
+        var lk = [];
+        for (var c = 0; c < g.imgs.length; c++) lk.push({ gi: gi, ci: c });
+        return { f: g.f, looks: lk, ts: g.ts };
+      });
+      return { groups: gs, clock: null, why: why };
+    };
+    if (opts.frameClock === false) return identity("off");
+    var multi = false, timed = true;
+    for (var g0 = 0; g0 < groups.length; g0++) {
+      if (groups[g0].imgs.length > 1) multi = true;
+      for (var c0 = 0; c0 < groups[g0].imgs.length; c0++)
+        if (typeof groups[g0].ts[c0] !== "number" || isNaN(groups[g0].ts[c0])) timed = false;
+    }
+    if (!multi) return identity("one look per index");
+    if (!timed) return identity("no timestamps");
+    var ca = null;
+    for (var ai = 0; ai < chans.length; ai++) if (chans[ai].beacon) { ca = chans[ai]; break; }
+    if (!ca) return identity("no beacon channel");
+    // every look's spectrum on the clock ring, in camera order (the ring's
+    // own pick reuses these: the cache)
+    var ks = ca.boundary.harmonics, kmax = Math.max.apply(null, ks) + 4, sampOpts = sampOptsFor(ca);
+    var looks = [], cache = new Array(groups.length), nInvalid = 0;
+    for (var gi = 0; gi < groups.length; gi++) {
+      cache[gi] = new Array(groups[gi].imgs.length);
+      for (var ci = 0; ci < groups[gi].imgs.length; ci++) {
+        var tSm = T && tnow();
+        var s = sample.sampleBoundary(groups[gi].imgs[ci], Hs[gi], ca, sampOpts);
+        var rRaw = new Float64Array(s.r);
+        var gapFrac = sample.fillGaps(s.r);
+        if (T) { T.sample += tnow() - tSm; T.samples++; }
+        var lk = { gi: gi, ci: ci, f: groups[gi].f, t: groups[gi].ts[ci], valid: false, spec: null };
+        if (gapFrac >= 0 && s.found >= s.N * 0.7) {
+          var tDf = T && tnow();
+          var spec = transform.dft(s.r, kmax);
+          lk.valid = true; lk.spec = spec;
+          cache[gi][ci] = { spec: spec, sigma: transform.noiseSigma(spec, ks, kmax), contrast: s.contrast, rRaw: rRaw };
+          if (T) T.dft += tnow() - tDf;
+        } else { cache[gi][ci] = false; nInvalid++; }
+        looks.push(lk);
+      }
+    }
+    if (looks.length - nInvalid < looks.length * 0.6) return identity("beacon unreadable");
+    var walk = clockWalk(looks, ca, profile);
+    var fg = walk.frames.map(function (fr) {
+      return { f: fr.f, looks: fr.looks.map(function (l) { return { gi: l.gi, ci: l.ci }; }),
+               ts: fr.looks.map(function (l) { return l.t; }) };
+    });
+    var brief = { looks: looks.length, frames: fg.length, dropped: walk.dropped, gaps: walk.gaps, invalid: nInvalid || undefined };
+    return { groups: fg, clock: { annulus: ca, cache: cache, brief: brief } };
+  }
+
+  /* The walk itself, pure: looks in camera order — { t, f (the source's
+     index), valid, spec } — on the clock annulus `ca`, to displayed frames
+     { f, looks, anchor }. Exported for the suite. */
+  function clockWalk(looks, ca, profile) {
+    var TAU = 2 * Math.PI;
+    var wrapS = function (x) { x = x % TAU; if (x > Math.PI) x -= TAU; if (x <= -Math.PI) x += TAU; return x; };
+    var ks = ca.boundary.harmonics;
+    var kg = Math.min.apply(null, ks), kp = Math.max.apply(null, ks);
+    var fps = profile.frame_rate_hz, P = 1 / fps;
+    var omega = TAU * ca.rotation.nominal_hz / fps, M = ca.rotation.M, F = ca.rotation.frames_per_symbol;
+    var levels = [], minAbs = Infinity;
+    for (var sy = 0; sy < M; sy++) {
+      var L = omega + wrapS(sy * TAU / M) / F;
+      levels.push(L); if (Math.abs(L) < minAbs) minAbs = Math.abs(L);
+    }
+    var SAME = Math.min(0.05, minAbs / 3), TOL = Math.min(0.06, minAbs * 0.4);
+    // A look within JOIN of the frame's anchor is the same displayed frame.
+    // Within SAME it is a candidate for the rings' picks; pulled further it is
+    // a straddling exposure that read mostly as this frame — the edge
+    // detector snaps to the stronger of two blended edges and the weaker one
+    // pulls the phase by up to ~0.1 rad (the camera twin, 2026-12-26) — and
+    // is absorbed, not a candidate. The frame's anchor is its STRONGEST look
+    // (a frame may be founded by a pulled straddler; the clean look that
+    // follows takes the anchor from it).
+    var JOIN = Math.min(0.10, minAbs * 0.64);
+    // a look weaker than WEAK × its frame's anchor on the top harmonic is a
+    // blend (clean looks of one frame agree in magnitude to a few percent)
+    var WEAK = 0.9;
+    // the pattern's advance from look A to look B (arg_k = ψ_k − k·φ): the
+    // lowest harmonic guides the branch, the highest reads it finely
+    var dphi = function (A, B) {
+      var g = -wrapS(B.spec.arg[kg] - A.spec.arg[kg]) / kg;
+      if (kp === kg) return g;
+      var p = -wrapS(B.spec.arg[kp] - A.spec.arg[kp]) / kp, best = p, bd = Infinity;
+      for (var m = -kp; m <= kp; m++) {
+        var c = p + m * TAU / kp, d = Math.abs(c - g);
+        if (d < bd) { bd = d; best = c; }
+      }
+      return best;
+    };
+    var isLevel = function (d) { for (var i = 0; i < levels.length; i++) if (Math.abs(wrapS(d - levels[i])) < TOL) return true; return false; };
+    var isSum = function (d) {
+      for (var i = 0; i < levels.length; i++) for (var j = i; j < levels.length; j++)
+        if (Math.abs(wrapS(d - levels[i] - levels[j])) < TOL) return true;
+      return false;
+    };
+    var mag = function (Lk) { return Lk.spec.mag[kp]; };
+    var frames = [], dropped = 0, gaps = 0, pending = [];
+    var newFrame = function (Lk, f) { return { f: f, looks: [Lk], anchor: Lk, t0: Lk.t }; };
+    // Lk takes the frame's anchor; the frame's other looks are screened
+    // against it — a look no longer within SAME was a pulled straddler
+    var adopt = function (Fr, Lk) {
+      var kept = [Lk];
+      for (var x = 0; x < Fr.looks.length; x++) {
+        var lx = Fr.looks[x];
+        if (lx === Lk) continue;
+        if (!lx.valid || Math.abs(dphi(Lk, lx)) <= SAME) kept.push(lx);
+        else { lx.straddler = true; dropped++; }
+      }
+      Fr.looks = kept; Fr.anchor = Lk;
+    };
+    for (var i = 0; i < looks.length; i++) {
+      var Lk = looks[i];
+      // an unreadable look rides with the frame it sits in (a candidate for the other rings still)
+      if (!Lk.valid) { if (frames.length) frames[frames.length - 1].looks.push(Lk); else pending.push(Lk); continue; }
+      if (!frames.length) {
+        var f0 = newFrame(Lk, Lk.f);
+        for (var p0 = 0; p0 < pending.length; p0++) f0.looks.push(pending[p0]);
+        pending = []; frames.push(f0); continue;
+      }
+      var Fr = frames[frames.length - 1], A = Fr.anchor;
+      var d = dphi(A, Lk);
+      if (Math.abs(d) <= JOIN) {
+        if (mag(Lk) > mag(A)) adopt(Fr, Lk);                       // the stronger look anchors the frame
+        else if (Math.abs(d) <= SAME && mag(Lk) >= WEAK * mag(A)) Fr.looks.push(Lk);   // a clean look of the frame: a candidate
+        else { Lk.straddler = true; dropped++; }                     // pulled, or weakened by a blend: absorbed, not a candidate
+        continue;
+      }
+      // the content changed: is this look a frame of its own, or a straddling exposure?
+      var j = i + 1; while (j < looks.length && !looks[j].valid) j++;
+      var N = j < looks.length ? looks[j] : null;
+      if (N) {
+        var d2 = dphi(Lk, N);
+        if (Math.abs(d2) > JOIN && !(isLevel(d) && isLevel(d2))) {   // the next look does not agree with this one either
+          var dS = dphi(A, N);
+          if (Math.abs(dS) <= JOIN) {
+            // this look sits between two looks that agree with each other: a
+            // deviant inside one frame — unless the agreeing look is the weak
+            // one (a blend of the NEXT change pulled back onto this frame's
+            // phase; the camera twin at a long exposure): then it is the
+            // suspect, and this look stands as a frame of its own
+            if (mag(N) >= WEAK * mag(Lk)) { Lk.straddler = true; dropped++; continue; }
+          } else if (isLevel(dS)) {                                                   // it straddles the change from this frame to the next
+            if (mag(A) < 0.85 * mag(Lk)) {                                            // the frame so far was blends: this look anchors it
+              A.straddler = true; Fr.looks = Fr.looks.filter(function (x) { return x !== A; });
+              dropped++; adopt(Fr, Lk); continue;
+            }
+            Lk.straddler = true; dropped++; continue;                                 // this look is the straddler (or the two cannot be told: the anchor stays)
+          }
+        }
+      }
+      frames.push(newFrame(Lk, Fr.f + 1));
+    }
+    // The numbering, from the anchors once they are known (a frame's founder
+    // may have been a pulled straddler; its anchor is its strongest look):
+    // +1 a frame, +2 where the anchors' step is a double — a frame the
+    // display skipped (its time still passed on the emitter's clock) or one
+    // the camera never caught. A double must sit clearly off every single
+    // level (the pull of a lightly blended anchor is ~0.1 rad); the time
+    // bound only refuses two looks of one camera period.
+    var nearLevel = function (d, tol) { for (var i = 0; i < levels.length; i++) if (Math.abs(wrapS(d - levels[i])) < tol) return true; return false; };
+    for (var fi = 1; fi < frames.length; fi++) {
+      var dA = dphi(frames[fi - 1].anchor, frames[fi].anchor), fNum = frames[fi - 1].f + 1;
+      if (!nearLevel(dA, 2 * TOL) && isSum(dA) && (frames[fi].t0 - frames[fi - 1].t0) >= 0.5 * P) { fNum++; gaps++; }
+      frames[fi].f = fNum;
+    }
+    return { frames: frames, dropped: dropped, gaps: gaps, same: SAME, tol: TOL };
+  }
+
   function placeByHints(centers, fids, tileOf, hints) {
     var hinted = new Array(tileOf.length);
     for (var i = 0; i < tileOf.length; i++) {
@@ -989,7 +1221,7 @@
   function round4(x) { return Math.round(x * 10000) / 10000; }
   function round1(x) { return Math.round(x * 10) / 10; }
 
-  var API = { decodeSequence: decodeSequence, decodeV3Auto: decodeV3Auto, placeByHints: placeByHints };
+  var API = { decodeSequence: decodeSequence, decodeV3Auto: decodeV3Auto, placeByHints: placeByHints, clockWalk: clockWalk };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   global.OC = global.OC || {}; global.OC.pipeline = API;
 })(typeof window !== "undefined" ? window : globalThis);

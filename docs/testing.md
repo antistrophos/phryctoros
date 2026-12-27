@@ -17,7 +17,7 @@ assertions can fail.
 | `test-v3.html` | `v3.json` | conic correction (T21), the v3 emitter and decoder core (T22), tiling (T23) | 31 | ~8 min |
 | `test-saddle.html` | `saddle.json` | quadrant marks, saddle registration, the 30° and 45° tilt referees, the tracker, the three-marks-and-centre lock, the keyed corner and the centre as a fifth point (T24) | 10 | ~2 min |
 | `test-v3-dring.html` | `v3dring.json` | the beacon, chunked framing, the rotor, the lease, per-tile variants, the overlay (T22e0 … T22ov) | 14 | ~15–20 min |
-| `test-track.html` | `track.json` | the continuous receiver: the track, conviction, the coalition peel, the committed specimen, streams, lease pricing, the scheduler, sources, the partial lock, the keyed plate and its mirrored capture through the pipeline (TR1–TR15) | 15 | ~1–2 min |
+| `test-track.html` | `track.json` | the continuous receiver: the track, conviction, the coalition peel, the committed specimen, streams, lease pricing, the scheduler, sources, the partial lock, the keyed plate and its mirrored capture through the pipeline, the frame clock on an emulated camera and its walk on a crafted sequence (TR1–TR17) | 17 | ~2–3 min |
 
 Case counts are as of the last certification (2026-12-25); the pages are the
 source of truth.

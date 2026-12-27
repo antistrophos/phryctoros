@@ -164,6 +164,14 @@ function captureFps() { return +($("m_capfps") && $("m_capfps").value) || 30; }
 // can be re-decoded offline. The field log grows by ~40 KB a window; off by
 // default, and no decode changes with it on.
 window.ocDiag = new URLSearchParams(location.search).get("diag") === "1";
+// ?cam=<fps>&exp=<ms>&phase=<ms> on a synthetic run: the CAMERA TWIN (camWindow)
+// — a camera's looks over the display's changes instead of one look per frame;
+// ?clock=0: the pipeline's frame clock off (the source's indices as given).
+window.ocCam = (() => {
+  const u = new URLSearchParams(location.search), fps = +u.get("cam");
+  return fps > 0 ? { fps, E: (+u.get("exp") || 0) / 1000, phase: (+u.get("phase") || 0) / 1000 } : null;
+})();
+window.ocClockOff = new URLSearchParams(location.search).get("clock") === "0";
 // THE MIRROR FLAG (C9 as ruled 2026-12-26): left unset, a keyed plate decides
 // its own handedness in the pipeline — the frames are flipped before
 // registration when it reads MIRRORED, and the result says so. Once a harvest
@@ -218,7 +226,7 @@ function decodeAsync(frames, profile, opts, auto) {
     const id = ++dworkerId;
     dworkerCbs[id] = m => rp(m.error ? { error: m.error } : m.result);
     const payload = frames.map(fr => ({
-      f: fr.f, w: fr.img.w, h: fr.img.h, norm: fr.img.norm,
+      f: fr.f, t: fr.t, w: fr.img.w, h: fr.img.h, norm: fr.img.norm,   // t: the look's camera time, for the frame clock
       u8: fr.img.data instanceof Uint8Array, buf: fr.img.data.buffer
     }));
     w.postMessage({ id, auto: !!auto, frames: payload, profile, opts }, payload.map(p => p.buf));
@@ -457,7 +465,7 @@ $("liveBtn").onclick = async () => {
   if (!v.srcObject) { setStatus("start the camera first", "warn"); return; }
   if (!payloadMode()) { setStatus("live harvest needs a “+ payload” profile", "bad"); return; }
   const R = currentProfile().frame_rate_hz;
-  liveSrc = OC.source.sourceLive(R, { retentionS: 30, looks: 2 });
+  liveSrc = OC.source.sourceLive(R, { retentionS: 30, looks: 3 });
   liveGrabbing = true;
   $("liveBtn").disabled = true; $("liveStopBtn").disabled = false;
   // The capture's own receipt — frames grabbed, the rate they arrived at,
@@ -571,9 +579,9 @@ async function seekWindow(v, geo, tA, tB, capFps, emitFps, onStep) {
     if (t >= tEnd) break;
     await seek(t); seeks++;
     const idx = Math.floor(t * emitFps) - fBase;
-    if ((perIdx[idx] || 0) < 2) {
+    if ((perIdx[idx] || 0) < 3) {   // the index is a memory bound; the pipeline's frame clock regroups the looks by the display's own changes (t rides along)
       geo.ctx.drawImage(v, geo.sx, geo.sy, geo.sw, geo.sh, 0, 0, geo.W, geo.H);
-      frames.push({ f: idx, img: toLum(geo.ctx, geo.W, geo.H) });
+      frames.push({ f: idx, t, img: toLum(geo.ctx, geo.W, geo.H) });
       perIdx[idx] = (perIdx[idx] || 0) + 1;
     }
     if (seeks % 60 === 0) {
@@ -755,7 +763,9 @@ async function harvestDecode(v, geo, file) {
       quad: !!($("m_quad") && $("m_quad").checked)
     },
     tiling: window.ocTiling || 1, cap_fps: capFps, emit_fps: R,
-    diag: window.ocDiag || undefined,   // ?diag=1: beacon rows below carry phi / looks / centres
+    diag: window.ocDiag || undefined,   // ?diag=1: beacon rows below carry phi / looks / centres / t
+    cam: window.ocCam || undefined,     // the camera twin's cadence, exposure and phase (synthetic runs)
+    clock: window.ocClockOff ? "off" : undefined,
     camera: source.live && window.ocCamera ? window.ocCamera : undefined,   // what the camera delivered, read from its track
     bench: window.ocBench || undefined,   // a bench trial: its label, overlay, plate look and the plate's digest
     windows_cfg: { min_s: minWinF / R, max_s: maxWinF / R, boot_s: bootF / R },
@@ -934,7 +944,7 @@ async function harvestDecode(v, geo, file) {
     // between envelope seals.
     const liveTags = Object.keys(st.contexts).filter(t => st.contexts[t].state !== "clipped");
     const isV3h = !!(profile.bands && profile.plate);
-    const copyFrames = (frs) => frs.map(fr => ({ f: fr.f, img: { w: fr.img.w, h: fr.img.h, norm: fr.img.norm, data: fr.img.data.slice() } }));
+    const copyFrames = (frs) => frs.map(fr => ({ f: fr.f, t: fr.t, img: { w: fr.img.w, h: fr.img.h, norm: fr.img.norm, data: fr.img.data.slice() } }));
     // Frames go to the decode worker by TRANSFER and come back detached, so
     // a retry under the track's pose (below) needs copies made BEFORE the
     // first decode — taken only when a retry is possible, i.e. the track
@@ -979,6 +989,7 @@ async function harvestDecode(v, geo, file) {
       tileHints: tileHints.length ? tileHints : undefined,
       // a cure window decodes under the track's consensus pose (rung 3)
       regPrior: win.kind === "cure" && curePoses && curePoses.length ? curePoses : undefined,
+      frameClock: window.ocClockOff ? false : undefined,   // ?clock=0: the frame clock off (pipeline.js frameClock)
       diag: window.ocDiag ? true : undefined   // ?diag=1: the beacon row's raw receipts ride into the field log
     });
     // kick the provisional next window's seeks under the decode (a live
@@ -1030,6 +1041,7 @@ async function harvestDecode(v, geo, file) {
         loopSeconds: +$("m_loop").value || 60, mirror: mirrorOpt(),
         maxEmitters: isV3h ? 6 : 4, payload: true,
         plateSolve: isV3h && $("m_solve").checked, beacon: isV3h && $("m_beacon").checked,
+        frameClock: window.ocClockOff ? false : undefined,
         regPrior: poses
       });
       if (!res2.error) { res = res2; res.reacquired = true; }
@@ -1044,6 +1056,15 @@ async function harvestDecode(v, geo, file) {
     if (res.mirrored) {   // the keyed plate read a mirrored capture: the frames were flipped before registration, and the flag holds for the windows that follow (C9 as ruled 2026-12-26)
       ocMirrorRun = true; wRec.mirrored = true;
       line += " — <span class='warn'>MIRRORED capture (the keyed plate read it; frames flipped before registration)</span>";
+    }
+    // the frame clock's receipt (pipeline.js frameClock, 2026-12-26): the camera's looks → the frames the display showed
+    const fcs = (res.emitters || []).map(e => e && e.frameClock).filter(fc => fc && fc.frames !== undefined);   // identity receipts ({identity: why}) go to the log only
+    if (fcs.length) {
+      const fc = fcs[0];
+      wRec.clock = fcs.length === 1 ? fc : fcs;
+      line += " — clock " + fc.looks + " looks → " + fc.frames + " frames" +
+        (fc.dropped ? ", " + fc.dropped + " straddling dropped" : "") +
+        (fc.gaps ? ", <span class='warn'>" + fc.gaps + " gap" + (fc.gaps > 1 ? "s" : "") + "</span>" : "");
     }
     if (res.error) { line += " — <span class='bad'>" + res.error + "</span>"; wRec.error = stripHtml(res.error); }
     else {
@@ -1168,6 +1189,7 @@ async function harvestDecode(v, geo, file) {
         e: ei, tile: em.tile, fid: em.fiducialWidthPx, reg: em.method,
         partial: em.partial || undefined, missing: em.partial ? (["TL", "TR", "BR", "BL"][em.missing] || em.missing) : undefined,   // registered on three marks and the centre
         partial_frames: em.plateSolve && em.plateSolve.partial ? em.plateSolve.partial : undefined,
+        clock: em.frameClock || undefined,   // the camera's looks → displayed frames, straddling exposures dropped, gaps
         c: em.center, hyp: tro.out[ei] ? tro.out[ei].hyp : undefined,
         ep: tro.out[ei] ? tro.out[ei].ep : undefined,
         annuli: (em.annuli || []).map(a => a && ({
@@ -1188,7 +1210,8 @@ async function harvestDecode(v, geo, file) {
           frames: (window.ocDiag && a.diag) ? a.diag.frames : undefined,
           pick: (window.ocDiag && a.diag) ? a.diag.pick : undefined,
           looks: (window.ocDiag && a.diag) ? a.diag.looks : undefined,
-          centres: (window.ocDiag && a.diag) ? a.diag.centres : undefined
+          centres: (window.ocDiag && a.diag) ? a.diag.centres : undefined,
+          t: (window.ocDiag && a.diag) ? a.diag.t : undefined   // each look's camera time, per displayed frame
         }))
       }));
       wRec.events = got.events.filter(e => e.ev !== "ledger" && e.ev !== "state");
@@ -1308,14 +1331,52 @@ async function harvestDecode(v, geo, file) {
    Params: synth=<dring code> · loop=<s> · msg=<payload text> · prof
    (default v3) · quad=0 to drop quadrant corners · return=runner. */
 async function synthWindow(S, tA, tB, emitFps, onStep) {
+  // ?cam=<fps>&exp=<ms>&phase=<ms>: THE CAMERA TWIN — looks at a camera's own
+  // cadence over the display's frame changes, the changes falling `phase` ms
+  // into the camera's clock, each look's exposure `exp` ms long (a change
+  // inside it blends the two frames, as a long shutter does). What the live
+  // source hands the pipeline, without a camera: the frame clock's proving
+  // ground (pipeline.js frameClock, 2026-12-26; &clock=0 turns the clock off).
+  if (window.ocCam) return camWindow(S, tA, tB, emitFps, onStep, window.ocCam);
   const fBase = Math.round(tA * emitFps);
   const f1 = Math.min(Math.round(tB * emitFps), Math.floor((S.duration - 0.05) * emitFps));
   const frames = []; let seeks = 0;
   for (let f = fBase; f < f1; f++) {
-    frames.push({ f: f - fBase, img: S.frame(f) });
+    frames.push({ f: f - fBase, t: f / emitFps, img: S.frame(f) });
     seeks++;
     if (seeks % 30 === 0) {
       if (onStep && onStep(f / emitFps) === false) break;
+      await new Promise(r => setTimeout(r, 0));
+    }
+  }
+  return { frames, seeks, fBase };
+}
+async function camWindow(S, tA, tB, emitFps, onStep, cam) {
+  const fBase = Math.round(tA * emitFps), P = 1 / emitFps;
+  const tEnd = Math.min(tB, S.duration - 0.05), nMax = Math.floor((S.duration - 0.05) * emitFps);
+  const E = Math.min(cam.E || 0, 1 / cam.fps), phase = cam.phase || 0;
+  const shown = (tau) => Math.max(0, Math.min(nMax - 1, Math.floor((tau - phase) * emitFps)));   // the frame on the display at time tau
+  const cache = new Map();
+  const frameAt = (f) => { let im = cache.get(f); if (!im) { im = S.frame(f); cache.set(f, im); if (cache.size > 4) cache.delete(cache.keys().next().value); } return im; };
+  const frames = []; const perIdx = {}; let seeks = 0;
+  for (let q = Math.ceil(tA * cam.fps); ; q++) {
+    const t = q / cam.fps;                       // the look's time: the exposure's end
+    if (t >= tEnd) break;
+    const fEnd = shown(t), fStart = shown(Math.max(0, t - E));
+    let img;
+    if (fStart === fEnd || !(E > 0)) { const im = frameAt(fEnd); img = { w: im.w, h: im.h, data: im.data.slice() }; }   // a copy: the worker takes the buffers by transfer
+    else {
+      const tChange = phase + fEnd * P, a = Math.max(0, Math.min(1, (tChange - (t - E)) / E));   // the old frame's share of the exposure
+      const A = frameAt(fStart), B = frameAt(fEnd), o = new Float32Array(A.data.length);
+      for (let i = 0; i < o.length; i++) o[i] = a * A.data[i] + (1 - a) * B.data[i];
+      img = { w: A.w, h: A.h, data: o };
+    }
+    const idx = Math.floor(t * emitFps) - fBase;   // the source's own grouping, exactly as sourceLive's
+    if ((perIdx[idx] || 0) >= 3) continue;
+    perIdx[idx] = (perIdx[idx] || 0) + 1;
+    frames.push({ f: idx, t, img }); seeks++;
+    if (seeks % 30 === 0) {
+      if (onStep && onStep(t) === false) break;
       await new Promise(r => setTimeout(r, 0));
     }
   }
@@ -2154,7 +2215,7 @@ window.ocIntakeReady = (async function () {
       const Rs = window.ocSynth.profile.frame_rate_hz;
       return OC.source.sourceSynth(loopS, (tA, tB, onStep) => synthWindow(window.ocSynth, tA, tB, Rs, onStep), { live: true, retentionS: 30 });
     }
-    const src = OC.source.sourceLive(R, { retentionS: 30, looks: 2 });
+    const src = OC.source.sourceLive(R, { retentionS: 30, looks: 3 });
     B.gstats.grabs = 0; B.gstats.t0 = null; B.gstats.tLast = null; B.gstats.tBase = null;
     B.sink = src;
     grabStart();

@@ -41,7 +41,10 @@ Built and covered by the suites:
   corner is lost. On the keyed plates (`a42qx`, `a44qx`) the upper-left mark
   breaks the quarter-turn symmetry, so the plate's orientation reads in full
   and a mirrored capture is told and flipped before decoding. A three-section center target marks the
-  designated tile of an array by its shape.
+  designated tile of an array by its shape. A frame clock regroups a camera's
+  looks into the frames the display actually showed, read from the beacon
+  ring's own phases, so a 60 fps camera over the 30 fps plate never pairs two
+  different frames as one.
 - **The beacon** — chunked framing with a whitening rotor, a fast identity tag,
   and a lease that binds, holds, and releases an emitter's identity.
 - **Arrays** — 2-up and 6-up tilings, with per-tile beacon variants so that one

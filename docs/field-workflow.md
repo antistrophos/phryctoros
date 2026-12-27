@@ -112,10 +112,22 @@ Within 10 s the order window counts the log against its tickets.
 
 With `?diag=1` on the receiver's URL (the bench too), every window's beacon
 row also carries its raw receipts: the per-frame phase track, each camera
-look's noise sigma, harmonic magnitudes and phases with the look the decoder
-kept, and the per-frame registration centre. A no-lock window can then be
-re-decoded offline from what the camera delivered. The log grows by about
-40 KB a window; nothing in the decode changes.
+look's camera time, noise sigma, harmonic magnitudes and phases with the look
+the decoder kept, and the per-frame registration centre. A no-lock window can
+then be re-decoded offline from what the camera delivered. The log grows by
+about 40 KB a window; nothing in the decode changes.
+
+Every window line also carries the **frame clock's receipt** — `clock 312
+looks → 159 frames, 23 straddling dropped` — the camera's looks regrouped into
+the frames the display showed (the pipeline reads them from the beacon ring's
+phases; the camera's own clock cannot tell them apart). A `gap` means a frame
+the display skipped or the camera never caught. Where the clock stood aside
+(one look per frame, no timestamps, no beacon channel) the field log's row
+says why: `clock: {"identity": "one look per index"}`. On a synthetic run the camera
+can be emulated: `?cam=58.4&exp=4&phase=11` takes looks at 58.4 fps with a
+4 ms exposure, the display's frame changes falling 11 ms into the camera's
+clock (`exp=16` blends two frames at every change, as a long shutter does);
+`&clock=0` turns the clock off to see the old grouping's cost.
 
 ## Live capture
 

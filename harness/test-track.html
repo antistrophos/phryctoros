@@ -749,6 +749,126 @@ async function main() {
       "flag unset: mirrored " + resA.mirrored + " · " + (emA ? emA.method + (emA.partial ? " partial " + emA.missing : " full") + " key err " + (keyErrM === null ? "—" : keyErrM.toFixed(2)) + " px solved " + (svA ? svA.solved + "/" + svA.frames : "—") + " · payload " + paySumM(payA) : "no emitter: " + JSON.stringify(resA).slice(0, 120)) +
       " | flag false: mirrored " + resF.mirrored + " · " + (emF ? emF.method + (emF.partial ? " partial " + emF.missing : " full") + " · payload " + paySumM(payF) : "no emitter"));
   }
+
+  // ——— TR16: the frame clock — a camera over the display (2026-12-26) ———
+  // The source groups camera frames by its own clock; the display's frame
+  // changes fall where they fall in it. A 58.4 fps camera over the 30 fps
+  // plate takes two looks per period and, half the time, the two looks show
+  // two different frames; the noise-ranked pick was a coin flip, and the kept
+  // sequence duplicated and skipped frames (the a6700 benches of 2026-12-26:
+  // 27% bad frame steps, the beacon's chunks never passing). The frame clock
+  // reads the displayed frames from the beacon's own phases and drops the
+  // exposures that straddle a change. Here the camera is emulated on the
+  // rendered frames: a short exposure (clean looks, discordant pairs) and a
+  // long one (a blend at every change); the clock must deliver the frame
+  // count, the beacon's symbols and the payload as the one-look twin does.
+  if (caseOn("TR16")) {
+    await tick("TR16: the frame clock — a 58.4 fps camera over the 30 fps plate, short and long exposures, with and without the clock…");
+    const pC = OC.profile.profileV3();
+    pC.plate.corner_style = "quadrant";
+    OC.profile.applyDring(pC, "a42qx");
+    pC.render = Object.assign({}, pC.render, { size_px: 448, scale_px_per_unit: 70 });
+    const loopC = 40; pC.countdown = { freeze_s: 0, loop_s: loopC };
+    const RC = pC.frame_rate_hz, nC = Math.round(loopC * RC), PC = 1 / RC;
+    const msgC = "clock";
+    const payC = OC.fountain.textToBytes(msgC);
+    const encC = OC.fountain.encodeCarousels(pC, payC);
+    const wireC = OC.fountain.selfFrame(payC, 1);
+    const envC = OC.emission.envelopeBytes(pC, { K: encC.K, len: wireC.length, pcrc: OC.fountain.crc16(wireC), capability: 1 });
+    const schedC = OC.emission.buildSchedules(pC, nC, encC.carousels);
+    const bschedC = OC.emission.buildBeaconSchedule(pC, nC, envC);
+    const oC = { schedules: schedC, beaconSchedule: bschedC, envBytes: envC };
+    // the emission frames once, as 8-bit luma — a camera frame's own type
+    const nFC = 240;
+    const toU8 = (img) => { const o = new Uint8ClampedArray(img.w * img.h); for (let i = 0; i < o.length; i++) o[i] = Math.round(img.data[i] * 255); return { w: img.w, h: img.h, data: o, norm: 255 }; };
+    const emitted = [];
+    for (let f = 0; f < nFC; f++) emitted.push(toU8(OC.emission.renderFrameV3(pC, f, oC)));
+    // the camera: looks every 1/camFps from t = 0; the display shows frame floor((τ − phase)/P) at time τ;
+    // an exposure E ending at the look's time averages the frames it spans; the source groups by floor(t·R) as sourceLive does
+    const camera = (camFps, phase, E) => {
+      const frames = [], perIdx = {};
+      const shown = (tau) => Math.max(0, Math.min(nFC - 1, Math.floor((tau - phase) / PC)));
+      for (let q = 0; ; q++) {
+        const t = q / camFps;
+        if (Math.floor((t - phase) / PC) >= nFC) break;
+        const fEnd = shown(t), fStart = shown(Math.max(0, t - E));
+        let img;
+        if (fStart === fEnd || !(E > 0)) img = { w: emitted[fEnd].w, h: emitted[fEnd].h, data: emitted[fEnd].data.slice(), norm: 255 };
+        else {
+          const tChange = phase + fEnd * PC, a = Math.max(0, Math.min(1, (tChange - (t - E)) / E));
+          const A = emitted[fStart].data, B = emitted[fEnd].data, o = new Uint8ClampedArray(A.length);
+          for (let i = 0; i < o.length; i++) o[i] = a * A[i] + (1 - a) * B[i];
+          img = { w: emitted[0].w, h: emitted[0].h, data: o, norm: 255 };
+        }
+        const idx = Math.floor(t * RC);
+        if ((perIdx[idx] || 0) >= 3) continue;
+        perIdx[idx] = (perIdx[idx] || 0) + 1;
+        frames.push({ f: idx, t, img });
+      }
+      return frames;
+    };
+    const beaconOf = (res) => { const em = !res.error && res.emitters[0]; return em ? (em.annuli || []).find(a => a && a.beacon) || null : null; };
+    const erasedOf = (b) => { if (!b) return null; if (b.error) { const m = /\((\d+)\/(\d+) symbols erased\)/.exec(b.error); if (m) return +m[1] / Math.max(1, +m[2]); } return b.alignMethod ? 0 : null; };
+    const brief = (res) => {
+      const em = !res.error && res.emitters[0], b = beaconOf(res), pay = em && em.payload, fc = em && em.frameClock;
+      return { fc: (fc && fc.frames !== undefined) ? fc : null, align: b ? b.alignMethod || null : null, erased: erasedOf(b), passes: b ? b.chunkSweepPasses : undefined,
+               pay: pay ? { ok: pay.ok, text: pay.text } : null, err: res.error || (b && b.error ? b.error.slice(0, 90) : undefined) };
+    };
+    const fmt = (s) => "clock " + (s.fc ? s.fc.looks + "→" + s.fc.frames + " frames, " + s.fc.dropped + " dropped, " + s.fc.gaps + " gaps" : "off") +
+      " · beacon " + (s.align || "no lock") + " erased " + (s.erased === null ? "—" : (100 * s.erased).toFixed(1) + "%") + " chunk passes " + (s.passes === undefined ? "—" : s.passes) +
+      " · payload " + (s.pay ? JSON.stringify(s.pay) : "none");
+    const decOpts = (on) => ({ payload: true, beacon: true, plateSolve: true, frameClock: on ? undefined : false });
+    // short exposure (1/250 s): mostly clean looks, two frames per index half the time
+    let framesS = camera(58.4, 0.0113, 0.004);
+    const sOn = brief(OC.pipeline.decodeSequence(framesS, pC, decOpts(true)));
+    const sOff = brief(OC.pipeline.decodeSequence(framesS, pC, decOpts(false)));
+    framesS = null;
+    // long exposure (16.5 ms of a 17.1 ms period): a blend at every change
+    let framesL = camera(58.4, 0.0207, 0.0165);
+    const lOn = brief(OC.pipeline.decodeSequence(framesL, pC, decOpts(true)));
+    framesL = null;
+    const good = (s) => !!(s.fc && Math.abs(s.fc.frames - nFC) <= 3 && s.fc.gaps <= 1 && s.align && s.erased !== null && s.erased <= 0.03 &&
+                           (s.passes === undefined || s.passes >= 3) && s.pay && s.pay.ok === true && s.pay.text === msgC);
+    record("TR16 the frame clock: a 58.4 fps camera's looks over the 30 fps plate at a drifting phase — with the clock the displayed frames are counted within 3 of the 240 emitted, no more than one gap, the beacon locks with ≤ 3% symbols erased and ≥ 3 CRC8 chunk passes, and the payload decodes; at a short exposure (1/250 s) and at a long one (a blend at every frame change)",
+      good(sOn) && good(lOn),
+      "short, clock on: " + fmt(sOn) + " | short, clock OFF (the old grouping): " + fmt(sOff) + " | long, clock on: " + fmt(lOn));
+    record("TR16i (informational) the old grouping on the same short-exposure looks — the coin flip's cost", null,
+      fmt(sOff));
+  }
+
+  // ——— TR17: the clock's walk on a crafted look sequence ———
+  if (caseOn("TR17")) {
+    await tick("TR17: the clock walk on a crafted camera sequence — a straddling blend, a one-look frame, an unreadable look, a skipped frame…");
+    const pW = OC.profile.profileV3(); pW.plate.corner_style = "quadrant"; OC.profile.applyDring(pW, "a42qx");
+    const caW = OC.plate.beaconAnnulus(pW);
+    const ksW = caW.boundary.harmonics, psW = caW.boundary.phases_deg.map(d => d * Math.PI / 180);
+    const RW = pW.frame_rate_hz, Pcam = 1 / 58.4;
+    const omW = 2 * Math.PI * caW.rotation.nominal_hz / RW, MW = caW.rotation.M, FW = caW.rotation.frames_per_symbol;
+    const wrapW = x => { x = x % (2 * Math.PI); if (x > Math.PI) x -= 2 * Math.PI; if (x <= -Math.PI) x += 2 * Math.PI; return x; };
+    const lvl = s => omW + wrapW(s * 2 * Math.PI / MW) / FW;
+    const syms = [2, 0, 3, 1, 1, 2, 0, 3, 2, 2, 1, 0, 3, 0];          // two frames per symbol
+    const nFW = FW * syms.length;
+    const phiF = [0]; for (let f = 1; f < nFW; f++) phiF.push(phiF[f - 1] + lvl(syms[Math.floor(f / FW)]));
+    const kmaxW = Math.max(...ksW) + 4;
+    const spec = (phi, scale) => { const mag = new Array(kmaxW + 1).fill(0), arg = new Array(kmaxW + 1).fill(0); ksW.forEach((k, j) => { mag[k] = (0.01 + 0.01 * j) * (scale || 1); arg[k] = wrapW(psW[j] - k * phi); }); return { mag, arg }; };
+    const looks = []; let q = 0;
+    const push = (phi, scale, valid) => { looks.push({ t: q * Pcam, f: Math.floor(q * Pcam * RW), valid: valid !== false, spec: valid === false ? null : spec(phi, scale) }); q++; };
+    for (let f = 0; f < nFW; f++) {
+      if (f === 11) continue;                                                         // the display never showed it
+      if (f === 5) { push(phiF[4] + 0.4 * (phiF[5] - phiF[4]), 0.8); push(phiF[5]); continue; }   // a 40% blend straddling its start, then the clean look
+      if (f === 9) { push(phiF[9]); continue; }                                       // one look only
+      if (f === 3) { push(phiF[3]); push(null, 1, false); push(phiF[3]); continue; }  // an unreadable look rides along
+      push(phiF[f]); push(phiF[f]);
+    }
+    const w = OC.pipeline.clockWalk(looks, caW, pW);
+    const fs = w.frames.map(fr => fr.f), sizes = w.frames.map(fr => fr.looks.length);
+    const expectF = []; for (let f = 0; f < nFW; f++) if (f !== 11) expectF.push(f);
+    const expectSizes = expectF.map(f => f === 5 ? 1 : f === 9 ? 1 : f === 3 ? 3 : 2);
+    const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+    record("TR17 the clock walk on a crafted sequence (27 displayed frames of 28 emitted): every frame found and numbered as emitted — the skipped frame leaves a gap of one in the numbering (gaps 1) — the 40% blend dropped as the one straddler (dropped 1), the one-look frame kept, the unreadable look riding with its frame",
+      same(fs, expectF) && same(sizes, expectSizes) && w.dropped === 1 && w.gaps === 1,
+      "frames " + JSON.stringify(fs) + " sizes " + JSON.stringify(sizes) + " dropped " + w.dropped + " gaps " + w.gaps + " (SAME " + w.same.toFixed(3) + " TOL " + w.tol.toFixed(3) + ")");
+  }
 }
 
 suiteStart(main);

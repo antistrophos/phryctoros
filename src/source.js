@@ -80,11 +80,13 @@
      loop calls push({ t, img }) with t = the media time in seconds (the
      capture's own clock); frames older than retentionS fall off. window
      maps t → local emission index floor(t·emitFps) − fBase and keeps at most
-     `looks` looks per emission frame (the duplicate defense: the camera
-     runs faster than the emission). */
+     `looks` looks per emission index (a memory bound; default 3). Each frame
+     carries its t: the pipeline's FRAME CLOCK regroups the looks into the
+     frames the display actually showed — the index here is the camera's
+     clock, not the display's (pipeline.js, frameClock, 2026-12-26). */
   function sourceLive(emitFps, opts) {
     opts = opts || {};
-    var retentionS = opts.retentionS || 90, looks = opts.looks || 2;
+    var retentionS = opts.retentionS || 90, looks = opts.looks || 3;
     var stallS = opts.stallS !== undefined ? opts.stallS : 30;
     var buf = [], latest = 0, ended = false, grabs = 0;
     var prune = function () {
@@ -123,7 +125,7 @@
           // threw on a retry over detached frames; the twins never could,
           // since they render every window fresh.
           var img = fr.img;
-          frames.push({ f: idx, img: img && img.data && img.data.slice ? { w: img.w, h: img.h, norm: img.norm, data: img.data.slice() } : img });
+          frames.push({ f: idx, t: fr.t, img: img && img.data && img.data.slice ? { w: img.w, h: img.h, norm: img.norm, data: img.data.slice() } : img });
         }
         return { frames: frames, seeks: 0, grabs: frames.length, fBase: fBase };
       },

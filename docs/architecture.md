@@ -154,7 +154,16 @@ synchronous and keeps no state between calls; the receive page runs it in a
 worker (`harness/worker.js`).
 
 1. **Group** the frames by emission index and keep up to three looks per
-   emission frame, so the cleanest look can win.
+   emission frame, so the cleanest look can win. Then, once the plate is
+   registered, the **frame clock** regroups a timestamped capture's looks
+   into the frames the display actually showed (`pipeline.js`, `frameClock`;
+   F10): the source's index is the camera's clock, and the display's frame
+   changes fall where they fall in it, so a 60 fps camera's two looks of one
+   index are two different frames about half the time. The beacon ring's
+   own phases say which looks are one frame; a look whose exposure straddled
+   a change is dropped; a frame the display skipped leaves a gap in the
+   numbering. One look per index, no timestamps, or no beacon: the groups
+   stay as the source made them.
 2. **Register** every plate in frame (`register.registerAll`: saddle
    constellations — four corner marks with the centre target as a fifth
    point, or three marks and the centre when one is lost — then finder
@@ -325,9 +334,9 @@ The original spec's hard constraints on the deployment environment.
 | C10 | Front and rear cameras are different instruments: measure each separately. |
 | C11 | People can see the emission, so photosensitivity limits its parameters (see F1). |
 
-### Findings (F1–F9)
+### Findings (F1–F10)
 
-The findings of the spec's first review.
+The findings of the spec's first review, and F10 from the bench.
 
 | ID | finding |
 |---|---|
@@ -340,6 +349,7 @@ The findings of the spec's first review.
 | F7 | Persistent occlusion identifies itself: mark it as erasures, not errors, because erasures are worth about twice as much to the decoder. |
 | F8 | Golden vectors: a decoder must be byte-exact against committed frames, and an encoder conforms when a reference decoder recovers its output byte-exact. The reference frames render with deterministic trigonometry (`dtrig.js`). |
 | F9 | Smaller notes, among them: keep a mid-gray surround so the plate never saturates, and normalize each radial profile locally, because an absolute threshold would bring back intensity dependence. |
+| F10 | A camera and a display are two clocks. Grouping camera frames by the camera's time alone (floor of t times the emission rate) assigns a look near a display change to either neighbouring frame, and the phase of the camera's looks against the changes sweeps with the beat between the clocks, so with two looks per period the two looks of one index show two different frames about half the time. Picking between two clean frames by noise rank is a coin flip, and the kept sequence duplicates and skips frames (the a6700 benches of 2026-12-26: 27% bad frame steps and 20% beacon symbol erasures with the signal at 40 dB; a 24-symbol chunk needs under 2%). The frames must be told apart by their content, and the beacon's phases do it (the frame clock, stage 1). |
 
 ### Rulings and amendments
 
@@ -358,5 +368,6 @@ The findings of the spec's first review.
 | v4 clause 4 | 2026-08-29 | The training window. Its content was refuted — a droplet's CRC binds its slot to its position in the stream — so freeze 0 is the standing posture instead. |
 | the keyed corner | 2026-12-25 | On the keyed plates (`a42qx`, `a44qx`) the upper-left corner mark is turned an eighth, its dark lobes along the plate's horizontal, so the four marks are no longer alike under a quarter turn or a mirror: registration carries the plate's own labelling, roll reads in full, and a mirrored capture can be told. The centre target joins every pose as a fifth point. The sight reads the handedness from the plate and reports it; the receiver followed a day later (the next row). |
 | handedness from the keyed plate | 2026-12-26 | With the mirror flag unset, the receiver asks a keyed plate for its handedness at registration and flips every frame of a mirrored capture before decoding; the result says so, and the flag then holds for the rest of the harvest. An explicit flag still rules either way, and an unkeyed plate still takes handedness from the flag alone (C9, amended). |
+| the frame clock | 2026-12-26 | A timestamped capture's looks are regrouped into the frames the display showed, read from the beacon ring's phases, before any ring is decoded; straddling exposures are dropped and a skipped frame leaves a gap in the numbering (F10). The beacon stream's stitch tolerates a one-frame disagreement between windows. The receiver's window line and field log carry the clock's receipt; the camera twin (`?cam=`, `?exp=`, `?phase=` on a synthetic run) emulates a camera over the display so the suites and the bench prove it without photons. |
 
 Test IDs (T…, TH…, TR…) name the cases on the suite pages ([testing.md](testing.md)).

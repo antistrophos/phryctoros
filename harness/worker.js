@@ -22,6 +22,7 @@ onmessage = function (e) {
     var frames = m.frames.map(function (fr) {
       return {
         f: fr.f,
+        t: fr.t,   // the look's camera time: the frame clock reads it (pipeline.js frameClock)
         img: { w: fr.w, h: fr.h, norm: fr.norm,
                data: fr.u8 ? new Uint8Array(fr.buf) : new Float32Array(fr.buf) }
       };
