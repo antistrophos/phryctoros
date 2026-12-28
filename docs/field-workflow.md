@@ -288,7 +288,12 @@ The knobs are the settings string's keys (D-ring code, profile, tiling, corners,
 loop, payload) and an **overlay**: dotted profile paths applied after the code
 on both sides at once, so the two sides agree by construction. Sliders write
 the common ones (beacon class, the band-A floor, the quiet radius, background,
-fill, the beacon's M and F); the overlay JSON takes any other field by hand.
+fill, the beacon's M and F); the overlay JSON takes any other field by hand,
+the frame rate included: `{"frame_rate_hz": 20}` emits at 20 fps, three
+refreshes per frame on a 60 Hz panel, so a 60 fps camera's second and third
+looks of every frame see a settled panel (the 20 fps trial, 2026-12-28); the
+receiver follows the same overlay, keeps one more look per frame than the rate
+ratio allows, and the log's `emit_fps` says which rate ran.
 The plate validates the effective profile before it emits and refuses an
 overlay that breaks a rule, with the validator's reason shown in the bench.
 Two rules bite early: on a42q the beacon class sits exactly at its

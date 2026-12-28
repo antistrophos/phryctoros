@@ -152,6 +152,7 @@ function ocApplyDring(p) {
   return OC.profile.applyDring(p, $("dringSel") ? $("dringSel").value : "f24");
 }
 let running = false, schedules = null, loopFrames = 0, lastF = -1, fidCanvas = null;
+let loopGen = 0;   // the rAF chain's generation: a stop then a start inside one task once left the OLD chain alive beside the new one (two ticks per vsync, every frame short) — a chain not of the current generation ends itself (2026-12-28)
 let drawn = 0, fpsWindow = [], ticker = null;
 /* THE FRAME PACER (2026-12-27). The emission used to advance its frame index
    on the wall clock — floor((now − t0)·fps) — from two drivers at once: the
@@ -703,10 +704,10 @@ function renderV3(now) {
   }
 }
 
-function loopV3(now) {
-  if (!running) return;
+function loopV3(now, gen) {
+  if (!running || gen !== loopGen) return;
   renderV3(now);
-  requestAnimationFrame(loopV3);
+  requestAnimationFrame((t) => loopV3(t, gen));
 }
 
 function renderV2(now) {
@@ -743,10 +744,10 @@ function renderV2(now) {
   }
 }
 
-function loop(now) {
-  if (!running) return;
+function loop(now, gen) {
+  if (!running || gen !== loopGen) return;
   renderV2(now);
-  requestAnimationFrame(loop);
+  requestAnimationFrame((t) => loop(t, gen));
 }
 
 /* V3 start: loop/countdown inputs map onto the profile's freeze_s/loop_s (freeze is
@@ -783,8 +784,8 @@ function applyKnobs(p) {
   return p;
 }
 function prepareV3() {
-  const fps = profile.frame_rate_hz;
   applyKnobs(profile);
+  const fps = profile.frame_rate_hz;   // read AFTER the knobs: an overlay may move the frame rate (the 20 fps trial, 2026-12-28)
   profile.session32 = (Math.random() * 4294967296) >>> 0;
   const layout = OC.emission.tileLayout(profile);
   let carousels = null, envInfo = null, payloadBytes = null;
@@ -962,9 +963,9 @@ async function exportLoopVideo() {
 }
 
 function startV3() {
-  const fps = profile.frame_rate_hz;
   const prep = prepareV3();
   if (!prep) return;
+  const fps = prep.fps;   // the effective rate, the overlay included
   const cv = $("cv");
   const geom3 = v3TileCenters();
   cv.width = geom3.w; cv.height = geom3.h;
@@ -973,7 +974,7 @@ function startV3() {
   fpsWindow = []; pacer.reset(fps);
   running = true; lastF = -1;
   $("stopBtn").disabled = false; $("fsBtn").disabled = false;
-  requestAnimationFrame(loopV3);
+  { const gen = ++loopGen; requestAnimationFrame((t) => loopV3(t, gen)); }
   if (ticker) clearInterval(ticker);
   ticker = setInterval(watchdog, 250);   // reports a stopped vsync; never draws a frame (the pacer, above)
 }
@@ -1003,14 +1004,14 @@ $("startBtn").onclick = () => {
   fpsWindow = []; pacer.reset(profile.frame_rate_hz);
   running = true; lastF = -1;
   $("stopBtn").disabled = false; $("fsBtn").disabled = false;
-  requestAnimationFrame(loop);
+  { const gen = ++loopGen; requestAnimationFrame((t) => loop(t, gen)); }
   // The timer used to be a fallback driver (rAF throttled, the timer still
   // beating); it put frame boundaries on the screen a refresh early. It only
   // watches now — a throttled window shows the banner instead of emitting.
   if (ticker) clearInterval(ticker);
   ticker = setInterval(watchdog, 250);
 };
-$("stopBtn").onclick = () => { running = false; if (ticker) { clearInterval(ticker); ticker = null; } $("cv").style.display = "none"; $("hud").textContent = "stopped"; };
+$("stopBtn").onclick = () => { running = false; loopGen++; if (ticker) { clearInterval(ticker); ticker = null; } $("cv").style.display = "none"; $("hud").textContent = "stopped"; };
 $("fsBtn").onclick = () => { $("cv").requestFullscreen && $("cv").requestFullscreen(); };
 validate();
 </script>
@@ -1344,6 +1345,18 @@ function ocArmFromSettings(s, msg) {
     asserts.push({ name: "stop ends the emission", ok: running === false });
     arm({ type: "arm", id: "st2", settings, msg: "BENCH SELFTEST", overlay: null, plate_px: 500, surround: "#000000" });
     asserts.push({ name: "a re-arm without an overlay restores the code's own preset", ok: running === true && profile.beacon.amplitudes.join(",") === "0.012,0.018,0.045" && profile.bands[0].lo.fixed === 1 && profile.render.background === 0.62 });
+    $("stopBtn").onclick();
+    // THE FRAME RATE BY OVERLAY (2026-12-28): a 20 fps trial on a 60 Hz panel
+    // holds each frame three refreshes, so a 60 fps camera's second and third
+    // looks see a settled panel. The rate must reach the pacer AND the loop's
+    // frame counts (prepareV3 once read it before the knobs applied the overlay).
+    arm({ type: "arm", id: "st4", settings, msg: "BENCH SELFTEST", overlay: { "frame_rate_hz": 20 }, plate_px: 500, surround: "#000000" });
+    await new Promise(r => setTimeout(r, 1500));
+    const ph4 = pacer.health(), nFr4 = Object.values(ph4.frames_by_span).reduce((s, v) => s + v, 0);
+    const wantLoop4 = Math.max(1, Math.round(profile.countdown.loop_s * 20) - Math.round(profile.countdown.freeze_s * 20));
+    asserts.push({ name: "a frame_rate_hz overlay drives the pacer (hold = round(vsync Hz / 20)), the loop's frame count at the new rate, no short frames",
+      ok: running === true && profile.frame_rate_hz === 20 && ph4.hold === Math.max(1, Math.round(ph4.vsync_hz / 20)) && ph4.short_frames === 0 && nFr4 >= 13 && effLoopFrames === wantLoop4,
+      detail: JSON.stringify({ hold: ph4.hold, vsync_hz: ph4.vsync_hz, frames: nFr4, short: ph4.short_frames, effLoopFrames, wantLoop4 }) });
     $("stopBtn").onclick();
     // an overlay that breaks the geometry is refused before anything emits
     arm({ type: "arm", id: "st3", settings, msg: "BENCH SELFTEST", overlay: { "plate.quiet_r": 0.79 }, plate_px: 500, surround: "#000000" });

@@ -466,7 +466,7 @@ $("liveBtn").onclick = async () => {
   if (!v.srcObject) { setStatus("start the camera first", "warn"); return; }
   if (!payloadMode()) { setStatus("live harvest needs a “+ payload” profile", "bad"); return; }
   const R = currentProfile().frame_rate_hz;
-  liveSrc = OC.source.sourceLive(R, { retentionS: 30, looks: 3 });
+  liveSrc = OC.source.sourceLive(R, { retentionS: 30, looks: Math.ceil(captureFps() / R) + 1 });   // one more than the looks per emitted frame: 3 at 30 fps, 4 at 20 (2026-12-28)
   liveGrabbing = true;
   $("liveBtn").disabled = true; $("liveStopBtn").disabled = false;
   // The capture's own receipt — frames grabbed, the rate they arrived at,
@@ -1404,7 +1404,7 @@ async function camWindow(S, tA, tB, emitFps, onStep, cam) {
       img = { w: A.w, h: A.h, data: o };
     }
     const idx = Math.floor(t * emitFps) - fBase;   // the source's own grouping, exactly as sourceLive's
-    if ((perIdx[idx] || 0) >= 3) continue;
+    if ((perIdx[idx] || 0) >= Math.ceil(cam.fps / emitFps) + 1) continue;   // as the live source caps: one more than the looks per frame
     perIdx[idx] = (perIdx[idx] || 0) + 1;
     frames.push({ f: idx, t, img }); seeks++;
     if (seeks % 30 === 0) {
@@ -2251,7 +2251,7 @@ window.ocIntakeReady = (async function () {
       const Rs = window.ocSynth.profile.frame_rate_hz;
       return OC.source.sourceSynth(loopS, (tA, tB, onStep) => synthWindow(window.ocSynth, tA, tB, Rs, onStep), { live: true, retentionS: 30 });
     }
-    const src = OC.source.sourceLive(R, { retentionS: 30, looks: 3 });
+    const src = OC.source.sourceLive(R, { retentionS: 30, looks: Math.ceil(captureFps() / R) + 1 });   // one more than the looks per emitted frame (2026-12-28)
     B.gstats.grabs = 0; B.gstats.t0 = null; B.gstats.tLast = null; B.gstats.tBase = null;
     B.sink = src;
     grabStart();
