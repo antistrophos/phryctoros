@@ -264,9 +264,9 @@ browser can give it its own process; keep the receiver on the left, both
 visible (a hidden window is throttled). The button sleeps while a plate window
 is alive, since two plates would both answer every arm. Click inside the plate window once: that click
 is the operator's consent to emit, and the photosensitivity notice is on it.
-After that, every **Apply & run** in the bench re-arms the plate without another
+After that, every **Run** in the bench re-arms the plate without another
 click. Point the camera at the plate and pick it and its size in the metadata
-row (1920×1080 for the α6700). **Apply & run** starts the camera, or restarts
+row (1920×1080 for the α6700). **Run** starts the camera, or restarts
 it, at the emission's capture fps, so a camera started earlier at 30 fps does
 not ride into the trials; the panel's camera line says what it delivers and
 flags a rate or size below what the emission wants. Set the body as you want
@@ -303,7 +303,25 @@ geometry. Plate size and surround are bench-only knobs: the plate's size on
 screen is a distance lever that needs no tripod move, and the surround is what
 the camera's exposure sees around the plate.
 
-**Apply & run** arms both sides and runs trials: each trial is a live harvest
+**Shots.** The bar at the top of the bench names three presets, so a shot is
+three choices and **Run**: the **plate** (the D-ring code, the profile, corners,
+tiling, the overlay, the surround; a saved one keeps the size too), the
+**camera** (which device by its name, the capture size and fps, and the body's
+settings as a reminder — the bench cannot set a shutter over USB), and the
+**capture** (diag on or off, the trial cap, the trial count, the loop). The
+built-ins cover the standing runs: a42qx at 30 fps and at 20 fps, a44qx, the
+unkeyed a42q; the α6700 at 1080p60 with the shutter noted, any camera at
+720p60, a phone at 1080p30; a diagnostic run, a quick look of three trials, a
+baseline. **Save** keeps the knobs as they stand under a name in this browser
+(and **delete** removes a saved one; the built-ins stay), `?shot=plate|camera|capture`
+names a shot in the URL for a bookmark, and a plain `?bench=1` restores the
+last shot run. The knobs stay under "all the knobs": a knob moved by hand
+turns its shot to custom, and the knobs are always the truth — the shot is
+their name. Every row and log carries the three names (`shot`) and the camera
+note (`camera_body`). The selftest `?bench=1&shottest=1` exercises the presets
+without a camera and posts `shot-selftest.json`.
+
+**Run** arms both sides and runs trials: each trial is a live harvest
 on a fresh store, capped by the trial cap (the source ends and the harvest
 stops at the next window boundary; the row's exit says `capped`) or ended by
 the driver (payload validated, dead air, camera stopped), and lands as one row — time to lock, time

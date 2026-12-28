@@ -2026,7 +2026,17 @@ window.ocIntakeReady = (async function () {
     "<div class='dim' style='margin:.2rem 0 .5rem'>One window emits the plate, this one films and decodes it, and every trial lands as a row. The knobs move the emitted profile on both sides at once; the camera stays as you set it on the body. Photosensitivity: the plate is a low-contrast rotating pattern — nobody needs to watch it.</div>" +
     "<p style='margin:.3rem 0'><button id='b_open'>Open plate window</button> <button id='b_ping'>Ping plate</button> " +
     "<span id='b_plate' class='dim'>plate: not open — it opens on the right half of the screen; keep this window on the left, both visible</span></p>" +
-    "<p style='margin:.3rem 0' id='b_camline' class='dim'>camera: not started — Apply &amp; run starts it (or restarts it) at the emission's capture fps; pick the camera and its size in the metadata row below (1920×1080 for the α6700)</p>" +
+    "<p style='margin:.3rem 0' id='b_camline' class='dim'>camera: not started — Run starts it (or restarts it) at the emission's capture fps; pick the camera and its size in the metadata row below (1920×1080 for the α6700)</p>" +
+    "<p id='s_bar' style='margin:.4rem 0;padding:.45rem .6rem;border:1px solid #2f6b3a;border-radius:4px;background:#0f1a12'>" +
+    "<b style='color:#7ce38b'>Shot</b> &nbsp;<label>plate <select id='s_plate'></select></label> " +
+    "<label>camera <select id='s_cam'></select></label> " +
+    "<label>capture <select id='s_cap'></select></label> &nbsp;" +
+    "<button id='b_run' style='font-weight:bold'>Run</button> <button id='b_stop' disabled>Stop</button> <button id='b_clear'>Clear table</button> " +
+    "<span id='b_gauge' class='dim'></span>" +
+    "<br><span id='s_sum' class='dim' style='font:12px/1.5 monospace'></span>" +
+    "<br><span class='dim'>save the knobs as they stand under the name</span> <input id='s_name' placeholder='name' style='width:11rem'> as a " +
+    "<button id='s_savePlate'>plate</button> <button id='s_saveCam'>camera</button> <button id='s_saveCap'>capture</button> preset &nbsp; <button id='s_del' title='remove the saved preset of that name (the built-ins stay)'>delete</button></p>" +
+    "<details id='b_adv'><summary class='dim'>all the knobs — what the shot sets; open to move one by hand (a moved knob turns its shot to custom)</summary>" +
     "<p style='margin:.3rem 0'><label>D-ring <select id='b_dring'></select></label>" +
     "<label>profile <select id='b_prof'><option value='v3'>v3.1 resilient</option><option value='v3hr'>v3.1 high-rate</option></select></label>" +
     "<label>tiling <select id='b_tiling'><option value='1'>1-up</option><option value='2'>2-up</option></select></label>" +
@@ -2041,8 +2051,7 @@ window.ocIntakeReady = (async function () {
     "<p style='margin:.4rem 0'><label>label <input id='b_label' placeholder='what this trial tries' style='width:16rem'></label>" +
     "<label>trial cap (s) <input id='b_cap' type='number' value='240' min='20' style='width:4rem'></label>" +
     "<label>trials <input id='b_n' type='number' value='0' min='0' style='width:3.5rem' title='0 = until Stop'></label>" +
-    "<button id='b_run' style='font-weight:bold'>Apply &amp; run</button> <button id='b_stop' disabled>Stop</button> <button id='b_clear'>Clear table</button> " +
-    "<span id='b_gauge' class='dim'></span></p>" +
+    "</p></details>" +
     "<div id='b_status' style='font-weight:600;margin:.3rem 0'>idle</div>" +
     "<div id='b_live' class='dim' style='font:12px monospace;white-space:pre-wrap'></div>" +
     "<div id='b_table'></div>";
@@ -2148,7 +2157,190 @@ window.ocIntakeReady = (async function () {
   $("b_sur").addEventListener("change", () => post({ type: "look", surround: $("b_sur").value }));
   const settingsString = () => ["oc1", "prof=" + $("b_prof").value, "payload=1", "tiling=" + $("b_tiling").value,
     "quad=" + ($("b_quad").checked ? 1 : 0), "qrp=0", "dring=" + $("b_dring").value,
-    "loop=" + Math.max(30, +$("b_loop").value || 180), "freeze=0", "capfps=60"].join(" ");
+    "loop=" + Math.max(30, +$("b_loop").value || 180), "freeze=0", "capfps=" + captureFps()].join(" ");
+
+  // ——— SHOTS (2026-12-28, "profiles for the plate, camera, and capture so I
+  // don't have to think about so many nerd knobs per shot"): three named
+  // presets that set the knobs below through the same paths a hand would.
+  // The PLATE: the D-ring code, profile, corners, tiling, the overlay, the
+  // surround (a saved one keeps the size too). The CAMERA: the device by its
+  // name, the capture size and fps, and the body's settings as a reminder —
+  // the bench cannot set a shutter over USB. The CAPTURE: diag on or off, the
+  // trial cap, the trial count, the loop. Built-ins ship with the page; save
+  // keeps the knobs as they stand under a name in this browser; the URL's
+  // shot=plate|camera|capture names a shot for a bookmark; the last shot run is
+  // remembered and restored on a plain ?bench=1. Every row and log carries the
+  // three names. A knob moved by hand turns its select to custom: the knobs
+  // are the truth, the shot is their name.
+  const SHOT_BUILTIN = {
+    plate: {
+      "a42qx · 30 fps": { dring: "a42qx", prof: "v3", tiling: "1", quad: true, overlay: {}, surround: "#000000" },
+      "a42qx · 20 fps (settle trial)": { dring: "a42qx", prof: "v3", tiling: "1", quad: true, overlay: { "frame_rate_hz": 20 }, surround: "#000000" },
+      "a44qx · F4 beacon": { dring: "a44qx", prof: "v3", tiling: "1", quad: true, overlay: {}, surround: "#000000" },
+      "a42q · unkeyed": { dring: "a42q", prof: "v3", tiling: "1", quad: true, overlay: {}, surround: "#000000" }
+    },
+    camera: {
+      "α6700 USB · 1080p60 · 1/250 manual": { dev: "ILCE-6700", res: "1920x1080", capfps: 60, body: "M mode · 1/250 s · AF off · AE locked (set on the body)" },
+      "α6700 USB · 1080p60 · 1/60 manual": { dev: "ILCE-6700", res: "1920x1080", capfps: 60, body: "M mode · 1/60 s · AF off · AE locked (set on the body)" },
+      "any camera · 720p60": { dev: "", res: "1280x720", capfps: 60, body: "" },
+      "phone · 1080p30": { dev: "", res: "1920x1080", capfps: 30, body: "" }
+    },
+    capture: {
+      "diagnostic · diag on · until Stop": { diag: true, cap: 240, trials: 0, loop: 180 },
+      "quick look · 3 trials": { diag: false, cap: 150, trials: 3, loop: 180 },
+      "baseline · diag off · until Stop": { diag: false, cap: 240, trials: 0, loop: 180 }
+    }
+  };
+  const SHOT_SEL = { plate: "s_plate", camera: "s_cam", capture: "s_cap" };
+  const esc = s => String(s).replace(/&/g, "&amp;").replace(/'/g, "&#39;").replace(/</g, "&lt;");
+  const shotStore = () => { try { return JSON.parse(localStorage.getItem("oc_shots") || "{}") || {}; } catch (e) { return {}; } };
+  const shotKeep = (st) => { try { localStorage.setItem("oc_shots", JSON.stringify(st)); } catch (e) {} };
+  const shotsOf = (kind) => Object.assign({}, SHOT_BUILTIN[kind], shotStore()[kind] || {});
+  function fillShotSelects() {
+    for (const kind in SHOT_SEL) {
+      const sel = $(SHOT_SEL[kind]); if (!sel) continue;
+      const keep = sel.value, saved = shotStore()[kind] || {};
+      sel.innerHTML = "<option value=''>custom</option>" + Object.keys(shotsOf(kind)).map(n => "<option value='" + esc(n) + "'>" + esc(n) + (saved[n] ? " (saved)" : "") + "</option>").join("");
+      if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+    }
+  }
+  const devLabel = () => { const d = $("m_dev"); return (d && d.selectedIndex > 0) ? d.options[d.selectedIndex].textContent : ""; };
+  const canon = o => JSON.stringify(Object.keys(o || {}).sort().reduce((a, k) => (a[k] = o[k], a), {}));
+  const shotRead = {
+    plate: () => ({ dring: $("b_dring").value, prof: $("b_prof").value, tiling: $("b_tiling").value, quad: $("b_quad").checked,
+                    overlay: (readOverlay().ov || {}), surround: $("b_sur").value, px: +$("b_px").value }),
+    camera: () => ({ dev: B.cameraDev !== undefined ? B.cameraDev : devLabel(), res: $("m_res") ? $("m_res").value : "1920x1080", capfps: captureFps(), body: B.cameraBody || "" }),
+    capture: () => ({ diag: !!window.ocDiag, cap: +$("b_cap").value || 240, trials: +$("b_n").value || 0, loop: +$("b_loop").value || 180 })
+  };
+  function shotMatch(kind, prefer) {
+    const cur = shotRead[kind](), all = shotsOf(kind);
+    // two presets with the same values: the one the operator chose or saved keeps its name
+    const order = (prefer && all[prefer]) ? [prefer].concat(Object.keys(all).filter(n => n !== prefer)) : Object.keys(all);
+    for (const name of order) {
+      const p = all[name];
+      if (kind === "plate" && p.dring === cur.dring && (p.prof || "v3") === cur.prof && String(p.tiling || 1) === String(cur.tiling) && !!p.quad === cur.quad &&
+          canon(p.overlay) === canon(cur.overlay) && (p.surround || "#000000") === cur.surround && (!p.px || +p.px === cur.px)) return name;
+      if (kind === "camera" && (p.res || "1920x1080") === cur.res && +p.capfps === cur.capfps && (p.body || "") === cur.body &&
+          (p.dev ? (String(devLabel()).toLowerCase().includes(String(p.dev).toLowerCase()) || (B.cameraDev || "").toLowerCase() === String(p.dev).toLowerCase())
+                 : (!devLabel() && !B.cameraDev))) return name;
+      if (kind === "capture" && !!p.diag === cur.diag && +p.cap === cur.cap && +(p.trials || 0) === cur.trials && +p.loop === cur.loop) return name;
+    }
+    return "";
+  }
+  const shotNames = () => ({ plate: $("s_plate").value || "", camera: $("s_cam").value || "", capture: $("s_cap").value || "" });
+  const shotLabel = (overlay) => { const n = shotNames(); return (n.plate || ($("b_dring").value + (overlay ? " +overlay" : ""))) + (n.capture ? " · " + n.capture.split(" · ")[0] : ""); };
+  function shotSummary() {
+    const p = shotRead.plate(), c = shotRead.camera(), k = shotRead.capture();
+    const fps = (p.overlay && p.overlay.frame_rate_hz) || (B.base ? B.base.frame_rate_hz : 30);
+    const other = Object.keys(p.overlay || {}).filter(x => x !== "frame_rate_hz");
+    const surT = $("b_sur").options[$("b_sur").selectedIndex]; 
+    return "plate " + p.dring + " · " + fps + " fps" + (other.length ? " + " + other.join(", ") : "") + " · " + p.px + " px on " + (surT ? surT.textContent : p.surround) +
+      "   |   camera " + (c.dev || "any") + " · " + String(c.res).replace("x", "×") + " @ " + c.capfps + " fps" + (c.body ? " · body: " + c.body : "") +
+      "   |   capture diag " + (k.diag ? "ON" : "off") + " · cap " + k.cap + " s · " + (k.trials ? k.trials + " trials" : "until Stop") + " · loop " + k.loop + " s";
+  }
+  function refreshShotBar() {
+    for (const kind in SHOT_SEL) { const sel = $(SHOT_SEL[kind]); if (sel) sel.value = shotMatch(kind, sel.value); }
+    if ($("s_sum")) $("s_sum").textContent = shotSummary();
+  }
+  // the camera device by its name: the list is named only after the first
+  // permission, so match now and again whenever the list changes
+  function pickCameraDevice() {
+    const sel = $("m_dev"); if (!sel) return;
+    if (!B.cameraDev) { sel.value = ""; return; }
+    const o = [...sel.options].find(x => x.value && x.textContent.toLowerCase().includes(B.cameraDev.toLowerCase()));
+    if (o) sel.value = o.value;
+  }
+  const shotApply = {
+    plate: (p) => {
+      if (p.prof) $("b_prof").value = p.prof;
+      if (p.tiling) $("b_tiling").value = String(p.tiling);
+      if (p.quad !== undefined) $("b_quad").checked = !!p.quad;
+      if (p.dring) $("b_dring").value = p.dring;
+      syncKnobs();   // a new base: the knob-owned keys go; then the preset's overlay is the whole overlay
+      $("b_overlay").value = Object.keys(p.overlay || {}).length ? JSON.stringify(p.overlay, null, 1) : "{}";
+      knobsChanged(null);
+      if (p.px) { $("b_px").value = String(p.px); $("b_pxv").textContent = $("b_px").value; }
+      if (p.surround) $("b_sur").value = p.surround;
+      post({ type: "look", plate_px: +$("b_px").value, surround: $("b_sur").value });
+    },
+    camera: (c) => {
+      if ($("m_res") && c.res) $("m_res").value = c.res;
+      if ($("m_capfps") && c.capfps) $("m_capfps").value = String(c.capfps);
+      B.cameraBody = c.body || ""; B.cameraDev = c.dev || "";
+      pickCameraDevice(); camLine();
+    },
+    capture: (c) => {
+      window.ocDiag = !!c.diag;   // read at harvest time: no reload
+      if (c.cap) $("b_cap").value = String(c.cap);
+      $("b_n").value = String(c.trials || 0);
+      if (c.loop) $("b_loop").value = String(c.loop);
+    }
+  };
+  const shotRemember = () => { try { localStorage.setItem("oc_shot_last", JSON.stringify(shotNames())); } catch (e) {} };
+  for (const kind in SHOT_SEL) $(SHOT_SEL[kind]).addEventListener("change", () => {
+    const name = $(SHOT_SEL[kind]).value, p = name && shotsOf(kind)[name];
+    if (p) shotApply[kind](p);
+    refreshShotBar(); shotRemember();
+  });
+  panel.addEventListener("input", refreshShotBar); panel.addEventListener("change", refreshShotBar);
+  ["m_dev", "m_res", "m_capfps"].forEach(id => { if ($(id)) $(id).addEventListener("change", () => { if (id === "m_dev") B.cameraDev = undefined; refreshShotBar(); }); });
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", () => setTimeout(() => { pickCameraDevice(); refreshShotBar(); }, 400));
+  const saveShot = (kind) => {
+    const name = ($("s_name").value || "").trim();
+    if (!name) { status("name the preset first (the box before the save buttons)", "warn"); return; }
+    const st = shotStore(); st[kind] = st[kind] || {}; st[kind][name] = shotRead[kind](); shotKeep(st);
+    fillShotSelects(); $(SHOT_SEL[kind]).value = name; refreshShotBar(); shotRemember();
+    status("saved the " + kind + " preset \u201c" + name + "\u201d in this browser", "ok");
+  };
+  $("s_savePlate").onclick = () => saveShot("plate"); $("s_saveCam").onclick = () => saveShot("camera"); $("s_saveCap").onclick = () => saveShot("capture");
+  $("s_del").onclick = () => {
+    const name = ($("s_name").value || "").trim(), st = shotStore(); let n = 0;
+    for (const kind in st) if (st[kind] && st[kind][name]) { delete st[kind][name]; n++; }
+    shotKeep(st); fillShotSelects(); refreshShotBar();
+    status(n ? "deleted the saved preset \u201c" + name + "\u201d" : "no saved preset is named \u201c" + name + "\u201d (the built-ins stay)", n ? "ok" : "warn");
+  };
+  if ($("m_capfps")) $("m_capfps").value = "60";   // the bench's own default (the page's select starts at 30)
+  fillShotSelects();
+  (function shotAtLoad() {
+    const kinds = ["plate", "camera", "capture"], fromUrl = q.get("shot");
+    let names = null;
+    if (fromUrl) { const parts = fromUrl.split("|"); names = { plate: parts[0] || "", camera: parts[1] || "", capture: parts[2] || "" }; }
+    else if (!synthCode && !["overlay", "dring", "cap", "trials", "loop", "label", "msg", "prof", "px", "diag"].some(k => q.get(k) != null)) {
+      try { names = JSON.parse(localStorage.getItem("oc_shot_last") || "null"); } catch (e) {}   // the last shot run, on a plain ?bench=1
+    }
+    if (names) kinds.forEach(k => { const p = names[k] && shotsOf(k)[names[k]]; if (p) shotApply[k](p); });
+    refreshShotBar();
+  })();
+  /* SHOT SELFTEST (?bench=1&shottest=1, no camera): each kind of preset sets its
+     knobs and reads back as itself, a moved knob turns a shot to custom, a
+     saved preset lists and deletes, the summary names all three. Posts
+     shot-selftest.json. */
+  if (q.get("shottest")) {
+    const asserts = [], A = (name, ok) => asserts.push({ name, ok: !!ok });
+    shotApply.plate(SHOT_BUILTIN.plate["a42qx · 20 fps (settle trial)"]); refreshShotBar();
+    A("the 20 fps plate preset sets the code and the overlay, and the select shows it", $("b_dring").value === "a42qx" && (readOverlay().ov || {}).frame_rate_hz === 20 && $("s_plate").value === "a42qx · 20 fps (settle trial)");
+    $("bk_F").value = "4"; knobsChanged("F"); refreshShotBar();
+    A("a knob moved by hand turns the plate select to custom", $("s_plate").value === "");
+    shotApply.plate(SHOT_BUILTIN.plate["a42qx · 30 fps"]); refreshShotBar();
+    A("the 30 fps preset clears the overlay back to the code's own", $("b_overlay").value === "{}" && $("s_plate").value === "a42qx · 30 fps");
+    shotApply.capture(SHOT_BUILTIN.capture["quick look · 3 trials"]); refreshShotBar();
+    A("the capture preset sets diag, cap, trials and loop", window.ocDiag === false && $("b_cap").value === "150" && $("b_n").value === "3" && $("b_loop").value === "180" && $("s_cap").value === "quick look · 3 trials");
+    shotApply.capture(SHOT_BUILTIN.capture["diagnostic · diag on · until Stop"]); refreshShotBar();
+    A("the diagnostic preset turns diag on without a reload", window.ocDiag === true && $("s_cap").value === "diagnostic · diag on · until Stop");
+    shotApply.camera(SHOT_BUILTIN.camera["α6700 USB · 1080p60 · 1/250 manual"]); refreshShotBar();
+    A("the camera preset sets the size and capture fps and remembers the body", $("m_res").value === "1920x1080" && captureFps() === 60 && /1\/250/.test(B.cameraBody) && $("s_cam").value === "α6700 USB · 1080p60 · 1/250 manual");
+    $("s_name").value = "shottest tmp"; $("s_saveCap").onclick();
+    A("a saved capture preset lists as (saved) and is selected", $("s_cap").value === "shottest tmp" && !!(shotStore().capture || {})["shottest tmp"]);
+    $("s_del").onclick();
+    A("deleting it removes it from the store and the list", !(shotStore().capture || {})["shottest tmp"] && ![...$("s_cap").options].some(o => o.value === "shottest tmp"));
+    const sum = shotSummary();
+    A("the summary names the plate, the camera and the capture", /plate a42qx · 30 fps/.test(sum) && /camera ILCE-6700/.test(sum) && /capture diag ON/.test(sum));
+    A("the settings string carries the shot's capture fps", /capfps=60/.test(settingsString()));
+    try { localStorage.removeItem("oc_shot_last"); } catch (e) {}
+    const fails = asserts.filter(a => !a.ok).length;
+    fetch("/harness-result?page=shot-selftest", { method: "POST", body: JSON.stringify({ selftest: true, shots: true, passes: asserts.length - fails, fails, asserts }, null, 1) }).catch(() => {});
+    status("shot selftest: " + (asserts.length - fails) + "/" + asserts.length, fails ? "bad" : "ok");
+  }
 
   // ——— the plate window and its channel ———
   $("b_open").onclick = () => {
@@ -2208,7 +2400,7 @@ window.ocIntakeReady = (async function () {
   // ——— the camera grab (the bench's own: it outlives trials, each trial gets a fresh ring buffer) ———
   // ocGrabber: the camera's frames off the main thread where the browser
   // allows (grab-worker.js), else the canvas grab; restarted when the camera
-  // stream is a new one (Apply & run may have restarted the camera).
+  // stream is a new one (Run may have restarted the camera).
   function grabStart() {
     if (B.grabber && B.grabStream === stream && !B.grabber.error) return;
     if (B.grabber) { try { B.grabber.stop(); } catch (e) {} }
@@ -2264,11 +2456,11 @@ window.ocIntakeReady = (async function () {
     const el = $("b_camline");
     if (!el) return;
     const cam = window.ocCamera, trk = stream && stream.getVideoTracks()[0];
-    if (!cam || !trk) { el.textContent = "camera: not started — Apply & run starts it at the emission's capture fps; pick the camera and its size in the metadata row below (1920×1080 for the α6700)"; el.className = "dim"; return; }
+    if (!cam || !trk) { el.textContent = "camera: not started — Run starts it at the emission's capture fps; pick the camera and its size in the metadata row below (1920×1080 for the α6700)"; el.className = "dim"; return; }
     const want = captureFps();
     const hints = [];
     if (cam.fps && cam.fps < want - 0.5) hints.push("BELOW the " + want + " fps the emission wants (one look per emission frame)");
-    if (cam.width && cam.width < 1920 && /ILCE|sony|alpha/i.test(cam.label || "")) hints.push("this camera can give 1920×1080 — pick it in the size list, then Apply & run again");
+    if (cam.width && cam.width < 1920 && /ILCE|sony|alpha/i.test(cam.label || "")) hints.push("this camera can give 1920×1080 — pick it in the size list, then Run again");
     if (trk.readyState !== "live") hints.push("the track has " + trk.readyState + " — Start camera again");
     el.textContent = "camera: " + (cam.label || "unnamed") + " — " + cam.width + "×" + cam.height + " @ " + (cam.fps ? Math.round(cam.fps * 10) / 10 : "?") + " fps" + (hints.length ? " — " + hints.join("; ") : "");
     el.className = hints.length ? "warn" : "ok";
@@ -2314,6 +2506,7 @@ window.ocIntakeReady = (async function () {
       trial: B.trial, label: B.label, started: log ? log.started : new Date().toISOString(),
       log_name: log ? "field-" + String(log.started).replace(/[^0-9]/g, "").slice(0, 14) + ".json" : undefined,
       settings: B.settings, dring: $("b_dring").value, msg_len: B.msg.length, overlay: B.overlay || undefined,
+      shot: bench.shot || B.shot || undefined, camera_body: bench.camera_body || undefined,
       plate_px: bench.plate_px, surround: bench.surround, plate_digest: bench.plate || undefined,
       exit: fs.exit || (log ? "?" : (B.lastError ? "error" : "no log")), done: fin.done === true, capped: capped || undefined,
       error: B.lastError || undefined,
@@ -2371,8 +2564,10 @@ window.ocIntakeReady = (async function () {
     const r = readOverlay();
     if (r.err) { status("overlay JSON: " + r.err, "bad"); return; }
     const overlay = Object.keys(r.ov).length ? r.ov : null;
+    refreshShotBar(); B.shot = shotNames(); shotRemember();   // the names as the knobs stand now, not as the last event left them
+    if ($("m_capfps") && !B.shot.camera) $("m_capfps").value = "60";   // no camera shot: the emission's 60 fps capture, as before
     const settings = settingsString(), msg = $("b_msg").value || " ", loopS = Math.max(30, +$("b_loop").value || 180);
-    const label = $("b_label").value || ($("b_dring").value + (overlay ? " +overlay" : ""));
+    const label = $("b_label").value || shotLabel(overlay);
     const capS = Math.max(20, +$("b_cap").value || 240), nMax = Math.max(0, +$("b_n").value || 0);
     // this side: the same intake a take uses, then the overlay
     window.ocBenchOverlay = overlay;
@@ -2383,7 +2578,7 @@ window.ocIntakeReady = (async function () {
     if ($("m_harvest")) $("m_harvest").checked = true;
     if ($("m_hand")) $("m_hand").checked = false;
     if ($("m_loop")) $("m_loop").value = String(loopS);
-    if ($("m_capfps")) $("m_capfps").value = "60";
+    if ($("m_capfps") && !B.shot.camera) $("m_capfps").value = "60";
     let plate = { none: true };
     if (!synthCode) {
       status("arming the plate window…", "warn");
@@ -2402,8 +2597,16 @@ window.ocIntakeReady = (async function () {
         status((trk0 ? "restarting" : "starting") + " the camera at " + wantFps + " fps…", "warn");
         try { await $("camBtn").onclick(); } catch (e) {}
       }
-      if (!stream) { status("no camera — pick one in the metadata row (and its size), then Apply & run again", "bad"); return; }
+      if (!stream) { status("no camera — pick one in the metadata row (and its size), then Run again", "bad"); return; }
       camLine();
+      // the shot's camera by its name: the device list is named only after the
+      // first permission, so a camera started by facing may not be the shot's —
+      // switch once the names are in
+      if (B.cameraDev && window.ocCamera && !String(window.ocCamera.label || "").toLowerCase().includes(B.cameraDev.toLowerCase())) {
+        pickCameraDevice();
+        if ($("m_dev") && $("m_dev").value) { status("switching to the shot's camera (" + B.cameraDev + ")…", "warn"); try { await $("camBtn").onclick(); } catch (e) {} camLine(); }
+        else status("the shot names the camera \u201c" + B.cameraDev + "\u201d but no such device is listed — running with " + (window.ocCamera.label || "the camera that answered"), "warn");
+      }
       if (document.visibilityState === "hidden") status("this window is hidden or covered — the camera frames stop when it is; bring it beside the plate window", "warn");
     }
     B.label = label; B.settings = settings; B.msg = msg; B.overlay = overlay; B.loopS = loopS; B.trial = 0;
@@ -2414,12 +2617,12 @@ window.ocIntakeReady = (async function () {
         B.trial++;
         store = null; ledgerInfo(); $("harvest").innerHTML = "";
         window.ocBench = { label, trial: B.trial, overlay: overlay || undefined, plate_px: +$("b_px").value, surround: $("b_sur").value,
-                           plate: plate.digest || undefined, settings };
+                           plate: plate.digest || undefined, settings, shot: B.shot, camera_body: B.cameraBody || undefined };
         // a camera whose track has ended cannot feed a trial: say so and stop,
         // rather than logging stall after stall
         const trkT = synthCode ? null : (stream && stream.getVideoTracks()[0]);
         if (!synthCode && (!trkT || trkT.readyState !== "live")) {
-          status("the camera track has " + (trkT ? trkT.readyState : "gone") + " — the camera stopped streaming; Start camera again, then Apply & run", "bad");
+          status("the camera track has " + (trkT ? trkT.readyState : "gone") + " — the camera stopped streaming; Start camera again, then Run", "bad");
           camLine(); B.active = false; break;
         }
         B.lastError = null; B.curWins = [];
@@ -2453,7 +2656,7 @@ window.ocIntakeReady = (async function () {
         const pushed = row.live_capture ? (row.live_capture.grabs || 0) : 0;
         if (!synthCode && pushed === 0) B.noFrames = (B.noFrames || 0) + 1; else B.noFrames = 0;
         if (B.noFrames >= 3) {
-          status("three trials in a row saw NO camera frames (this window: " + document.visibilityState + "; camera track: " + (row.track_state || "?") + ") — the receiver must stay visible beside the plate, never covered, minimized or behind a fullscreen plate; fix that, then Apply & run", "bad");
+          status("three trials in a row saw NO camera frames (this window: " + document.visibilityState + "; camera track: " + (row.track_state || "?") + ") — the receiver must stay visible beside the plate, never covered, minimized or behind a fullscreen plate; fix that, then Run", "bad");
           B.active = false;
         }
         if (!B.active) break;
