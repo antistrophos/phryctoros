@@ -1225,7 +1225,8 @@ async function harvestDecode(v, geo, file) {
           pick: (window.ocDiag && a.diag) ? a.diag.pick : undefined,
           looks: (window.ocDiag && a.diag) ? a.diag.looks : undefined,
           centres: (window.ocDiag && a.diag) ? a.diag.centres : undefined,
-          t: (window.ocDiag && a.diag) ? a.diag.t : undefined   // each look's camera time, per displayed frame
+          t: (window.ocDiag && a.diag) ? a.diag.t : undefined,   // each look's camera time, per displayed frame
+          all: (window.ocDiag && a.diag) ? a.diag.all : undefined   // every look the clock saw, kept or dropped, for the offline replay (2026-12-27)
         }))
       }));
       wRec.events = got.events.filter(e => e.ev !== "ledger" && e.ev !== "state");

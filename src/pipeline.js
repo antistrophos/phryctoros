@@ -482,6 +482,27 @@
             var cD = Hd ? gD.applyH(Hd, 0, 0) : null;
             diagRow.centres.push(cD ? [round3(cD[0]), round3(cD[1])] : null);
           }
+          // Every look the clock saw, in camera order, kept or dropped (2026-12-27,
+          // the pacer bench: the kept looks alone could not say which rule of the
+          // walk makes the gaps). A kept look carries f (the displayed frame it
+          // joined) and A (1 when it is that frame's anchor); a dropped look
+          // carries why (faint | pulled | weak | rescreen | deviant | straddle |
+          // anchor-blend); every valid look its harmonics and d, the walk's own
+          // step from the anchor it was judged against — so the walk can be
+          // replayed offline, look for look, against what the camera delivered.
+          if (a.beacon && fc.clock && fc.clock.looks) {
+            diagRow.all = fc.clock.looks.map(function (l) {
+              var o = { gi: l.gi, ci: l.ci, t: typeof l.t === "number" ? Math.round(l.t * 10000) / 10000 : null };
+              if (!l.valid) { o.v = 0; return o; }
+              o.m = a.boundary.harmonics.map(function (k) { return round4(l.spec.mag[k]); });
+              o.a = a.boundary.harmonics.map(function (k) { return round3(l.spec.arg[k]); });
+              if (l.fw !== undefined) o.f = l.fw;
+              if (l.isA) o.A = 1;
+              if (l.why) o.why = l.why;
+              if (typeof l.dA === "number") o.d = round3(l.dA);
+              return o;
+            });
+          }
         }
         var activeN = firstValidIdx >= 0 ? fgroups.length - firstValidIdx : 0;
         var meanContrast = valid ? contrastAct / valid : 0;
@@ -1064,7 +1085,7 @@
                ts: fr.looks.map(function (l) { return l.t; }) };
     });
     var brief = { looks: looks.length, frames: fg.length, dropped: walk.dropped, gaps: walk.gaps, faint: walk.faint || undefined, invalid: nInvalid || undefined };
-    return { groups: fg, clock: { annulus: ca, cache: cache, brief: brief } };
+    return { groups: fg, clock: { annulus: ca, cache: cache, brief: brief, looks: looks } };
   }
 
   /* The walk itself, pure: looks in camera order — { t, f (the source's
@@ -1138,13 +1159,13 @@
         var lx = Fr.looks[x];
         if (lx === Lk) continue;
         if (!lx.valid || Math.abs(dphi(Lk, lx)) <= SAME) kept.push(lx);
-        else { lx.straddler = true; dropped++; }
+        else { lx.straddler = true; lx.why = "rescreen"; dropped++; }
       }
       Fr.looks = kept; Fr.anchor = Lk;
     };
     for (var i = 0; i < looks.length; i++) {
       var Lk = looks[i];
-      if (isFaint(Lk)) { Lk.faint = true; dropped++; faint++; continue; }   // a deep blend: not a reading, not a candidate
+      if (isFaint(Lk)) { Lk.faint = true; Lk.why = "faint"; dropped++; faint++; continue; }   // a deep blend: not a reading, not a candidate
       // an unreadable look rides with the frame it sits in (a candidate for the other rings still)
       if (!Lk.valid) { if (frames.length) frames[frames.length - 1].looks.push(Lk); else pending.push(Lk); continue; }
       if (!frames.length) {
@@ -1153,11 +1174,11 @@
         pending = []; frames.push(f0); continue;
       }
       var Fr = frames[frames.length - 1], A = Fr.anchor;
-      var d = dphi(A, Lk);
+      var d = dphi(A, Lk); Lk.dA = d;
       if (Math.abs(d) <= JOIN) {
         if (mag(Lk) > mag(A)) adopt(Fr, Lk);                       // the stronger look anchors the frame
         else if (Math.abs(d) <= SAME && mag(Lk) >= WEAK * mag(A)) Fr.looks.push(Lk);   // a clean look of the frame: a candidate
-        else { Lk.straddler = true; dropped++; }                     // pulled, or weakened by a blend: absorbed, not a candidate
+        else { Lk.straddler = true; Lk.why = Math.abs(d) <= SAME ? "weak" : "pulled"; dropped++; }                     // pulled, or weakened by a blend: absorbed, not a candidate
         continue;
       }
       // the content changed: is this look a frame of its own, or a straddling exposure?
@@ -1173,13 +1194,13 @@
             // one (a blend of the NEXT change pulled back onto this frame's
             // phase; the camera twin at a long exposure): then it is the
             // suspect, and this look stands as a frame of its own
-            if (mag(N) >= WEAK * mag(Lk)) { Lk.straddler = true; dropped++; continue; }
+            if (mag(N) >= WEAK * mag(Lk)) { Lk.straddler = true; Lk.why = "deviant"; dropped++; continue; }
           } else if (isLevel(dS)) {                                                   // it straddles the change from this frame to the next
             if (mag(A) < 0.85 * mag(Lk)) {                                            // the frame so far was blends: this look anchors it
-              A.straddler = true; Fr.looks = Fr.looks.filter(function (x) { return x !== A; });
+              A.straddler = true; A.why = "anchor-blend"; Fr.looks = Fr.looks.filter(function (x) { return x !== A; });
               dropped++; adopt(Fr, Lk); continue;
             }
-            Lk.straddler = true; dropped++; continue;                                 // this look is the straddler (or the two cannot be told: the anchor stays)
+            Lk.straddler = true; Lk.why = "straddle"; dropped++; continue;                             // this look is the straddler (or the two cannot be told: the anchor stays)
           }
         }
       }
@@ -1215,6 +1236,12 @@
       else if (isSum(dA) && dT >= 0.5 * P) { fNum++; gaps++; }
       else if (!nearSum(dA, 2 * TOL) && isSum3(dA) && dT >= 0.9 * P) { fNum += 2; gaps += 2; }
       frames[fi].f = fNum;
+    }
+    // the receipt per look (the diag's `all`): the displayed frame each kept
+    // look joined, and which look is the frame's anchor
+    for (var fw = 0; fw < frames.length; fw++) {
+      for (var lw = 0; lw < frames[fw].looks.length; lw++) frames[fw].looks[lw].fw = frames[fw].f;
+      frames[fw].anchor.isA = true;
     }
     return { frames: frames, dropped: dropped, gaps: gaps, faint: faint, same: SAME, tol: TOL };
   }

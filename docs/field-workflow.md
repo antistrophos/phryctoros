@@ -118,8 +118,13 @@ With `?diag=1` on the receiver's URL (the bench too), every window's beacon
 row also carries its raw receipts: the per-frame phase track, each camera
 look's camera time, noise sigma, harmonic magnitudes and phases with the look
 the decoder kept, and the per-frame registration centre. A no-lock window can
-then be re-decoded offline from what the camera delivered. The log grows by
-about 40 KB a window; nothing in the decode changes.
+then be re-decoded offline from what the camera delivered. Since 2026-12-27 the
+beacon row also carries `all`: every look the frame clock saw, in camera order,
+kept (`f` the displayed frame it joined, `A` when it is that frame's anchor) or
+dropped (`why`: faint, pulled, weak, rescreen, deviant, straddle, anchor-blend),
+with its harmonics and `d`, the walk's own step from the anchor it was judged
+against, so the walk can be replayed offline look for look. The log grows by
+about 80 KB a window; nothing in the decode changes.
 
 Every window line also carries the **frame clock's receipt** — `clock 312
 looks → 159 frames, 23 straddling dropped` — the camera's looks regrouped into
