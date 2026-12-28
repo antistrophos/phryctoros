@@ -310,8 +310,9 @@ tiling, the overlay, the surround; a saved one keeps the size too), the
 settings as a reminder — the bench cannot set a shutter over USB), and the
 **capture** (diag on or off, the trial cap, the trial count, the loop). The
 built-ins cover the standing runs: a42qx at 30 fps and at 20 fps, a44qx, the
-unkeyed a42q; the α6700 at 1080p60 with the shutter noted, any camera at
-720p60, a phone at 1080p30; a diagnostic run, a quick look of three trials, a
+unkeyed a42q; the α6700 at 1080p60 with the shutter noted (1/250, 1/60, or the
+body on full auto, which tends to sit near 1/60 without promising it), a phone
+at 1080p60 or 1080p30, any camera at 720p60; a diagnostic run, a quick look of three trials, a
 baseline. **Save** keeps the knobs as they stand under a name in this browser
 (and **delete** removes a saved one; the built-ins stay), `?shot=plate|camera|capture`
 names a shot in the URL for a bookmark, and a plain `?bench=1` restores the
