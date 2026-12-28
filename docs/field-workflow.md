@@ -40,6 +40,19 @@ from a live harvest), and `peel_ok` (the payload validated).
 The top card is the next capture to take. Its button opens the take console
 with the ticket's card.
 
+A ticket can also carry a **shot** and a **checklist** (2026-12-28), and then
+a second button runs it in the bench: `shot` holds the bench's three presets in
+full (`plate`, `camera`, `capture`, as the bench saves them), `checklist` lists
+the steps no page can set, in words (the body's mode and shutter, the tripod,
+the window beside the plate), `needs_page_after` is an ISO time both pages must
+have been built after (the bench reads each page's build date and refuses a
+stale one), and `bench: true` says the ticket is satisfied only by bench runs.
+A bench run names its ticket in the log (`bench.ticket`), and that name is the
+match, with `peel_ok` if the ticket asks; a bench twin counts as the twin leg.
+Drafts saved from a bench (`results/ticket-<id>.json`) join the queue, marked,
+until one is committed. The ticket `settle-20fps-a6700` is the first of this
+kind: a42qx at 20 fps, the α6700 at 1/250, diag on, three trials.
+
 ## 2. The take console
 
 `harness/take.html` holds the card. Fill it once:
@@ -321,6 +334,23 @@ turns its shot to custom, and the knobs are always the truth — the shot is
 their name. Every row and log carries the three names (`shot`) and the camera
 note (`camera_body`). The selftest `?bench=1&shottest=1` exercises the presets
 without a camera and posts `shot-selftest.json`.
+
+**Tickets and the checklist.** The bar's first select is the order window's
+queue (and `?bench=1&ticket=<id>` is the window's own button). Choosing a ticket
+applies its shot, labels the run with its id, and shows the checklist: the
+manual items as boxes, then the page's own checks — this window visible, diag
+as the ticket wants, both pages built after the ticket's `needs_page_after`
+(the plate's date arrives with its hello), and, once they can be known, the
+camera's delivered size, rate and name and the plate's hold with no short
+frames. **Run** waits for the boxes and the pre-run checks; **Run anyway** goes
+ahead and records what was skipped. Every row and log carries the ticket's id
+and the checklist's state (`bench.ticket`, `bench.checklist`), which is how the
+order window counts bench runs. **draft ticket** saves the presets as they stand
+plus the active checklist as `results/ticket-<name>.json`, listed by both pages
+until it is committed into the queue. The **diag** box in the metadata row is
+the look record's switch for every harvest on this page, remembered in the
+browser and on by default; a capture preset sets it, and `?diag=` in a URL
+overrides it for that load.
 
 **Run** arms both sides and runs trials: each trial is a live harvest
 on a fresh store, capped by the trial cap (the source ends and the harvest

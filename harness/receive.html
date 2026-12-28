@@ -43,6 +43,7 @@
   <label>profile <select id="m_prof"><option value="v2">v2 (current)</option><option value="v2p">v2 + payload (Phase 1)</option><option value="v3">v3.1 resilient (paced standard; payload; film at 60 fps)</option><option value="v3hr">v3.1 high-rate (paced; payload; film at 60 fps)</option><option value="v3f">V3 FLAT (legacy: flat F, pre-ruling clips)</option><option value="v3hrf">V3 high-rate FLAT (legacy)</option><option value="v3c">V3 CLASSIC ladder (legacy: base outermost, pre-2026-08-21 clips)</option><option value="v3a">V3 auto-detect preset (payload)</option></select></label>
   <label id="v3opts" style="display:none"><input id="m_solve" type="checkbox" checked> plate solve <input id="m_beacon" type="checkbox" checked> beacon <input id="m_quad" type="checkbox"> quadrant corners (v3.1) <input id="m_qrp" type="checkbox"> persistent QR (diagnostic) D-ring <select id="m_dring"><option value="f24">v0 M=2/F=4</option><option value="c42">chunked M=4/F=2 (trial)</option><option value="c82">chunked M=8/F=2 (A/B)</option><option value="a42">A-inner M=4/F=2 (1b)</option><option value="a42r">A-inner re-split (amp trial)</option><option value="a42x">A-inner k5 ladder (amp trial)</option><option value="a42g">a42g geometry trial (floor 1.00, class 0.075)</option><option value="a42q">a42q center revision (quadrant3 + variant)</option><option value="a44q">a44q center revision @ F=4 (rate lever)</option><option value="a42qx">a42qx center revision, keyed TL (full roll, handedness)</option><option value="a44qx">a44qx keyed TL @ F=4</option><option value="a42v">a42v v4 dividend (floor 0.95, class 0.090, family 4)</option><option value="a42u">a42u under-ceiling probe (v4 plate, class 0.075)</option><option value="a42k">a42k k-split rescue [2,3,5] no-k1 (class 0.075)</option><option value="a42c">a42c k-split rescue circular end (Σ 0.050)</option><option value="a82">A-inner M=8/F=2 (1b+A/B)</option></select></label>
   <label>capture fps <select id="m_capfps"><option value="30">30</option><option value="60">60</option></select></label>
+  <label title="the beacon's look record (every look the clock saw) rides into the field log — about 80 KB a window; remembered in this browser; ?diag=1 or ?diag=0 in the URL overrides it for that load"><input id="m_diag" type="checkbox"> diag</label>
   <label>notes <input id="m_notes" style="width:12rem"></label>
 </fieldset>
 
@@ -164,7 +165,19 @@ function captureFps() { return +($("m_capfps") && $("m_capfps").value) || 30; }
 // camera look's spectral receipt (pipeline opts.diag), so a no-lock window
 // can be re-decoded offline. The field log grows by ~40 KB a window; off by
 // default, and no decode changes with it on.
-window.ocDiag = new URLSearchParams(location.search).get("diag") === "1";
+/* diag — the beacon's look record (every look the clock saw) in the field log.
+   The page's own setting since 2026-12-28 ("bake the diag flag into the page"):
+   the box in the metadata row, remembered in this browser, ON by default;
+   ?diag=1 or ?diag=0 in the URL overrides it for that load; a bench capture
+   preset sets it too. */
+(function () {
+  const dq = new URLSearchParams(location.search).get("diag");
+  let on = true;
+  if (dq != null) on = dq === "1"; else { try { on = localStorage.getItem("oc_diag") !== "0"; } catch (e) {} }
+  window.ocDiag = on;
+  const box = document.getElementById("m_diag");
+  if (box) { box.checked = on; box.addEventListener("change", () => { window.ocDiag = box.checked; try { localStorage.setItem("oc_diag", box.checked ? "1" : "0"); } catch (e) {} }); }
+})();
 // ?cam=<fps>&exp=<ms>&phase=<ms> on a synthetic run: the CAMERA TWIN (camWindow)
 // — a camera's looks over the display's changes instead of one look per frame;
 // ?clock=0: the pipeline's frame clock off (the source's indices as given).
@@ -2027,15 +2040,16 @@ window.ocIntakeReady = (async function () {
     "<p style='margin:.3rem 0'><button id='b_open'>Open plate window</button> <button id='b_ping'>Ping plate</button> " +
     "<span id='b_plate' class='dim'>plate: not open — it opens on the right half of the screen; keep this window on the left, both visible</span></p>" +
     "<p style='margin:.3rem 0' id='b_camline' class='dim'>camera: not started — Run starts it (or restarts it) at the emission's capture fps; pick the camera and its size in the metadata row below (1920×1080 for the α6700)</p>" +
-    "<p id='s_bar' style='margin:.4rem 0;padding:.45rem .6rem;border:1px solid #2f6b3a;border-radius:4px;background:#0f1a12'>" +
-    "<b style='color:#7ce38b'>Shot</b> &nbsp;<label>plate <select id='s_plate'></select></label> " +
+    "<div id='s_bar' style='margin:.4rem 0;padding:.45rem .6rem;border:1px solid #2f6b3a;border-radius:4px;background:#0f1a12'>" +
+    "<b style='color:#7ce38b'>Shot</b> &nbsp;<label>ticket <select id='s_ticket'><option value=''>— none —</option></select></label> &nbsp; <label>plate <select id='s_plate'></select></label> " +
     "<label>camera <select id='s_cam'></select></label> " +
     "<label>capture <select id='s_cap'></select></label> &nbsp;" +
-    "<button id='b_run' style='font-weight:bold'>Run</button> <button id='b_stop' disabled>Stop</button> <button id='b_clear'>Clear table</button> " +
+    "<button id='b_run' style='font-weight:bold'>Run</button> <button id='b_runAnyway' style='display:none' title='run with the checklist not clear — what was skipped is recorded in every row and log'>Run anyway</button> <button id='b_stop' disabled>Stop</button> <button id='b_clear'>Clear table</button> " +
     "<span id='b_gauge' class='dim'></span>" +
     "<br><span id='s_sum' class='dim' style='font:12px/1.5 monospace'></span>" +
+    "<div id='s_check' style='margin:.3rem 0 0'></div>" +
     "<br><span class='dim'>save the knobs as they stand under the name</span> <input id='s_name' placeholder='name' style='width:11rem'> as a " +
-    "<button id='s_savePlate'>plate</button> <button id='s_saveCam'>camera</button> <button id='s_saveCap'>capture</button> preset &nbsp; <button id='s_del' title='remove the saved preset of that name (the built-ins stay)'>delete</button></p>" +
+    "<button id='s_savePlate'>plate</button> <button id='s_saveCam'>camera</button> <button id='s_saveCap'>capture</button> preset, or as a <button id='s_saveTicket' title='a draft ticket in results/ticket-&lt;name&gt;.json: the three presets as they stand plus the active ticket&#39;s checklist; the order window and this bench list drafts until one is committed into the queue'>draft ticket</button> &nbsp; <button id='s_del' title='remove the saved preset of that name (the built-ins stay)'>delete</button></div>" +
     "<details id='b_adv'><summary class='dim'>all the knobs — what the shot sets; open to move one by hand (a moved knob turns its shot to custom)</summary>" +
     "<p style='margin:.3rem 0'><label>D-ring <select id='b_dring'></select></label>" +
     "<label>profile <select id='b_prof'><option value='v3'>v3.1 resilient</option><option value='v3hr'>v3.1 high-rate</option></select></label>" +
@@ -2273,6 +2287,8 @@ window.ocIntakeReady = (async function () {
     },
     capture: (c) => {
       window.ocDiag = !!c.diag;   // read at harvest time: no reload
+      if ($("m_diag")) $("m_diag").checked = window.ocDiag;
+      try { localStorage.setItem("oc_diag", window.ocDiag ? "1" : "0"); } catch (e) {}
       if (c.cap) $("b_cap").value = String(c.cap);
       $("b_n").value = String(c.trials || 0);
       if (c.loop) $("b_loop").value = String(c.loop);
@@ -2313,6 +2329,112 @@ window.ocIntakeReady = (async function () {
     if (names) kinds.forEach(k => { const p = names[k] && shotsOf(k)[names[k]]; if (p) shotApply[k](p); });
     refreshShotBar();
   })();
+  // ——— TICKETS (2026-12-28, "combine the order window with the bench so I can
+  // import all of the presets for that take … with a checklist for the manual
+  // steps"): the order window's tickets (capture-queue.json, plus drafts saved
+  // from a bench as results/ticket-<id>.json) run from here. A ticket carries a
+  // `shot` (plate, camera, capture — the presets in full) and a `checklist` of
+  // the steps no page can set (the body's mode and shutter, the tripod, the
+  // window beside the plate). Choosing one applies the shot, labels the run with
+  // the ticket's id and shows the checklist: the manual items as boxes, and the
+  // page's own checks (visible window, diag, the pages' build dates against
+  // `needs_page_after`, the camera's delivered size and rate, the plate's hold).
+  // Run waits for the manual boxes and the pre-run checks; Run anyway records
+  // what was skipped. Every row and log carries the ticket's id and the
+  // checklist's state, so the order window counts bench runs as evidence.
+  const T = { list: [], active: null, manual: {} };
+  const ticketSummary = (t) => { const s0 = t.shot || {}; return [
+    s0.plate && (s0.plate.dring + ((s0.plate.overlay || {}).frame_rate_hz ? " · " + s0.plate.overlay.frame_rate_hz + " fps" : "")),
+    s0.camera && ((s0.camera.dev || "any camera") + " " + String(s0.camera.res || "").replace("x", "×") + " @ " + (s0.camera.capfps || "?") + (s0.camera.body ? " · " + s0.camera.body : "")),
+    s0.capture && ("diag " + (s0.capture.diag ? "on" : "off") + " · cap " + s0.capture.cap + " s · " + (s0.capture.trials ? s0.capture.trials + " trials" : "until Stop"))].filter(Boolean).join("   |   "); };
+  async function loadTickets() {
+    const out = [];
+    try { const r = await fetch("capture-queue.json", { cache: "no-store" }); if (r.ok) (((await r.json()) || {}).orders || []).forEach(o => out.push(o)); } catch (e) {}
+    try {   // drafts saved from a bench: local, uncommitted
+      const r = await fetch("results/", { cache: "no-store" });
+      const names = Array.from((await r.text()).matchAll(/href="(ticket-[A-Za-z0-9_-]+\.json)"/g)).map(m => m[1]);
+      for (const n of names) { try { const r2 = await fetch("results/" + n, { cache: "no-store" }); if (r2.ok) { const t = await r2.json(); if (t && t.id && !out.some(o => o.id === t.id)) { t.draft = true; out.push(t); } } } catch (e) {} }
+    } catch (e) {}
+    T.list = out.filter(t => t && t.id);
+    const sel = $("s_ticket"); if (!sel) return;
+    const keep = sel.value;
+    sel.innerHTML = "<option value=''>— none —</option>" + T.list.map(t => "<option value='" + esc(t.id) + "'" + (t.shot ? "" : " disabled") + ">" + esc(t.id) + (t.draft ? " (draft)" : "") + (t.shot ? "" : " (no shot)") + "</option>").join("");
+    if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+  }
+  function applyTicket(t) {
+    T.active = t || null; T.manual = {};
+    if (!t) { renderChecklist(); refreshShotBar(); return; }
+    const s0 = t.shot || {};
+    if (s0.plate) shotApply.plate(s0.plate);
+    if (s0.camera) shotApply.camera(s0.camera);
+    if (s0.capture) shotApply.capture(s0.capture);
+    if (t.card && t.card.t_msg && q.get("msg") == null) $("b_msg").value = t.card.t_msg;
+    $("b_label").value = t.id;
+    refreshShotBar(); renderChecklist();
+  }
+  const manualItems = () => (T.active && Array.isArray(T.active.checklist)) ? T.active.checklist : [];
+  T.manualState = () => { const o = {}; manualItems().forEach((it, i) => { o[it] = !!T.manual[i]; }); return o; };
+  const builtAfter = (lm, iso) => { if (!iso || !lm) return null; const b = new Date(lm); return isNaN(+b) ? null : +b >= +new Date(iso); };
+  function autoChecks() {
+    const t = T.active, s0 = (t && t.shot) || {}, c = s0.camera || {}, out = [];
+    out.push({ name: "this window is visible", ok: document.visibilityState === "visible", pre: true });
+    if (s0.capture) out.push({ name: "diag " + (s0.capture.diag ? "on" : "off"), ok: !!window.ocDiag === !!s0.capture.diag, pre: true });
+    if (t && t.needs_page_after) {
+      const when = String(t.needs_page_after).slice(0, 16).replace("T", " ") + "Z";
+      const rx = builtAfter(document.lastModified, t.needs_page_after);
+      out.push({ name: "this receiver page was built after " + when, ok: rx === true, pre: true, detail: "built " + document.lastModified });
+      const pbuilt = (B.plateState && B.plateState.built) || B.plateBuilt, pb = builtAfter(pbuilt, t.needs_page_after);
+      out.push({ name: "the plate page was built after " + when, ok: pb === true, pre: pb !== null, unknown: pb === null, detail: pbuilt ? "built " + pbuilt : "unknown until the plate window answers (open it, or Ping plate)" });
+    }
+    if (c.res || c.capfps) {
+      const cam = window.ocCamera, rw = +String(c.res || "0x0").split("x")[0], rh = +String(c.res || "0x0").split("x")[1];
+      out.push({ name: "the camera delivers " + String(c.res || "").replace("x", "×") + " @ " + (c.capfps || "?") + " fps",
+        ok: !!(cam && (!rw || (cam.width === rw && cam.height === rh)) && (!c.capfps || (cam.fps && cam.fps >= c.capfps - 0.6))), unknown: !cam, during: true,
+        detail: cam ? cam.width + "×" + cam.height + " @ " + (cam.fps ? Math.round(cam.fps * 10) / 10 : "?") : "the camera has not started (Run starts it)" });
+      if (c.dev) out.push({ name: "the camera is the " + c.dev, ok: !!(cam && String(cam.label || "").toLowerCase().includes(String(c.dev).toLowerCase())), unknown: !cam, during: true, detail: cam ? cam.label : undefined });
+    }
+    const h = B.lastHud, fps = ((s0.plate || {}).overlay || {}).frame_rate_hz || (B.base ? B.base.frame_rate_hz : 30);
+    out.push({ name: "the plate holds each frame round(vsync / " + fps + ") refreshes, no short frames, no stall",
+      ok: !!(h && h.running && h.hold === Math.max(1, Math.round((h.vsync_hz || 60) / fps)) && !h.short_frames && !h.stalled), unknown: !(h && h.running), during: true,
+      detail: h && h.running ? "hold " + h.hold + " · vsync " + h.vsync_hz + " Hz · short " + h.short_frames : "known once the plate runs" });
+    return out;
+  }
+  function ticketGate() {
+    if (!T.active) return { block: [], auto: null };
+    const block = [];
+    manualItems().forEach((it, i) => { if (!T.manual[i]) block.push("\u2610 " + it); });
+    const auto = autoChecks();
+    auto.forEach(a => { if (a.pre && !a.unknown && !a.ok) block.push("\u2716 " + a.name); });
+    return { block, auto: Object.fromEntries(auto.map(a => [a.name, a.unknown ? null : a.ok])) };
+  }
+  function renderChecklist() {
+    const el = $("s_check"); if (!el) return;
+    const t = T.active;
+    if (!t) { el.innerHTML = ""; return; }
+    const items = manualItems(), auto = autoChecks();
+    let h = "<div style='border:1px solid #2f6b3a;border-radius:4px;padding:.35rem .6rem;background:#0b140e'><b style='color:#7ce38b'>ticket " + esc(t.id) + "</b>" + (t.draft ? " <span class='dim'>(draft)</span>" : "") + (t.title ? " — " + esc(t.title) : "") +
+      (t.why ? "<br><span class='dim'>" + esc(t.why) + "</span>" : "") + "<br><span class='dim' style='font:12px/1.5 monospace'>" + esc(ticketSummary(t)) + "</span>";
+    if (items.length) h += "<div style='margin-top:.3rem'><b>by hand, before Run</b> (the page cannot set these):<br>" + items.map((it, i) => "<label style='display:block'><input type='checkbox' id='ck_" + i + "'" + (T.manual[i] ? " checked" : "") + "> " + esc(it) + "</label>").join("") + "</div>";
+    h += "<div style='margin-top:.3rem'><b>the page checks</b>:<br>" + auto.map(a => "<span class='" + (a.unknown ? "dim" : a.ok ? "ok" : "bad") + "'>" + (a.unknown ? "\u2026" : a.ok ? "\u2713" : "\u2716") + " " + esc(a.name) + (a.detail ? " <span class='dim'>(" + esc(a.detail) + ")</span>" : "") + "</span><br>").join("") + "</div></div>";
+    el.innerHTML = h;
+    items.forEach((it, i) => { const b = $("ck_" + i); if (b) b.addEventListener("change", () => { T.manual[i] = b.checked; }); });
+  }
+  document.addEventListener("visibilitychange", () => { if (T.active) renderChecklist(); });
+  $("s_ticket").addEventListener("change", () => { applyTicket(T.list.find(t => t.id === $("s_ticket").value) || null); });
+  $("s_saveTicket").onclick = async () => {
+    const raw = ($("s_name").value || "").trim(), id = raw.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 33);
+    if (!id) { status("name the ticket first (letters, digits, - and _)", "warn"); return; }
+    const t = { id, title: raw, why: "saved from the bench " + new Date().toISOString().slice(0, 16).replace("T", " ") + "Z", twin: false, count: 1, bench: true, match: {},
+                shot: { plate: shotRead.plate(), camera: shotRead.camera(), capture: shotRead.capture() }, checklist: manualItems().slice(), needs_page_after: T.active ? T.active.needs_page_after : undefined };
+    try { const r = await fetch("/harness-result?page=ticket-" + id, { method: "POST", body: JSON.stringify(t, null, 1) }); if (!r.ok) throw new Error("HTTP " + r.status); }
+    catch (e) { status("the draft could not be posted (is this page served by serve.py?): " + e, "bad"); return; }
+    await loadTickets(); $("s_ticket").value = id; applyTicket(T.list.find(x => x.id === id) || null);
+    status("draft ticket \u201c" + id + "\u201d saved as results/ticket-" + id + ".json — the order window lists it; commit it into capture-queue.json to keep it", "ok");
+  };
+  B.ticketsReady = loadTickets().then(() => {
+    const want = q.get("ticket");
+    if (want) { const t = T.list.find(x => x.id === want); if (t && t.shot) { $("s_ticket").value = want; applyTicket(t); } else status("no ticket \u201c" + want + "\u201d with a shot in the queue", "warn"); }
+  });
   /* SHOT SELFTEST (?bench=1&shottest=1, no camera): each kind of preset sets its
      knobs and reads back as itself, a moved knob turns a shot to custom, a
      saved preset lists and deletes, the summary names all three. Posts
@@ -2343,6 +2465,38 @@ window.ocIntakeReady = (async function () {
     fetch("/harness-result?page=shot-selftest", { method: "POST", body: JSON.stringify({ selftest: true, shots: true, passes: asserts.length - fails, fails, asserts }, null, 1) }).catch(() => {});
     status("shot selftest: " + (asserts.length - fails) + "/" + asserts.length, fails ? "bad" : "ok");
   }
+  /* TICKET SELFTEST (?bench=1&tickettest=1, no camera): the queue's 20 fps settle
+     ticket applies its shot and labels the run, the checklist renders, Run is
+     gated until the boxes are ticked, the page's checks read the build dates,
+     and the diag box follows the capture preset. Posts ticket-selftest.json. */
+  if (q.get("tickettest")) {
+    B.ticketsReady.then(() => {
+      const asserts = [], A = (name, ok) => asserts.push({ name, ok: !!ok });
+      const t = T.list.find(x => x.id === "settle-20fps-a6700");
+      A("the queue lists the 20 fps settle ticket with a shot and a checklist", !!(t && t.shot && t.checklist && t.checklist.length >= 3));
+      if (t) {
+        $("s_ticket").value = t.id; applyTicket(t);
+        A("the ticket's shot reached the knobs: a42qx, 20 fps overlay, 1920×1080 @ 60, diag on", $("b_dring").value === "a42qx" && (readOverlay().ov || {}).frame_rate_hz === 20 && $("m_res").value === "1920x1080" && captureFps() === 60 && window.ocDiag === true && $("m_diag").checked === true);
+        A("the run is labelled with the ticket's id and the plate select shows the 20 fps preset", $("b_label").value === t.id && $("s_plate").value === "a42qx · 20 fps (settle trial)");
+        A("the checklist rendered one box per manual item", t.checklist.every((it, i) => !!$("ck_" + i)));
+        const g1 = ticketGate();
+        A("Run is gated while the boxes are unticked", g1.block.length >= t.checklist.length);
+        A("the page's checks read this page's build date against needs_page_after", g1.auto["this receiver page was built after " + String(t.needs_page_after).slice(0, 16).replace("T", " ") + "Z"] === true);
+        t.checklist.forEach((it, i) => { $("ck_" + i).checked = true; $("ck_" + i).dispatchEvent(new Event("change")); });
+        const g2 = ticketGate();
+        A("ticking every box clears the gate (the plate's build date is unknown without a plate window, and does not block)", g2.block.length === 0 && g2.auto["this window is visible"] === true);
+        shotApply.capture({ diag: false, cap: 240, trials: 0, loop: 180 }); renderChecklist();
+        A("a capture preset with diag off unticks the box and the ticket's check turns red", $("m_diag").checked === false && ticketGate().block.some(b => /diag on/.test(b)));
+        shotApply.capture(t.shot.capture);
+        A("the ticket's summary names the plate, the camera and the capture", /a42qx · 20 fps/.test(ticketSummary(t)) && /ILCE-6700/.test(ticketSummary(t)) && /diag on/.test(ticketSummary(t)));
+      }
+      $("s_ticket").value = ""; applyTicket(null);
+      try { localStorage.removeItem("oc_shot_last"); } catch (e) {}
+      const fails = asserts.filter(a => !a.ok).length;
+      fetch("/harness-result?page=ticket-selftest", { method: "POST", body: JSON.stringify({ selftest: true, tickets: true, passes: asserts.length - fails, fails, asserts }, null, 1) }).catch(() => {});
+      status("ticket selftest: " + (asserts.length - fails) + "/" + asserts.length, fails ? "bad" : "ok");
+    });
+  }
 
   // ——— the plate window and its channel ———
   $("b_open").onclick = () => {
@@ -2369,9 +2523,10 @@ window.ocIntakeReady = (async function () {
   if (chan) chan.onmessage = (ev) => {
     const m = ev.data || {};
     if (m.plate) B.plates[m.plate] = Date.now();
-    if (m.type === "plate-hello") { B.plateSeen = true; plateText("plate " + (m.plate || "") + ": open — click inside it once to let it emit"); }
+    if (m.type === "plate-hello") { B.plateSeen = true; if (m.built) B.plateBuilt = m.built; plateText("plate " + (m.plate || "") + ": open — click inside it once to let it emit"); if (T.active) renderChecklist(); }
     else if (m.type === "plate-state") {
-      B.plateSeen = true; B.plateState = m;
+      B.plateSeen = true; B.plateState = m; if (m.built) B.plateBuilt = m.built;
+      if (T.active) renderChecklist();
       if (B.armWaiter && m.id === B.armId) B.armWaiter(m);
       plateText("plate: " + (m.waiting_click ? "WAITING FOR A CLICK inside the plate window" : m.running ? "running — session " + ((m.session32 >>> 0).toString(16)) + (m.digest ? " · Σ " + sum(m.digest.beacon_amp || [0]).toFixed(3) + " · M" + m.digest.M + "/F" + m.digest.F : "") : "stopped") +
         (m.warnings && m.warnings.length ? " — warnings: " + m.warnings.join("; ").slice(0, 220) : ""));
@@ -2380,6 +2535,7 @@ window.ocIntakeReady = (async function () {
       plateText("plate REFUSED: " + m.error);
     } else if (m.type === "plate-hud") {
       B.lastHud = m;
+      if (T.active) { renderChecklist(); if (B.ticketRun) B.ticketRun.auto = ticketGate().auto; }
       if (m.running) plateText("plate: " + m.fps + "/" + m.target_fps + " fps" +
         (m.vsync_hz != null ? " · vsync " + m.vsync_hz + " Hz · hold " + m.hold + " · long " + m.long_frames + (m.short_frames ? " · SHORT " + m.short_frames : "") + " · lag " + m.lag_frames + " f" : " · skipped " + m.skipped_pct + "%") +
         (m.stalled ? " — STALLED: do not trust this trial" : ""));
@@ -2509,6 +2665,7 @@ window.ocIntakeReady = (async function () {
       log_name: log ? "field-" + String(log.started).replace(/[^0-9]/g, "").slice(0, 14) + ".json" : undefined,
       settings: B.settings, dring: $("b_dring").value, msg_len: B.msg.length, overlay: B.overlay || undefined,
       shot: bench.shot || B.shot || undefined, camera_body: bench.camera_body || undefined,
+      ticket: bench.ticket || undefined, checklist: bench.checklist || undefined,
       plate_px: bench.plate_px, surround: bench.surround, plate_digest: bench.plate || undefined,
       exit: fs.exit || (log ? "?" : (B.lastError ? "error" : "no log")), done: fin.done === true, capped: capped || undefined,
       error: B.lastError || undefined,
@@ -2561,15 +2718,22 @@ window.ocIntakeReady = (async function () {
   const postSession = () => fetch("/harness-result?page=bench-" + B.stamp, { method: "POST", body: sessionBody() }).catch(() => {});
 
   // ——— the trial loop ———
-  async function run() {
+  async function run(force) {
     if (B.runP) await stop();
+    const gate = ticketGate();
+    if (gate.block.length && !force) {
+      status("the ticket's checklist is not clear — " + gate.block.join("  ·  ") + "  — tick the boxes and Run, or Run anyway (what was skipped is recorded)", "warn");
+      $("b_runAnyway").style.display = ""; renderChecklist(); return;
+    }
+    $("b_runAnyway").style.display = "none";
+    B.ticketRun = T.active ? { id: T.active.id, draft: T.active.draft || undefined, forced: (force && gate.block.length) ? gate.block : undefined, manual: T.manualState(), auto: gate.auto } : null;
     const r = readOverlay();
     if (r.err) { status("overlay JSON: " + r.err, "bad"); return; }
     const overlay = Object.keys(r.ov).length ? r.ov : null;
     refreshShotBar(); B.shot = shotNames(); shotRemember();   // the names as the knobs stand now, not as the last event left them
     if ($("m_capfps") && !B.shot.camera) $("m_capfps").value = "60";   // no camera shot: the emission's 60 fps capture, as before
     const settings = settingsString(), msg = $("b_msg").value || " ", loopS = Math.max(30, +$("b_loop").value || 180);
-    const label = $("b_label").value || shotLabel(overlay);
+    const label = $("b_label").value || (T.active ? T.active.id : shotLabel(overlay));
     const capS = Math.max(20, +$("b_cap").value || 240), nMax = Math.max(0, +$("b_n").value || 0);
     // this side: the same intake a take uses, then the overlay
     window.ocBenchOverlay = overlay;
@@ -2609,6 +2773,7 @@ window.ocIntakeReady = (async function () {
         if ($("m_dev") && $("m_dev").value) { status("switching to the shot's camera (" + B.cameraDev + ")…", "warn"); try { await $("camBtn").onclick(); } catch (e) {} camLine(); }
         else status("the shot names the camera \u201c" + B.cameraDev + "\u201d but no such device is listed — running with " + (window.ocCamera.label || "the camera that answered"), "warn");
       }
+      if (T.active) { renderChecklist(); if (B.ticketRun) B.ticketRun.auto = ticketGate().auto; }
       if (document.visibilityState === "hidden") status("this window is hidden or covered — the camera frames stop when it is; bring it beside the plate window", "warn");
     }
     B.label = label; B.settings = settings; B.msg = msg; B.overlay = overlay; B.loopS = loopS; B.trial = 0;
@@ -2619,7 +2784,8 @@ window.ocIntakeReady = (async function () {
         B.trial++;
         store = null; ledgerInfo(); $("harvest").innerHTML = "";
         window.ocBench = { label, trial: B.trial, overlay: overlay || undefined, plate_px: +$("b_px").value, surround: $("b_sur").value,
-                           plate: plate.digest || undefined, settings, shot: B.shot, camera_body: B.cameraBody || undefined };
+                           plate: plate.digest || undefined, settings, shot: B.shot, camera_body: B.cameraBody || undefined,
+                           ticket: B.ticketRun ? B.ticketRun.id : undefined, checklist: B.ticketRun || undefined, synth: synthCode || undefined };
         // a camera whose track has ended cannot feed a trial: say so and stop,
         // rather than logging stall after stall
         const trkT = synthCode ? null : (stream && stream.getVideoTracks()[0]);
@@ -2679,6 +2845,7 @@ window.ocIntakeReady = (async function () {
     if (B.runP) try { await B.runP; } catch (e) {}
   }
   $("b_run").onclick = () => { run(); };
+  $("b_runAnyway").onclick = () => { run(true); };
   $("b_stop").onclick = () => { stop(); };
   $("b_clear").onclick = () => { B.rows = []; renderTable(); $("b_live").textContent = ""; };
 

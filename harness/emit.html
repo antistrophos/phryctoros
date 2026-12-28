@@ -183,6 +183,10 @@ const pacer = {
   },
   // one vsync callback at `now`: true when a new frame goes up on it
   tick(now, fps) {
+    // two callbacks inside one refresh period are one vsync (the first callback after a
+    // load or a visibility change can carry a stale timestamp): counting both put a frame
+    // up for a single refresh — the selftest's one short frame of 2026-12-28
+    if (this.lastCb && now - this.lastCb < 0.4 * 1000 / this.hz) return false;
     if (this.lastCb) {
       const dt = now - this.lastCb;
       if (dt > 0) {
@@ -1265,7 +1269,7 @@ function ocArmFromSettings(s, msg) {
     freeze_s: profile.countdown ? profile.countdown.freeze_s : undefined
   });
   const state = (id, extra) => Object.assign({
-    type: "plate-state", id, running, clicked, settings: ocSettingsString(),
+    type: "plate-state", id, running, clicked, settings: ocSettingsString(), built: document.lastModified,
     session32: profile.session32, plate_px: plateW, digest: digest(),
     canvas: { w: $("cv").width, h: $("cv").height }
   }, extra || {});
@@ -1303,7 +1307,7 @@ function ocArmFromSettings(s, msg) {
            hud: String($("hud").textContent).slice(0, 160) }, running ? pacer.health() : {}));
   }, 1000);
   window.ocBenchArm = arm;   // the selftest's handle
-  post({ type: "plate-hello" });
+  post({ type: "plate-hello", built: document.lastModified });   // the page's build date, for a ticket's needs_page_after
 
   /* SELFTEST (?bench=1&selftest=1): the channel handler armed directly — the
      overlay reaches the emitted profile, the settings string round-trips,

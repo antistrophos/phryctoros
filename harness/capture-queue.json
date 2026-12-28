@@ -151,6 +151,46 @@
     "p_mount": "tripod",
     "p_light": "indoor LED"
    }
+  },
+  {
+   "id": "settle-20fps-a6700",
+   "title": "The 20 fps settle trial: a42qx held three refreshes, the \u03b16700 at 1/250",
+   "why": "The full look record (2026-12-28) shows the display's pixel settling blends the first of a frame's two camera looks (settled fraction median 0.62, the second look near settled). At 20 fps each frame holds three refreshes, so the second and third looks should read settled. Three or more trials with the look record on say whether the panel's grey-to-grey is the beacon's cause: the settle fraction of the second look, the clock's gaps, the beacon's erasures and seals.",
+   "twin": false,
+   "count": 3,
+   "bench": true,
+   "match": {},
+   "shot": {
+    "plate": {
+     "dring": "a42qx",
+     "prof": "v3",
+     "tiling": "1",
+     "quad": true,
+     "overlay": {
+      "frame_rate_hz": 20
+     },
+     "surround": "#000000"
+    },
+    "camera": {
+     "dev": "ILCE-6700",
+     "res": "1920x1080",
+     "capfps": 60,
+     "body": "M mode \u00b7 1/250 s \u00b7 AF off \u00b7 AE locked (set on the body)"
+    },
+    "capture": {
+     "diag": true,
+     "cap": 240,
+     "trials": 0,
+     "loop": 180
+    }
+   },
+   "checklist": [
+    "Body: M mode, shutter 1/250 s, AF off, AE locked; ISO as it meters",
+    "Camera on the tripod, the plate centred; the sight shows the fiducial at 125\u2013159 px, grade A",
+    "Both pages reloaded since the last pull (the page checks below show their build dates)",
+    "This window stays visible beside the plate window for the whole run"
+   ],
+   "needs_page_after": "2026-12-28T17:00:00Z"
   }
  ]
 }

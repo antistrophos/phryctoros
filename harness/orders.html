@@ -39,6 +39,7 @@ const LOGS = {};          // name -> parsed log (or null while fetching)
 let scanning = false;
 
 function logType(log) {
+  if (log.bench) return log.bench.synth ? "synthetic" : "camera";   // a bench run: the twin or the camera (2026-12-28)
   const c = log.clip || "";
   if (/^synthetic:/.test(c)) return "synthetic";
   if (/\.webm$/i.test(c)) return "export";
@@ -49,6 +50,15 @@ function near(v, want, tol) { return v != null && want != null && Math.abs(v - w
 function logMatches(log, order, type) {
   const m = order.match || {};
   if (logType(log) !== type) return false;
+  // A ticket run from the bench names itself (the bench's ticket select, or
+  // ?bench=1&ticket=<id>): the id is the match, with peel_ok if the ticket
+  // asks. A ticket marked bench is satisfied by nothing else.
+  if (log.bench && log.bench.ticket) {
+    if (log.bench.ticket !== order.id) return false;
+    if (m.peel_ok && !((log.final || {}).peels || []).some(pl => pl.ok)) return false;
+    return true;
+  }
+  if (order.bench) return false;
   if (m.dring && (log.dring || "") !== m.dring) return false;
   if ((log.tiling || 1) !== (m.tiling || 1)) return false;
   if (type === "camera") {
@@ -81,6 +91,12 @@ function orderState(order) {
 function consoleUrl(order) {
   return "take.html?card=" + encodeURIComponent(JSON.stringify(order.card || {}));
 }
+function shotLine(sh) {
+  const p = sh.plate || {}, c = sh.camera || {}, k = sh.capture || {};
+  return [p.dring && (p.dring + ((p.overlay || {}).frame_rate_hz ? " · " + p.overlay.frame_rate_hz + " fps" : "")),
+          (c.res || c.dev) && ((c.dev || "any camera") + " " + String(c.res || "").replace("x", "×") + " @ " + (c.capfps || "?") + (c.body ? " · " + c.body : "")),
+          k.cap && ("diag " + (k.diag ? "on" : "off") + " · cap " + k.cap + " s")].filter(Boolean).join("  |  ");
+}
 function physLine(card) {
   const bits = [];
   if (card.p_dist != null) bits.push(card.p_dist + " ft");
@@ -106,13 +122,17 @@ function render() {
       "<b class='warn'> → " + s.nextStep + "</b></p>" +
       "<p class='dim'>card: dring " + ((o.match || {}).dring || "?") + " · tiling " + ((o.match || {}).tiling || 1) +
       " · " + physLine(o.card || {}) + "</p>" +
-      "<a class='go' href='" + consoleUrl(o) + "' target='_blank'>→ open this ticket in the take console</a>";
+      (o.shot ? "<p class='dim'>shot: " + shotLine(o.shot) + "</p>" : "") +
+      (o.checklist && o.checklist.length ? "<p><b>by hand, before the run:</b><br>" + o.checklist.map(c => "\u2610 " + c).join("<br>") + "</p>" : "") +
+      (o.shot ? "<a class='go' href='receive.html?bench=1&ticket=" + encodeURIComponent(o.id) + "' target='_blank'>→ run this ticket in the bench</a> " : "") +
+      (o.card ? "<a class='go' href='" + consoleUrl(o) + "' target='_blank'>→ open this ticket in the take console</a>" : "");
   }
   $("queue").innerHTML = states.map(({ o, s }, i) =>
     "<div class='card" + (s.done ? " done" : "") + "'><b>" + (i + 1) + ". " + o.title + "</b> " +
     "<span class='chip " + (s.twinOk ? "done'>twin ✓" : "todo'>twin") + "</span>" +
     "<span class='chip " + (s.cams >= s.need ? "done" : "todo") + "'>cam " + s.cams + "/" + s.need + "</span>" +
     (s.done ? " <span class='ok'>done</span>" : "") +
+    (o.draft ? " <span class='warn'>draft (results/ticket-" + o.id + ".json — not in the committed queue)</span>" : "") +
     "<br><span class='dim'>" + (o.why || "") + "</span></div>").join("");
   const doneN = states.filter(x => x.s.done).length;
   $("status").textContent = "queue: " + doneN + "/" + states.length + " orders satisfied · logs scanned: " +
@@ -122,7 +142,14 @@ async function scan() {
   if (scanning) return; scanning = true;
   try {
     const r = await fetch("results/", { cache: "no-store" });
-    const names = Array.from((await r.text()).matchAll(/href="(field-[0-9]+\.json)"/g)).map(m => m[1]);
+    const html = await r.text();
+    const names = Array.from(html.matchAll(/href="(field-[0-9]+\.json)"/g)).map(m => m[1]);
+    // drafts saved from a bench (results/ticket-<id>.json) join the queue until one is committed
+    for (const dn of Array.from(html.matchAll(/href="(ticket-[A-Za-z0-9_-]+\.json)"/g)).map(m => m[1])) {
+      if (QUEUE && !QUEUE.orders.some(o => o.src === dn)) {
+        try { const r3 = await fetch("results/" + dn, { cache: "no-store" }); if (r3.ok) { const t = await r3.json(); if (t && t.id && !QUEUE.orders.some(o => o.id === t.id)) { t.draft = true; t.src = dn; QUEUE.orders.push(t); } } } catch (e) {}
+      }
+    }
     for (const n of names) {
       if (n in LOGS) continue;
       LOGS[n] = null;
@@ -151,7 +178,12 @@ async function scan() {
     { name: "matcher accepts the exact fixture", ok: logMatches(fx, fo, "camera") === true },
     { name: "matcher refuses a wrong dring", ok: logMatches(Object.assign({}, fx, { dring: "a42q" }), fo, "camera") === false },
     { name: "matcher refuses out-of-tolerance distance", ok: logMatches(Object.assign({}, fx, { physical: { distance_ft: 9, zoom_x: 5, angle_deg: 0 } }), fo, "camera") === false },
-    { name: "every order computes a state with a next step", ok: QUEUE.orders.every(o => typeof orderState(o).nextStep === "string") }
+    { name: "every order computes a state with a next step", ok: QUEUE.orders.every(o => typeof orderState(o).nextStep === "string") },
+    // bench runs (2026-12-28): a log that names its ticket is that ticket's evidence, camera or twin by the bench's own record
+    { name: "a bench log naming its ticket satisfies the ticket's camera leg", ok: logMatches({ bench: { ticket: "tk1" }, final: { peels: [{ ok: true }] } }, { id: "tk1", bench: true, match: { peel_ok: true } }, "camera") === true },
+    { name: "a bench twin naming its ticket satisfies the twin leg, not the camera leg", ok: logMatches({ bench: { ticket: "tk1", synth: "a42qx" } }, { id: "tk1", bench: true, match: {} }, "synthetic") === true && logMatches({ bench: { ticket: "tk1", synth: "a42qx" } }, { id: "tk1", bench: true, match: {} }, "camera") === false },
+    { name: "a bench log naming another ticket, or a take log, does not satisfy a bench ticket", ok: logMatches({ bench: { ticket: "tk2" } }, { id: "tk1", bench: true, match: {} }, "camera") === false && logMatches(fx, { id: "tk1", bench: true, match: {} }, "camera") === false },
+    { name: "the queue's 20 fps settle ticket carries a shot and a checklist", ok: QUEUE.orders.some(o => o.id === "settle-20fps-a6700" && o.shot && o.shot.plate && o.checklist && o.checklist.length >= 3) }
   ];
   const fails = asserts.filter(a => !a.ok).length;
   fetch("/harness-result?page=orders-selftest", { method: "POST",
