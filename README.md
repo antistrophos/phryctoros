@@ -138,9 +138,7 @@ Diagnostics:
 | `harness/diag.html` | stage-by-stage autopsy of one field clip |
 | `harness/batch-diag.html` | batch autopsy: one row per capture |
 | `harness/elim.html` | liar elimination over an exported store |
-| `harness/pool36.html` | the field36 pooled peel (a historical specimen) |
-| `harness/selfchar.html` | self-characterisation v0: latency and refresh/capture beat (untested on hardware) |
-| `harness/golden.html` | golden-vector manifest scaffolding |
+| [docs/attic.md](docs/attic.md) | what left the harness and when — pages, plate codes, presets, tickets — and the tag that still holds them |
 
 ## Repository layout
 

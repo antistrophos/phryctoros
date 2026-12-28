@@ -16,7 +16,7 @@
 </head>
 <body>
 <h1>optical-carriage — suite page 4: the D-ring / beacon / lease family</h1>
-<p>Suite page 4 — T22e0/i/r/s/t/u/v/w/y/z/f4: the control plane's development home, split from test-v3.html (2026-08-29) so a parked run costs half, the heap stays low, and <code>?only=T22z</code> (comma-list ok) iterates one case without the archaeology in front of it. Filtered runs post to <code>results/v3dring-partial.json</code> and title as PARTIAL — only the unfiltered run certifies. Pages: <a href="test.html">test.html</a> · <a href="test-v3.html">test-v3.html</a> · <a href="test-saddle.html">test-saddle.html</a>.</p>
+<p>Suite page 4 — T22e0/i/r/s/t/u/v/z/var/ov: the control plane's development home, split from test-v3.html (2026-08-29) so a parked run costs half, the heap stays low, and <code>?only=T22z</code> (comma-list ok) iterates one case without the archaeology in front of it. Filtered runs post to <code>results/v3dring-partial.json</code> and title as PARTIAL — only the unfiltered run certifies. Pages: <a href="test.html">test.html</a> · <a href="test-v3.html">test-v3.html</a> · <a href="test-saddle.html">test-saddle.html</a>.</p>
 <div id="status" class="info">loading…</div>
 <div id="log"></div>
 <h3>Summary</h3>
@@ -204,21 +204,21 @@ async function main() {
     };
     // (a) chunked M=4/F=2 mid-loop (cycle = 200 symbols = 400 frames; the
     //     capture is 1.1 cycles and starts past the 16-frame preamble)
-    const A = mk("c42", 500, 50);
+    const A = mk("a42", 500, 50);
     const fA = A.row && A.row.envelopeFields;
     const okA = !!(A.v.ok && A.row && !A.row.error && A.row.alignMethod === "framed" && A.row.framing === "chunked" &&
                    fA && fA.session32 === 0x5EED7A61 && fA.K === 9 && fA.pcrc === 0x7E57 &&
                    A.row.tag === A.expTag.toString(16).padStart(4, "0") && A.row.tagSightings >= 2 && !A.row.folded);
     // (b) chunked M=8/F=2 — the A/B config: 3-bit symbols (cycle 134 symbols
     //     = 268 frames), validator now admits beacon M=8 for the trial
-    const B = mk("c82", 400, 30);
+    const B = mk("a82", 400, 30);
     const fB2 = B.row && B.row.envelopeFields;
     const okB = !!(B.v.ok && B.row && !B.row.error && B.row.framing === "chunked" &&
                    fB2 && fB2.session32 === 0x5EED7A61 && fB2.K === 9);
     // (c) framing auto-detect: a v0-FRAMED emission at the trial M=4/F=2,
     //     decoded by the same receiver (whose profile declares chunked) —
     //     beaconAlign scans both framings, so the declaration is emit-side only
-    const C = mk("c42", 420, 30, "frame");
+    const C = mk("a42", 420, 30, "frame");
     const fC = C.row && C.row.envelopeFields;
     const okC = !!(C.row && !C.row.error && C.row.alignMethod === "framed" && C.row.framing === "frame" &&
                    fC && fC.session32 === 0x5EED7A61);
@@ -412,124 +412,6 @@ async function main() {
   }
   }
 
-  if (caseOn("T22w")) {
-  await tick("T22w: A-inner amplitude re-split trials — the class re-aimed at the tracker…");
-  {
-    // The field said the a-inner ring under-resolves at range; trackPhase
-    // EXCLUDES k=1 from the phase estimate (F5b — centering error rides the
-    // k=1 coefficient), so the default split spends 0.010 of the 0.025 class
-    // on a branch guide. The trial codes re-split the SAME class toward the
-    // harmonics the tracker actually weights, (k·a)².
-    // (a) shapes: both codes keep the class sum at exactly 0.025 and validate.
-    const pR = OC.profile.profileV3(undefined, {});
-    OC.profile.applyDring(pR, "a42r");
-    const sumR = pR.beacon.amplitudes.reduce((s, a) => s + a, 0);
-    const vR = OC.profile.validate(pR);
-    const okR = !!(vR.ok && pR.beacon.placement === "a-inner" && pR.beacon.framing === "chunked" &&
-                   pR.beacon.rotation.M === 4 && pR.beacon.rotation.frames_per_symbol === 2 &&
-                   pR.beacon.harmonics.join(",") === "1,2,3" &&
-                   pR.beacon.amplitudes.join(",") === "0.005,0.005,0.015" &&
-                   Math.abs(sumR - 0.025) < 1e-12);
-    const pX0 = OC.profile.profileV3(undefined, {});
-    OC.profile.applyDring(pX0, "a42x");
-    const sumX = pX0.beacon.amplitudes.reduce((s, a) => s + a, 0);
-    const vX = OC.profile.validate(pX0);
-    const okX = !!(vX.ok && pX0.beacon.placement === "a-inner" && pX0.beacon.harmonics.join(",") === "1,2,3,5" &&
-                   pX0.beacon.phases_deg.length === 4 && Math.abs(sumX - 0.025) < 1e-12);
-    // (b) list hygiene: toggling codes on ONE live profile (the emit select)
-    //     must never carry a previous trial's split forward.
-    const pH = OC.profile.profileV3(undefined, {});
-    OC.profile.applyDring(pH, "a42x");
-    OC.profile.applyDring(pH, "a42");
-    const backA = pH.beacon.harmonics.join(",") === "1,2,3" &&
-                  pH.beacon.amplitudes.join(",") === "0.01,0.008,0.007";
-    OC.profile.applyDring(pH, "f24");
-    const backF = JSON.stringify(pH.beacon) === JSON.stringify(OC.profile.profileV3(undefined, {}).beacon);
-    // (c) a42x optically: k=5 has never ridden the beacon ladder — a 1-up
-    //     mid-loop capture in T22s's shape (identity-only envelope, beacon-only
-    //     decode; payload+beacon coexistence at a-inner is T22t's pin) must
-    //     assemble the chunked envelope through the standard chain. Structure,
-    //     not SNR: synthetic frames are noise-free; the dB claims are the
-    //     FIELD A/B's to earn.
-    const pW = OC.profile.profileV3(undefined, { session32: 0xA42E0001, render: { size_px: 448, scale_px_per_unit: 70 } });
-    OC.profile.applyDring(pW, "a42x");
-    const infoW = { K: 9, len: 17, pcrc: 0x7E57, capability: 1 };
-    const expTagW = (() => { const e = OC.emission.envelopeBytes(pW, infoW); return ((e[18] << 8) | e[19]); })();
-    let seqW = OC.emission.renderSequence(pW, 500, { payloadInfo: infoW });
-    let slW = seqW.frames.slice(50);
-    seqW = null;
-    const rW = OC.pipeline.decodeSequence(slW, pW, { beacon: true });
-    slW = null;
-    const bW = rW.error ? null : rW.emitters[0].annuli.find(a => a.beacon);
-    const fW = bW && bW.envelopeFields;
-    const okW = !!(bW && !bW.error && bW.alignMethod === "framed" && bW.framing === "chunked" &&
-                   fW && fW.session32 === 0xA42E0001 && fW.K === 9 && fW.pcrc === 0x7E57 && fW.tile === 0 &&
-                   bW.tag === expTagW.toString(16).padStart(4, "0"));
-    record("T22w A-inner amplitude re-split: a42r concentrates the 0.025 class k≥2-heavy and a42x climbs the ladder to k=5, both validate at exactly the class sum, toggling codes on one live profile restores the default lists (no stale split rides the emit select), and a42x assembles the chunked envelope through the standard chain",
-      okR && okX && backA && backF && okW,
-      "(a) a42r " + vR.ok + " [" + pR.beacon.amplitudes + "] sum " + sumR.toFixed(3) +
-      " · a42x " + vX.ok + " k[" + pX0.beacon.harmonics + "] [" + pX0.beacon.amplitudes + "] sum " + sumX.toFixed(3) +
-      " · (b) a42x→a42 restores " + backA + ", →f24 byte-identical " + backF +
-      " · (c) a42x optical: " + (bW ? (bW.alignMethod || "?") + "/" + bW.framing + " tag " + bW.tag +
-                    " tile " + (fW && fW.tile) + " sess " + (fW && (fW.session32 >>> 0).toString(16)) +
-                    (bW.error ? " ERR " + bW.error : "") : "no row: " + JSON.stringify(rW.error).slice(0, 80)));
-  }
-  }
-
-  if (caseOn("T22y")) {
-  await tick("T22y: the a42g geometry trial — the ring moves in, the class rises to what the geometry prices…");
-  {
-    // 2026-08-27 (the QR retired emit-side): floor 1.00, quiet_r 0.80 (the
-    // breaker's own outer edge), class 0.075 k3-heavy. Quiet width lands ON
-    // the 0.125 floor, pinch stays at the frozen 0.255 exactly, no data edge
-    // moves. The validator's class bound is now geometry-priced: the frozen
-    // default still prices 0.025 byte-for-byte.
-    const pG = OC.profile.profileV3(undefined, {});
-    OC.profile.applyDring(pG, "a42g");
-    const vG = OC.profile.validate(pG);
-    const sumG = pG.beacon.amplitudes.reduce((s, a) => s + a, 0);
-    const okG = !!(vG.ok && pG.bands[0].lo.fixed === 1.00 && pG.plate.quiet_r === 0.80 &&
-                   pG.beacon.placement === "a-inner" && pG.beacon.rotation.M === 4 &&
-                   pG.beacon.amplitudes.join(",") === "0.012,0.018,0.045" &&
-                   Math.abs(sumG - 0.075) < 1e-12);
-    // one hair over the geometry-priced class refuses
-    const pGo = OC.profile.profileV3(undefined, {});
-    OC.profile.applyDring(pGo, "a42g");
-    pGo.beacon.amplitudes = [0.012, 0.018, 0.046];
-    const vGo = OC.profile.validate(pGo);
-    const okGo = !!(vGo.ok === false && vGo.errors.some(e => /geometry-priced class/.test(e)));
-    // toggle hygiene one level up: a42g → a42 restores the frozen geometry
-    const pH2 = OC.profile.profileV3(undefined, {});
-    OC.profile.applyDring(pH2, "a42g");
-    OC.profile.applyDring(pH2, "a42");
-    const backG = pH2.bands[0].lo.fixed === 1.05 && pH2.plate.quiet_r === 0.90 &&
-                  pH2.beacon.amplitudes.join(",") === "0.01,0.008,0.007";
-    // optical end-to-end at the new geometry: the wider band A and the
-    // 0.045 k3 contour must register, seal, and peel through the standard
-    // chain (T22s's shape: identity-only envelope, beacon-only decode).
-    const pW2 = OC.profile.profileV3(undefined, { session32: 0xA4260001, render: { size_px: 448, scale_px_per_unit: 70 } });
-    OC.profile.applyDring(pW2, "a42g");
-    const infoG = { K: 9, len: 17, pcrc: 0x7E57, capability: 1 };
-    const expTagG = (() => { const e = OC.emission.envelopeBytes(pW2, infoG); return ((e[18] << 8) | e[19]); })();
-    let seqG = OC.emission.renderSequence(pW2, 500, { payloadInfo: infoG });
-    let slG = seqG.frames.slice(50);
-    seqG = null;
-    const rG = OC.pipeline.decodeSequence(slG, pW2, { beacon: true });
-    slG = null;
-    const bG = rG.error ? null : rG.emitters[0].annuli.find(a => a.beacon);
-    const fG = bG && bG.envelopeFields;
-    const okW2 = !!(bG && !bG.error && bG.alignMethod === "framed" && bG.framing === "chunked" &&
-                    fG && fG.session32 === 0xA4260001 && bG.tag === expTagG.toString(16).padStart(4, "0"));
-    record("T22y a42g geometry trial: floor 1.00 / quiet 0.80 / class 0.075 k3-heavy validates with quiet ON the 0.125 floor and pinch at the frozen 0.255, one hair over the geometry-priced class refuses, toggling back to a42 restores the frozen geometry, and the relocated ring seals the chunked envelope through the standard chain",
-      okG && okGo && backG && okW2,
-      "(a) validate " + vG.ok + " floor " + pG.bands[0].lo.fixed + " quiet " + pG.plate.quiet_r + " sum " + sumG.toFixed(3) +
-      " · (b) over-class refused " + okGo +
-      " · (c) a42g→a42 restores " + backG +
-      " · (d) optical: " + (bG ? (bG.alignMethod || "?") + "/" + bG.framing + " tag " + bG.tag +
-                    " sess " + (fG && (fG.session32 >>> 0).toString(16)) + (bG.error ? " ERR " + bG.error : "") : "no row: " + JSON.stringify(rG.error).slice(0, 80)));
-  }
-  }
-
   if (caseOn("T22z")) {
   await tick("T22z: the center revision (a42q) — three-section quadrant center, identity by variant…");
   {
@@ -612,221 +494,6 @@ async function main() {
   }
   }
 
-  if (caseOn("T22f4")) {
-  await tick("T22f4: the v4 geometry dividend (a42v) — floor 0.95, class 0.090, family 4 announced…");
-  {
-    // v4 clause 3 (ruled 2026-08-28): the full step past the a42g bridge.
-    // quiet_r 0.70 = the target rim + its 0.10 moat exactly; floor 0.95;
-    // class 0.090 (both walls carry margin: quiet width 0.160 vs the 0.125
-    // floor, class vs the 0.125 ceiling). The version signal b[1]=4 rides
-    // the envelope — the tag moves, as the content-switch interlock
-    // requires. Geometry past the bridge without the signal REFUSES.
-    const v4over = { countdown: { freeze_s: 0, loop_s: 60 }, plate: { corner_style: "quadrant" } };
-    // (a) validator + wire: a42v validates with the ruled numbers; b[1] = 4;
-    //     the tag differs from a42q's at the same session (family under CRC)
-    const pV4 = OC.profile.profileV3(undefined, Object.assign({ session32: 0xA42F0004, render: { size_px: 448, scale_px_per_unit: 70 } }, v4over));
-    OC.profile.applyDring(pV4, "a42v");
-    const vV4 = OC.profile.validate(pV4);
-    const sumV4 = pV4.beacon.amplitudes.reduce((a, b) => a + b, 0);
-    const infoF = { K: 9, len: 17, pcrc: 0x7E57, capability: 1 };
-    const envV4 = OC.emission.envelopeBytes(pV4, infoF);
-    const pQ4 = OC.profile.profileV3(undefined, Object.assign({ session32: 0xA42F0004 }, v4over));
-    OC.profile.applyDring(pQ4, "a42q");
-    const envQ4 = OC.emission.envelopeBytes(pQ4, infoF);
-    const tagDiffers = ((envV4[18] << 8) | envV4[19]) !== ((envQ4[18] << 8) | envQ4[19]);
-    const okA = !!(vV4.ok && pV4.plate.quiet_r === 0.70 && pV4.bands[0].lo.fixed === 0.95 &&
-                   pV4.plate.center_style === "quadrant3" && Math.abs(sumV4 - 0.090) < 1e-9 &&
-                   pV4.family === 4 && envV4[1] === 4 && envQ4[1] === 3 && tagDiffers);
-    // (b) the family gate: the same geometry WITHOUT the version signal
-    //     refuses; family on a non-quadrant3 plate refuses; the class
-    //     ceiling (0.125) still prices — 0.126 refuses
-    const pNo = OC.profile.profileV3(undefined, v4over);
-    OC.profile.applyDring(pNo, "a42q");
-    pNo.bands[0].lo.fixed = 0.95; pNo.plate.quiet_r = 0.70;   // past the bridge, no signal
-    const vNo = OC.profile.validate(pNo);
-    const pWr = OC.profile.profileV3(undefined, v4over);
-    OC.profile.applyDring(pWr, "a42g");
-    pWr.family = 4;                                            // family on a bullseye-center plate
-    const vWr = OC.profile.validate(pWr);
-    const pOv = OC.profile.profileV3(undefined, v4over);
-    OC.profile.applyDring(pOv, "a42v");
-    pOv.beacon.amplitudes = [0.020, 0.030, 0.076];             // sum 0.126 > the 0.125 ceiling
-    const vOv = OC.profile.validate(pOv);
-    const okB = !!(vNo.ok === false && vNo.errors.some(e => /family-4 version signal/.test(e)) &&
-                   vWr.ok === false && vWr.errors.some(e => /quadrant3/.test(e)) &&
-                   vOv.ok === false && vOv.errors.some(e => /geometry-priced class/.test(e)));
-    // (c) toggle: a42v → a42 restores the frozen plate AND family 3 on the wire
-    const pTg = OC.profile.profileV3(undefined, v4over);
-    OC.profile.applyDring(pTg, "a42v");
-    OC.profile.applyDring(pTg, "a42");
-    const envTg = OC.emission.envelopeBytes(pTg, infoF);
-    const okC = pTg.plate.quiet_r === 0.90 && pTg.bands[0].lo.fixed === 1.05 &&
-                pTg.family === undefined && envTg[1] === 3;
-    // (e) the under-ceiling probe a42u (2026-08-29 field discriminator):
-    //     a42v's plate at a42q's class — sum 0.075, family 4 on the wire
-    const pU = OC.profile.profileV3(undefined, v4over);
-    OC.profile.applyDring(pU, "a42u");
-    const vU = OC.profile.validate(pU);
-    const sumU = pU.beacon.amplitudes.reduce((a, b) => a + b, 0);
-    const envU = OC.emission.envelopeBytes(pU, infoF);
-    const okE = !!(vU.ok && pU.plate.quiet_r === 0.70 && pU.bands[0].lo.fixed === 0.95 &&
-                   pU.plate.center_style === "quadrant3" && Math.abs(sumU - 0.075) < 1e-9 &&
-                   pU.family === 4 && envU[1] === 4);
-    // (d) optical: the chunked envelope seals at the new geometry through
-    //     the standard chain, and FAMILY 4 reads from the air
-    const expTagF = ((envV4[18] << 8) | envV4[19]);
-    let seqF = OC.emission.renderSequence(pV4, 500, { payloadInfo: infoF });
-    let slF = seqF.frames.slice(50);
-    seqF = null;
-    const rF = OC.pipeline.decodeSequence(slF, pV4, { beacon: true });
-    slF = null;
-    const bF = rF.error ? null : rF.emitters[0].annuli.find(a => a.beacon);
-    const fF = bF && bF.envelopeFields;
-    const okD = !!(bF && !bF.error && bF.alignMethod === "framed" && bF.framing === "chunked" &&
-                   fF && fF.session32 === 0xA42F0004 && fF.family === 4 &&
-                   bF.tag === expTagF.toString(16).padStart(4, "0"));
-    record("T22f4 the v4 dividend (a42v): floor 0.95 / quiet 0.70 / class 0.090 validates with margin on both walls and announces family 4 (the tag moves under the CRC), the same geometry without the version signal refuses, the 0.125 ceiling still prices, toggling back restores the frozen plate at family 3, the sealed envelope reads FAMILY 4 off the air, and the under-ceiling probe a42u (the v4 plate at a42q's class 0.075) validates at family 4",
-      okA && okB && okC && okD && okE,
-      "(a) v " + vV4.ok + " quiet " + pV4.plate.quiet_r + " floor " + pV4.bands[0].lo.fixed + " sum " + sumV4.toFixed(3) +
-      " b1 " + envV4[1] + "/" + envQ4[1] + " tagDiff " + tagDiffers +
-      " · (b) no-signal " + (vNo.ok === false) + " wrong-plate " + (vWr.ok === false) + " over-ceiling " + (vOv.ok === false) +
-      " · (c) restores " + okC +
-      " · (d) " + (bF ? (bF.alignMethod || "?") + "/" + bF.framing + " fam " + (fF && fF.family) + " tag " + bF.tag + (bF.error ? " ERR " + bF.error : "") : "no row: " + JSON.stringify(rF.error).slice(0, 60)) +
-      " · (e) a42u v " + vU.ok + " sum " + sumU.toFixed(3) + " b1 " + envU[1]);
-  }
-  }
-
-  if (caseOn("T22kc")) {
-  await tick("T22kc: the k-split rescue A/B — more lobes, each shallower…");
-  {
-    // The a42v/a42u conviction (2026-08-29): relative EXCURSION is the
-    // camera path's enemy — 9.5% a/r fails, 7.5–7.9% works, data edges
-    // live at 4–6%. trackPhase weights phase votes by (k·a)², so the
-    // rescue spends the class upward in k instead of upward in depth,
-    // and drops k=1 entirely (F5b: zero estimation weight; the branch
-    // guide is redundant at beacon speeds and initialAnchor re-anchors
-    // on the k2/k3 coprime pair). a42k = [2,3,5] at the full 0.075
-    // class (+3.6 dB over a42q at unchanged excursion); a42c = the same
-    // shape at Σ 0.050 = 5.0% a/r (a42q's power at ⅔ the excursion).
-    const kcOver = { countdown: { freeze_s: 0, loop_s: 60 }, plate: { corner_style: "quadrant" } };
-    const kPow = p => p.beacon.harmonics.reduce((s, k, j) => k >= 2 ? s + Math.pow(k * p.beacon.amplitudes[j], 2) : s, 0);
-    // (a) shapes: both codes ride a42q's proven plate, no k=1 anywhere,
-    //     sums exact (a42k AT the geometry-priced bound), family stays 3,
-    //     and the (k·a)² arithmetic matches the design claims.
-    const pK = OC.profile.profileV3(undefined, kcOver);
-    OC.profile.applyDring(pK, "a42k");
-    const vK = OC.profile.validate(pK);
-    const sumK = pK.beacon.amplitudes.reduce((a, b) => a + b, 0);
-    const pC = OC.profile.profileV3(undefined, kcOver);
-    OC.profile.applyDring(pC, "a42c");
-    const vC = OC.profile.validate(pC);
-    const sumC = pC.beacon.amplitudes.reduce((a, b) => a + b, 0);
-    const pQk = OC.profile.profileV3(undefined, kcOver);
-    OC.profile.applyDring(pQk, "a42q");
-    const ratioK = kPow(pK) / kPow(pQk), ratioC = kPow(pC) / kPow(pQk);
-    const infoK = { K: 9, len: 17, pcrc: 0x7E57, capability: 1 };
-    const envK = OC.emission.envelopeBytes(pK, infoK);
-    const okA = !!(vK.ok && vC.ok &&
-                   pK.beacon.harmonics.join(",") === "2,3,5" && pC.beacon.harmonics.join(",") === "2,3,5" &&
-                   pK.plate.quiet_r === 0.80 && pK.bands[0].lo.fixed === 1.00 &&
-                   pK.plate.center_style === "quadrant3" &&
-                   Math.abs(sumK - 0.075) < 1e-9 && Math.abs(sumC - 0.050) < 1e-9 &&
-                   ratioK > 2.2 && ratioK < 2.4 && Math.abs(ratioC - 1) < 0.05 &&
-                   pK.family === undefined && envK[1] === 3);
-    // (b) flicker wiring: the report now carries BEACON rows (it iterated
-    //     p.annuli only — the a42x in-band question was structurally
-    //     invisible). k5's NOMINAL 3.75 Hz lands in the 3–60 band; a42q's
-    //     beacon rows appear too (k3 nominal 2.25 below band); the v2
-    //     default (no beacon) gains nothing.
-    const bRowsK = vK.flicker.rows.filter(r => r.annulus === "beacon");
-    const r5 = bRowsK.find(r => r.k === 5);
-    const bRowsQ = OC.profile.validate(pQk).flicker.rows.filter(r => r.annulus === "beacon");
-    const bRowsV2 = OC.profile.validate(OC.profile.defaultProfile()).flicker.rows.filter(r => r.annulus === "beacon");
-    const okB = !!(bRowsK.length === 3 && r5 && r5.f_nominal_hz === 3.75 && r5.in_band_3_60 === true &&
-                   bRowsQ.length === 3 && bRowsQ.find(r => r.k === 3).f_nominal_hz === 2.25 &&
-                   bRowsV2.length === 0);
-    // (c) list hygiene: toggling on ONE live profile restores a42q's lists
-    //     (no stale [2,3,5] rides the emit select), and → f24 byte-identical.
-    const pH2 = OC.profile.profileV3(undefined, kcOver);
-    OC.profile.applyDring(pH2, "a42k");
-    OC.profile.applyDring(pH2, "a42q");
-    const backQ2 = pH2.beacon.harmonics.join(",") === "1,2,3" &&
-                   pH2.beacon.amplitudes.join(",") === "0.012,0.018,0.045";
-    OC.profile.applyDring(pH2, "f24");
-    const backF2 = JSON.stringify(pH2.beacon) === JSON.stringify(OC.profile.profileV3(undefined, {}).beacon);
-    // (d) optically: NO config has ever run the ladder without k=1 — the
-    //     tracker must initial-anchor on the k2/k3 coprime pair, resolve
-    //     k5 on the running estimate, and assemble the chunked envelope
-    //     through the standard chain. Structure, not SNR: synthetic frames
-    //     are noise-free; the dB and ceiling claims are the FIELD A/B's.
-    const pKo = OC.profile.profileV3(undefined, Object.assign({ session32: 0xA42C0005, render: { size_px: 448, scale_px_per_unit: 70 } }, kcOver));
-    OC.profile.applyDring(pKo, "a42k");
-    const envKo = OC.emission.envelopeBytes(pKo, infoK);
-    const expTagK = ((envKo[18] << 8) | envKo[19]);
-    let seqK = OC.emission.renderSequence(pKo, 500, { payloadInfo: infoK });
-    let slK = seqK.frames.slice(50);
-    seqK = null;
-    const rK = OC.pipeline.decodeSequence(slK, pKo, { beacon: true });
-    slK = null;
-    const bK = rK.error ? null : rK.emitters[0].annuli.find(a => a.beacon);
-    const fK = bK && bK.envelopeFields;
-    const okD = !!(bK && !bK.error && bK.alignMethod === "framed" && bK.framing === "chunked" &&
-                   fK && fK.session32 === 0xA42C0005 && fK.K === 9 && fK.pcrc === 0x7E57 &&
-                   bK.tag === expTagK.toString(16).padStart(4, "0"));
-    // (e) THE ANCHOR GATE (2026-08-30, the first camera A/B's lesson): the
-    //     unconditional per-frame pair anchor mis-branched in BURSTS on real
-    //     photons — carriers 0.60–1.03×, tag chunks passing between glitches,
-    //     cold framing never landing (three takes, both codes). The gate
-    //     trusts the pair only when it agrees with itself (err ≤ 0.30 rad vs
-    //     the (2,3) pair's ~π/3 wrong-branch floor) AND lands inside the
-    //     constellation's deviation cap of the prediction; rejected frames
-    //     coast and the votes still correct. Pure-machine pin: a k1-free
-    //     series at the beacon's own constellation (M=4/F=2 — the 90°/frame
-    //     symbol-2 steps that bit lap 1) with 20% of frames carrying a
-    //     garbaged k2 arg (the anchor's own first rung) must hold absolute
-    //     phase on the clean frames AND advance at carrier ≈ 1.0 — the
-    //     anti-under-run assertion.
-    const annG = { boundary: { harmonics: [2, 3, 5], amplitudes: [0.015, 0.02, 0.04], phases_deg: [0, 45, 90] },
-                   rotation: { nominal_hz: 0.75, rate_tier_fps: 30, M: 4, gray: true, frames_per_symbol: 2, seed: 7 } };
-    const profG = { frame_rate_hz: 30 };
-    const TAU_ = Math.PI * 2;
-    const wrapG = x => { x = x % TAU_; if (x > Math.PI) x -= TAU_; if (x <= -Math.PI) x += TAU_; return x; };
-    const NG = 240;
-    const symsG = OC.prng.symbolStream(7, NG, 4);
-    const psisG = [0, Math.PI / 4, Math.PI / 2];
-    let phiT = 0;
-    const truePhi = new Float64Array(NG), seriesG = [];
-    for (let fg = 0; fg < NG; fg++) {
-      truePhi[fg] = phiT;
-      const magG = {}, argG = {};
-      [2, 3, 5].forEach((k, j) => { magG[k] = annG.boundary.amplitudes[j]; argG[k] = psisG[j] - k * phiT; });
-      if (fg % 5 === 3) argG[2] += Math.PI;   // a mis-read k2 — the pair's own first rung
-      seriesG.push({ f: fg, spec: { mag: magG, arg: argG } });
-      phiT += TAU_ * 0.75 / 30 + wrapG(symsG[Math.floor(fg / 2)] * TAU_ / 4) / 2;
-    }
-    const trkG = OC.separate.trackPhase(seriesG, annG, profG);
-    let okNG = 0, cleanNG = 0;
-    for (let fg = 10; fg < NG; fg++) {
-      if (fg % 5 === 3) continue;
-      cleanNG++;
-      if (Math.abs(wrapG(trkG.phi[fg] - truePhi[fg])) < 0.15) okNG++;
-    }
-    const advG = (trkG.phi[NG - 1] - trkG.phi[10]) / (truePhi[NG - 1] - truePhi[10]);
-    const okE2 = okNG / cleanNG >= 0.95 && advG > 0.97 && advG < 1.03;
-    record("T22kc the k-split rescue: a42k [2,3,5] no-k1 at the full 0.075 class and a42c at Σ 0.050 both validate on a42q's plate with the claimed (k·a)² arithmetic, the flicker report now carries beacon rows (k5 nominal 3.75 Hz flagged in-band; v2 unchanged), toggling restores a42q's lists then f24 byte-identical, the k1-free ladder assembles the chunked envelope optically through the standard chain, and the GATED pair anchor holds carrier ≈ 1.0 through 20% garbaged-k2 frames (the camera burst pin)",
-      okA && okB && backQ2 && backF2 && okD && okE2,
-      "(a) a42k v " + vK.ok + " [" + pK.beacon.amplitudes + "] sum " + sumK.toFixed(3) + " ×" + ratioK.toFixed(2) +
-      " · a42c v " + vC.ok + " [" + pC.beacon.amplitudes + "] sum " + sumC.toFixed(3) + " ×" + ratioC.toFixed(2) +
-      " · (b) beacon rows " + bRowsK.length + "/" + bRowsQ.length + "/v2:" + bRowsV2.length +
-      " k5 " + (r5 ? r5.f_nominal_hz + "Hz band " + r5.in_band_3_60 : "MISSING") +
-      " · (c) →a42q restores " + backQ2 + ", →f24 byte-identical " + backF2 +
-      " · (d) " + (bK ? (bK.alignMethod || "?") + "/" + bK.framing + " tag " + bK.tag +
-                    " sess " + (fK && (fK.session32 >>> 0).toString(16)) + (bK.error ? " ERR " + bK.error : "")
-                  : "no row: " + JSON.stringify(rK.error).slice(0, 60)) +
-      " · (e) gate: clean-frame hold " + okNG + "/" + cleanNG + ", advance ×" + advG.toFixed(3));
-  }
-  }
-
   if (caseOn("T22var")) {
   await tick("T22var: the array experiment rig — per-tile D-ring variants…");
   {
@@ -857,12 +524,12 @@ async function main() {
       OC.profile.applyDringVariants(p2, codes);
       return OC.profile.validate(p2);
     };
-    const vGeo = mkV(["a42q", "a42v"]);
+    const vGeo = mkV(["a42q", "a42"]);   // a42's bullseye centre against a42q's target: one plate, two geometries
     const vClk = mkV(["a42q", "a44q"]);
     const vUnk = mkV(["a42q", "zzz9"]);
     const pLen = OC.profile.profileV3(undefined, Object.assign({ tiling: 2 }, vOver));
     OC.profile.applyDringVariants(pLen, ["a42q", "a42k"]);
-    pLen.beacon_variants = ["a42q", "a42k", "a42c"];
+    pLen.beacon_variants = ["a42q", "a42k", "a42"];
     const vLen = OC.profile.validate(pLen);
     const okB = vGeo.ok === false && vClk.ok === false && vUnk.ok === false && vLen.ok === false;
     // (c) optically (T22t(b)'s shape): tile 0 emits a42q's ladder, tile 1

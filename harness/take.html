@@ -38,15 +38,9 @@ the emitter page arms itself and waits for Start (F1).</p>
   <label>D-ring <select id="t_dring">
     <option value="a42q">a42q — center revision (the working config)</option>
     <option value="a42k">a42k — k-split rescue [2,3,5] @ 0.075</option>
-    <option value="a42c">a42c — k-split rescue circular end @ 0.050</option>
-    <option value="a42u">a42u — under-ceiling probe (v4 plate @ 0.075)</option>
-    <option value="a42v">a42v — v4 dividend (class 0.090, family 4)</option>
     <option value="a44q">a44q — a42q @ F=4 (rate lever)</option>
     <option value="a42qx">a42qx — a42q keyed TL (full roll, handedness)</option>
     <option value="a44qx">a44qx — a44q keyed TL</option>
-    <option value="a42g">a42g — geometry trial</option>
-    <option value="a42r">a42r — amp re-split</option>
-    <option value="a42x">a42x — k5 ladder (timid)</option>
     <option value="a42">a42 — plain A-inner</option>
     <option value="a82">a82 — M=8/F=2</option>
     <option value="f24">f24 — v0 breaker beacon</option>
@@ -55,11 +49,9 @@ the emitter page arms itself and waits for Start (F1).</p>
   <label>tiling <select id="t_tiling"><option value="1">1-up</option><option value="2">2-up (A/B)</option><option value="6">6-up (sweep)</option></select></label>
   <label id="t_abWrap" style="display:none">B tile <select id="t_dring2">
     <option value="">— same code —</option>
-    <option value="a42q">a42q</option><option value="a42k">a42k</option><option value="a42c">a42c</option>
-    <option value="a42u">a42u</option><option value="a42v">a42v</option><option value="a42g">a42g</option>
-    <option value="a42r">a42r</option><option value="a42x">a42x</option><option value="a42">a42</option>
+    <option value="a42q">a42q</option><option value="a42k">a42k</option><option value="a42">a42</option>
   </select></label>
-  <label id="t_listWrap" style="display:none">codes (one per tile, comma) <input id="t_list" style="width:24rem" placeholder="a42q,a42k,a42c,a42r,a42x,a42g"></label>
+  <label id="t_listWrap" style="display:none">codes (one per tile, comma) <input id="t_list" style="width:24rem" placeholder="a42q,a42k,a42q,a42k,a42q,a42k"></label>
   <label>loop <input id="t_loop" type="number" value="180" min="30"> s</label>
   <label>window <input id="t_minwin" type="number" placeholder="8" style="width:3.5rem">–<input id="t_maxwin" type="number" placeholder="12" style="width:3.5rem"> s <span class="dim">(optional; arrays run at the defaults since the beacon streams)</span></label>
   <label><input id="t_quad" type="checkbox" checked> quadrant corners</label>
@@ -199,20 +191,20 @@ $("goIngest").onclick = () => { refresh(); window.open(urls().ingest, "_blank");
 (function () {
   const q = new URLSearchParams(location.search);
   if (!q.get("selftest")) return;
-  $("t_dring").value = "a42k"; $("t_prof").value = "v3"; $("t_loop").value = "180";
+  $("t_dring").value = "a42qx"; $("t_prof").value = "v3"; $("t_loop").value = "180";
   $("t_quad").checked = true; $("t_freeze").checked = false; $("t_id").value = "T-SELFTEST-01";
   $("p_dist").value = "13"; $("p_angle").value = "0"; $("p_zoom").value = "10"; $("p_mount").value = "tripod";
   refresh();
-  const want = "oc1 prof=v3 payload=1 tiling=1 quad=1 qrp=0 dring=a42k loop=180 freeze=0 capfps=60";
+  const want = "oc1 prof=v3 payload=1 tiling=1 quad=1 qrp=0 dring=a42qx loop=180 freeze=0 capfps=60";
   const u = urls();
   // the array rig: the 2-up A/B card builds a comma list + tiling=2
   $("t_tiling").value = "2"; $("t_dring").value = "a42q"; $("t_dring2").value = "a42k"; refresh();
   const want2 = "oc1 prof=v3 payload=1 tiling=2 quad=1 qrp=0 dring=a42q,a42k loop=180 freeze=0 capfps=60";
   const c2 = canonical(), u2 = urls();
-  $("t_tiling").value = "1"; $("t_dring").value = "a42k"; refresh();
+  $("t_tiling").value = "1"; $("t_dring").value = "a42qx"; refresh();
   const asserts = [
     { name: "canonical string matches the emit-side shape exactly", ok: canonical() === want },
-    { name: "twin URL carries synth+loop+take, no phys", ok: /synth=a42k/.test(u.twin) && /take=T-SELFTEST-01/.test(u.twin) && !/phys=/.test(u.twin) },
+    { name: "twin URL carries synth+loop+take, no phys", ok: /synth=a42qx/.test(u.twin) && /take=T-SELFTEST-01/.test(u.twin) && !/phys=/.test(u.twin) },
     { name: "emit URL carries the encoded canonical string + msg + take", ok: u.emit.indexOf("settings=" + encodeURIComponent(want)) >= 0 && /take=T-SELFTEST-01/.test(u.emit) },
     { name: "ingest URL carries settings + take + physicals JSON", ok: u.ingest.indexOf("settings=" + encodeURIComponent(want)) >= 0 && /phys=/.test(u.ingest) && decodeURIComponent(u.ingest).indexOf('"distance_ft":13') >= 0 },
     { name: "2-up A/B card: canonical carries tiling=2 + the comma list", ok: c2 === want2 },

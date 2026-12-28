@@ -681,29 +681,23 @@
     return { ok: errors.length === 0, errors: errors, warnings: warnings, flicker: flicker };
   }
 
-  /* D-ring ruling-2 trial configs (2026-08-23). code: "f24" = v0 frame at
-     M=2/F=4 (the frozen v3 default), "c42" = chunked M=4/F=2 (the primary
-     trial: tag 1.07 s, envelope 13.3 s), "c82" = chunked M=8/F=2 (the A/B:
-     tag 0.71 s, SNR-risky at the 0.010 amplitude — the filming session
-     decides). Amplitude re-split trials (2026-08-24 — the a-inner ring
-     under-resolves at range): trackPhase EXCLUDES k=1 from the phase
-     estimate (F5b: centering error rides the k=1 coefficient), so the
-     default split spends 0.010 of the 0.025 class on a branch guide. Both
-     trials keep the class sum at exactly 0.025 (no validator change):
-     "a42r" re-splits within [1,2,3] → k≥2 estimation power Σ(k·a)² ×3.0
-     (+4.8 dB); "a42x" extends the ladder to [1,2,3,5] → ×5.6 (+7.5 dB),
-     k=5 riding the ascending-k branch resolution the way the data rings
-     already run k=13, same ~1.3u spatial wavelength. Framing is
-     auto-detected on receive, so framing only has to be right on the EMIT
-     side; the receive/batch selects exist for the beacon's M/F — and the
-     amplitude lists, which the carrier gate and tracker weights DO need.
-     Every branch resets the beacon lists so toggling codes on a live
-     profile never carries a previous trial's split. Mutates and returns
-     the profile; anything unrecognised restores the default. */
+  /* The D-ring codes. "f24" (the default and the else) is the frozen v3 beacon on
+     the breaker pair at M=2/F=4. The chunked family rides band A's inner
+     boundary on every tile: a42 (M=4/F=2) and a82 (M=8/F=2) are its bases,
+     a42q/a44q add the three-section centre target at F=2/F=4, a42qx/a44qx key
+     the upper-left mark, and a42k is the array rig's one surviving variant
+     ([2,3,5] without k=1). Framing is auto-detected on receive, so framing has
+     to be right on the EMIT side only; the receive selects exist for the
+     beacon's M/F and the amplitude lists the carrier gate and tracker weights
+     need. Every branch resets the beacon lists and the geometry first, so
+     toggling codes on a live profile never carries a previous code's values.
+     Mutates and returns the profile; anything unrecognised restores the
+     default. The trials retired on 2026-12-28 (c42, c82, a42r, a42x, a42g,
+     a42v, a42u, a42c) are described in docs/attic.md; the tag attic-2026-12-28
+     still holds their code. */
   // Every chunked D-ring code applyDring recognizes (f24 is the default/else).
   // The validator's variant checks read this so a future code auto-qualifies.
-  var DRING_CHUNKED = ["c42", "c82", "a42", "a82", "a42r", "a42x", "a42g", "a42q", "a44q",
-                       "a42v", "a42u", "a42k", "a42c", "a42qx", "a44qx"];
+  var DRING_CHUNKED = ["a42", "a82", "a42q", "a44q", "a42k", "a42qx", "a44qx"];
 
   function applyDring(p, code) {
     if (!p || !p.beacon) return p;
@@ -720,32 +714,15 @@
     delete p.beacon_variants;   // the stale-trap rule: no prior variant map rides a toggle
     if (DRING_CHUNKED.indexOf(code) >= 0) {
       p.beacon.framing = "chunked";
-      p.beacon.rotation.M = (code === "c82" || code === "a82") ? 8 : 4;
+      p.beacon.rotation.M = code === "a82" ? 8 : 4;
       p.beacon.rotation.gray = true;
       p.beacon.rotation.frames_per_symbol = 2;
-      // a42/a82/a42r/a42x — D-ring ruling 1b: the control ring RELOCATES to band
+      // a42/a82 — D-ring ruling 1b: the control ring RELOCATES to band
       // A's inner boundary on every tile (per-tile envelopes, announced
       // identity); the breaker renders static and stays the derived-identity
       // degrade rung.
-      if (code === "c42" || code === "c82") delete p.beacon.placement;
-      else p.beacon.placement = "a-inner";
-      if (code === "a42r") {
-        p.beacon.amplitudes = [0.005, 0.005, 0.015];
-      } else if (code === "a42x") {
-        p.beacon.harmonics = [1, 2, 3, 5];
-        p.beacon.amplitudes = [0.004, 0.004, 0.005, 0.012];
-        p.beacon.phases_deg = [0, 45, 90, 135];
-      } else if (code === "a42g") {
-        // THE GEOMETRY TRIAL (2026-08-27; the QR retired emit-side, freeze-0
-        // era): the ring moves IN and the class rises to what the geometry
-        // prices — quiet_r 0.80 (the breaker's own outer edge; containment
-        // holds exactly), floor 1.00, class 0.075 split k3-heavy per F5b.
-        // Quiet width lands ON the 0.125 floor and band A's pinch stays at
-        // the frozen 0.255 exactly; no data edge moves, ledgers survive.
-        p.bands[0].lo.fixed = 1.00;
-        p.plate.quiet_r = 0.80;
-        p.beacon.amplitudes = [0.012, 0.018, 0.045];
-      } else if (code === "a42q" || code === "a44q" || code === "a42qx" || code === "a44qx") {
+      p.beacon.placement = "a-inner";   // every chunked code since c42/c82 retired (2026-12-28)
+      if (code === "a42q" || code === "a44q" || code === "a42qx" || code === "a44qx") {
         // THE CENTER REVISION (v4 clause 2′, practitioner's proposal): a42g's
         // proven geometry + the three-section quadrant center — bullseye and
         // breaker retire into the target, the designated tile carries the
@@ -771,40 +748,7 @@
         // marks — one mark an eighth off passes the φ2 gate — but with the
         // quarter turn nearest upright and no handedness (T24i).
         if (code === "a42qx" || code === "a44qx") p.plate.corners.key = "TL";
-      } else if (code === "a42v") {
-        // Contract technical/phryctoros-v4-contract.md (the edition, folded
-        // 2026-08-29; the draft chain is superseded).
-        // THE v4 GEOMETRY DIVIDEND (v4 clause 3, ruled 2026-08-28): the full
-        // step past the a42g bridge — quiet_r 0.70 (the target rim + its
-        // 0.10 moat exactly), floor 0.95, class 0.090 = a42q's k3-heavy
-        // split scaled 1.2×. Both walls carry margin for the first time
-        // (quiet width 0.160 vs the 0.125 floor, class 0.090 vs the 0.125
-        // ceiling). Announces family 4 — b[1], the version signal — so the
-        // tag moves, as the content-switch interlock requires. The DEFAULT
-        // emission stays a42q until one clean 0.090 take + the flicker
-        // report pass (the ruling's own gate).
-        p.bands[0].lo.fixed = 0.95;
-        p.plate.quiet_r = 0.70;
-        p.plate.center_style = "quadrant3";
-        p.beacon.amplitudes = [0.014, 0.022, 0.054];
-        p.family = 4;
-      } else if (code === "a42u") {
-        // THE UNDER-CEILING PROBE (2026-08-29, the a42v field verdict's
-        // discriminator): a42v's PLATE (floor 0.95, quiet 0.70, quadrant3,
-        // family 4) at a42q's CLASS — [0.012, 0.018, 0.045], sum 0.075,
-        // 7.9% of the ring's radius. The webm-export loopback runs a42v
-        // clean (bind w3, tag held, peel w8), so the camera path is the
-        // fault's home; a42q's 7.5% a/r passed that camera repeatedly and
-        // a42v's 9.5% failed it wholesale. One variable now separates
-        // amplitude from position: if a42u locks in the field, the
-        // relative-modulation ceiling is convicted between 7.5% and 9.5%;
-        // if it also fails, the new radius/moat is the suspect instead.
-        p.bands[0].lo.fixed = 0.95;
-        p.plate.quiet_r = 0.70;
-        p.plate.center_style = "quadrant3";
-        p.beacon.amplitudes = [0.012, 0.018, 0.045];
-        p.family = 4;
-      } else if (code === "a42k" || code === "a42c") {
+      } else if (code === "a42k") {
         // THE k-SPLIT RESCUE A/B (2026-08-30, the practitioner's "more
         // lobes / more circular" probe): the a42v/a42u conviction says
         // relative EXCURSION is the camera path's enemy, and trackPhase
@@ -819,9 +763,7 @@
         // come from the settings string's dring code, as for every trial.
         //   a42k: [2,3,5] at the full 0.075 class — Σ(k·a)² ×2.28 over
         //         a42q (+3.6 dB) at UNCHANGED excursion.
-        //   a42c: the same shape scaled to Σ 0.050 (5.0% of the ring
-        //         radius — data-edge territory): a42q's estimation power
-        //         at two-thirds the excursion, the "more circular" end.
+        //   a42c (retired 2026-12-28, docs/attic.md): the same shape at Σ 0.050.
         // k=5's NOMINAL temporal frequency 3.75 Hz enters the 3–60 Hz
         // band (k3 sat below it at 2.25) — flicker.report now carries
         // beacon rows (wired with this change) so the field session logs
@@ -831,7 +773,7 @@
         p.plate.center_style = "quadrant3";
         p.beacon.harmonics = [2, 3, 5];
         p.beacon.phases_deg = [0, 45, 90];
-        p.beacon.amplitudes = code === "a42k" ? [0.015, 0.020, 0.040] : [0.010, 0.013, 0.027];
+        p.beacon.amplitudes = [0.015, 0.020, 0.040];
       }
     } else {
       delete p.beacon.framing;

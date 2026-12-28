@@ -69,8 +69,6 @@
       <option value="15">15 fps — v2 (the banker; film at 30 fps)</option>
       <option value="v3">30 fps — v3.1 resilient (paced is the standard: per-ring F 2/3/4/4, M 4/8/16/16; film at 60 fps)</option>
       <option value="v3hr">30 fps — v3.1 high-rate (paced; M=32 close-range preset, 48-bit droplets; film at 60 fps)</option>
-      <option value="v3f">30 fps — V3 FLAT (legacy: flat F 4/4/4/4 — only for re-emitting pre-ruling scenes)</option>
-      <option value="v3c">30 fps — V3 CLASSIC ladder (legacy: base outermost — for re-emitting pre-2026-08-21 scenes)</option>
     </select></label>
     <label style="margin-left:.8rem">tiling <select id="tileSel">
       <option value="1">1-up</option>
@@ -82,20 +80,12 @@
     <label><input id="quadChk" type="checkbox"> <b>v3.1: quadrant corner targets</b> (v3.1 amendment 2 — saddle registration)</label>
     <label style="margin-left:.8rem">D-ring <select id="dringSel">
       <option value="f24">f24 — v0 frame, M=2/F=4 @ breaker (envelope 24.5 s)</option>
-      <option value="c42">c42 — chunked M=4/F=2 @ breaker (D-ring ruling-2 trial: tag 1.07 s, envelope 13.3 s)</option>
-      <option value="c82">c82 — chunked M=8/F=2 @ breaker (the A/B: tag 0.71 s — SNR-risky at 0.010 amp)</option>
       <option value="a42">a42 — THE D-RING: chunked M=4/F=2 @ A-inner, per tile (D-ring ruling 1b — breaker goes static)</option>
-      <option value="a42r">a42r — A-inner amp re-split, k≥2-heavy [.005 .005 .015], sum 0.025 (+4.8 dB estimate)</option>
-      <option value="a42x">a42x — A-inner amp ladder-climb, k=[1,2,3,5] w/ k5 0.012, sum 0.025 (+7.5 dB estimate)</option>
-      <option value="a42g">a42g — THE GEOMETRY TRIAL: floor 1.00, quiet 0.80, class 0.075 k3-heavy (+14.5 dB estimate)</option>
       <option value="a42q">a42q — THE CENTER REVISION: a42g + 3-section quadrant center, variant = identity (freeze must be OFF)</option>
       <option value="a44q">a44q — a42q at F=4: tag ~2.7 s, +3 dB/symbol at half rate (the rate lever; freeze OFF)</option>
       <option value="a42qx">a42qx — a42q KEYED: the upper-left corner mark turned an eighth, its dark lobes along the plate's horizontal (full roll + handedness at the receiver; set the receiver to a42qx too)</option>
       <option value="a44qx">a44qx — a44q KEYED: the same key at F=4</option>
-      <option value="a42v">a42v — THE v4 DIVIDEND: floor 0.95, quiet 0.70, class 0.090; announces family 4 (freeze OFF)</option>
-      <option value="a42u">a42u — UNDER-CEILING PROBE: a42v's plate at a42q's class 0.075 (the field A/B vs a42v; freeze OFF)</option>
       <option value="a42k">a42k — k-SPLIT RESCUE: [2,3,5] no-k1 at the full 0.075 class (+3.6 dB over a42q; freeze OFF)</option>
-      <option value="a42c">a42c — k-SPLIT RESCUE, circular end: [2,3,5] at Σ 0.050 = 5.0% a/r (a42q's SNR, ⅔ excursion; freeze OFF)</option>
       <option value="a82">a82 — D-ring @ A-inner, M=8/F=2 (1b + the rate A/B)</option>
     </select></label>
   </p>
@@ -136,8 +126,6 @@ $("rateSel").onchange = () => {
   // alias in profileV3). v3f = the explicit flat legacy opt-out.
   profile = (v === "v3" || v === "v3i" || v === "v3p") ? OC.profile.profileV3()   // v3i = legacy alias, same ladder
     : (v === "v3hr" || v === "v3hrp") ? OC.profile.profileV3("high-rate")
-    : v === "v3f" ? OC.profile.profileV3("flat")
-    : v === "v3c" ? OC.profile.profileV3("classic")
     : OC.profile.defaultProfile();   // "15" — the v2 rate variants were pruned 2026-08-21
   $("profileTxt").value = JSON.stringify(profile, null, 2);
 };
@@ -1111,8 +1099,7 @@ function ocCarouselInfo() {
 function ocRefreshMode() {
   const rate = $("rateSel").value, pay = $("payloadChk").checked;
   const names = { "15": "v2 @15 fps", "v3": "v3.1 resilient (paced)",
-                  "v3hr": "v3.1 high-rate (paced)", "v3i": "v3.1 resilient (paced)", "v3c": "V3 CLASSIC ladder (legacy)",
-                  "v3f": "V3 FLAT (legacy)",
+                  "v3hr": "v3.1 high-rate (paced)", "v3i": "v3.1 resilient (paced)",
                   "v3p": "v3.1 resilient (paced)", "v3hrp": "v3.1 high-rate (paced)" };
   const bits = [names[rate] || rate,
     pay ? "PAYLOAD" : "REFERENCE (no content!)",
@@ -1121,17 +1108,12 @@ function ocRefreshMode() {
   const dr = $("dringSel") ? $("dringSel").value : "f24";
   if (dr !== "f24") bits.push("D-ring " +
     (dr === "a42" ? "A-INNER chunked M=4/F=2 (1b)" : dr === "a82" ? "A-INNER chunked M=8/F=2 (1b+A/B)" :
-     dr === "a42r" ? "A-INNER re-split k≥2-heavy (amp trial)" : dr === "a42x" ? "A-INNER k5 ladder (amp trial)" :
-     dr === "a42g" ? "A-INNER GEOMETRY TRIAL floor 1.00 class 0.075" :
      dr === "a42q" ? "A-INNER CENTER REVISION quadrant3 + variant identity" :
      dr === "a44q" ? "A-INNER CENTER REVISION @ F=4 (rate lever)" :
      dr === "a42qx" ? "A-INNER CENTER REVISION, KEYED TL (full roll + handedness)" :
      dr === "a44qx" ? "A-INNER CENTER REVISION @ F=4, KEYED TL" :
-     dr === "a42v" ? "A-INNER v4 DIVIDEND floor 0.95 class 0.090 — FAMILY 4 on the wire" :
-     dr === "a42u" ? "A-INNER UNDER-CEILING PROBE: v4 plate @ class 0.075 — FAMILY 4 on the wire" :
      dr === "a42k" ? "A-INNER k-SPLIT RESCUE [2,3,5] no-k1 @ class 0.075 (+3.6 dB)" :
-     dr === "a42c" ? "A-INNER k-SPLIT RESCUE circular end [2,3,5] @ Σ 0.050 (5.0% a/r)" :
-     dr === "c82" ? "chunked M=8/F=2 (A/B)" : "chunked M=4/F=2 (trial)"));
+     "chunked (" + dr + ")"));
   bits.push("film at " + (rate === "15" ? "30" : "60") + " fps");
   const el = $("modeSummary");
   el.textContent = bits.join("  ·  ") +
@@ -1175,7 +1157,11 @@ ocRefreshMode();
 function ocArmFromSettings(s, msg) {
   const kv = {};
   String(s || "").split(/\s+/).forEach(t => { const m = t.match(/^([a-z_]+)=(.*)$/i); if (m) kv[m[1]] = m[2]; });
-  if (kv.prof) { $("rateSel").value = kv.prof; if ($("rateSel").onchange) $("rateSel").onchange(); }
+  if (kv.prof) {
+    // the flat and classic presets left the page 2026-12-28 (docs/attic.md): their strings arm the paced standard
+    const legacy = { v3f: "v3", v3c: "v3", v3hrf: "v3hr" };
+    $("rateSel").value = legacy[kv.prof] || kv.prof; if ($("rateSel").onchange) $("rateSel").onchange();
+  }
   if (kv.payload != null) $("payloadChk").checked = kv.payload === "1";
   if (kv.tiling) $("tileSel").value = kv.tiling;
   if (kv.quad != null) $("quadChk").checked = kv.quad === "1";

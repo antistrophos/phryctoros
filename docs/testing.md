@@ -16,7 +16,7 @@ assertions can fail.
 | `test.html` | `v2.json` | the v2 core: registration, the degradation ladder, the tear defense, payload framing, rate variants, the TH harvest family (the phase ledger TH12, elimination by lock group TH13) | 59 | ~4 min |
 | `test-v3.html` | `v3.json` | conic correction (T21), the v3 emitter and decoder core (T22), tiling (T23) | 31 | ~8 min |
 | `test-saddle.html` | `saddle.json` | quadrant marks, saddle registration, the 30° and 45° tilt referees, the tracker, the three-marks-and-centre lock, the keyed corner and the centre as a fifth point (T24) | 10 | ~2 min |
-| `test-v3-dring.html` | `v3dring.json` | the beacon, chunked framing, the rotor, the lease, per-tile variants, the overlay (T22e0 … T22ov) | 14 | ~15–20 min |
+| `test-v3-dring.html` | `v3dring.json` | the beacon, chunked framing, the rotor, the lease, per-tile variants, the overlay (T22e0 … T22ov; the retired trials' cases left with their codes, 2026-12-28) | 10 | ~10 min |
 | `test-track.html` | `track.json` | the continuous receiver: the track, conviction, the coalition peel, the committed specimen, streams, lease pricing, the scheduler, sources, the partial lock, the keyed plate and its mirrored capture through the pipeline, the frame clock on an emulated camera and its walk on a crafted sequence (TR1–TR17) | 17 | ~2–3 min |
 
 Case counts are as of the last certification (2026-12-25); the pages are the
@@ -83,11 +83,11 @@ is how the continuous receiver's three phases were certified. The references:
 
 | twin | windows (start–end s: droplets added, seeks) | content key | notes |
 |---|---|---|---|
-| `?synth=a42k&loop=180` | 0–10: 44, 300 · 9.2–17.3: 36, 244 · 16.5–24.7: 37, 245 · 23.9–32.1: 37, 246 | `24:105:210:142` | binds in window 2 |
-| `?synth=a42c&loop=180&msg=…` (below) | the same four windows | `24:93:185:4e12` | binds in window 2 |
+| `?synth=a42qx&loop=180` | to be baselined on the keyed plate (the a42k reference of 2026-09-03 left with its code, 2026-12-28) | — | — |
+| `?synth=a42qx&loop=180&msg=…` (below) | to be baselined (the a42c reference left with its code) | — | — |
 | `?synth=a42q,a42k&loop=180` | 0–10: 88 · 9.2–17.3: 72 · 16.5–24.7: 74 | `24:105:210:142` | both tiles bind in window 2 (tags `bb59`, `8868`); 105/105 blocks |
 
-The a42c reference message contains the bytes `0x1C` and `0x1D`; its `msg` is:
+The second reference message contains the bytes `0x1C` and `0x1D`; its `msg` is:
 
 ```
 The%20electric%20light%20escapes%20attention%20as%20a%20communication%20medium%20just%20because%20it%20has%20no%20%1Ccontent.%1D%20And%20this%20makes%20it%20an%20invaluable%20instance%20of%20how%20people%20fail%20to%20study%20media%20at%20all.
@@ -111,7 +111,7 @@ assertions to the clean four; all seven must pass.
 
 ### The live twin
 
-`?synth=a42k&loop=60&live=1` gates the synthetic frames on the wall clock, so
+`?synth=a42qx&loop=60&live=1` gates the synthetic frames on the wall clock, so
 the scheduler must wait for frames the way it waits for a camera, and forgets
 frames older than 30 s the way the camera path's ring buffer does. It adds
 three assertions: the source and the scheduler ran live, the driver waited at
