@@ -151,11 +151,91 @@ function ocApplyDring(p) {
     return OC.profile.applyDringVariants(p, window.ocDringVariants);
   return OC.profile.applyDring(p, $("dringSel") ? $("dringSel").value : "f24");
 }
-let running = false, schedules = null, loopFrames = 0, t0 = 0, lastF = -1, fidCanvas = null;
+let running = false, schedules = null, loopFrames = 0, lastF = -1, fidCanvas = null;
 let drawn = 0, fpsWindow = [], ticker = null;
+/* THE FRAME PACER (2026-12-27). The emission used to advance its frame index
+   on the wall clock — floor((now − t0)·fps) — from two drivers at once: the
+   rAF chain and a 33 ms timer. Whichever fired first after a frame boundary
+   drew the next frame, so a boundary reached the screen a refresh EARLY when
+   the timer won the sliver before the next vsync and a refresh LATE when the
+   browser missed one; after a stall the overdue frames flushed within one
+   presentation interval and the display showed only the last. On the 1/250
+   bench (bench-20261227164549) one frame in six was on the glass for one
+   refresh or less in EVERY trial, and one in forty not at all — frames a
+   60 fps camera's looks cannot catch cleanly (a one-refresh frame is in
+   transition for most of its life on this panel), and the gaps in the
+   receiver's numbering. Now the index advances only in the vsync callback,
+   once the frame on screen has had its HOLD callbacks (round(vsync Hz ÷
+   fps): 2 on a 60 Hz panel at 30 fps); a missed vsync lengthens the frame
+   it fell in and shortens none; no index is ever skipped. The timer is a
+   WATCHDOG: it draws no frame and only paints the stall banner when the
+   callbacks stop (a hidden or throttled window). The emission runs one
+   refresh behind the wall clock per missed vsync — the receiver reads
+   frames, not time. The health receipt carries the frames by refreshes on
+   screen, so a short frame is visible at the source. */
+const pacer = {
+  cb: 0, f: -1, held: 0, hold: 2, hz: 60, lastCb: 0, frameT0: 0, ivals: [], spans: {}, stalls: 0, short: 0, lagF: 0, t0: 0,
+  reset(fps) {
+    this.cb = 0; this.f = -1; this.held = 0; this.hz = 60; this.hold = Math.max(1, Math.round(this.hz / fps));
+    this.lastCb = 0; this.frameT0 = 0; this.ivals = []; this.spans = {}; this.stalls = 0; this.short = 0; this.lagF = 0;
+    this.t0 = performance.now();
+  },
+  // one vsync callback at `now`: true when a new frame goes up on it
+  tick(now, fps) {
+    if (this.lastCb) {
+      const dt = now - this.lastCb;
+      if (dt > 0) {
+        this.ivals.push(dt); if (this.ivals.length > 120) this.ivals.shift();
+        if (this.ivals.length >= 20) { const s = this.ivals.slice().sort((a, b) => a - b); this.hz = 1000 / s[s.length >> 1]; }
+        if (dt > 1.5 * 1000 / this.hz) this.stalls++;          // a vsync the browser missed
+      }
+    }
+    this.lastCb = now; this.cb++;
+    this.hold = Math.max(1, Math.round(this.hz / fps));
+    this.lagF = Math.floor((now - this.t0) / 1000 * fps) - Math.max(0, this.f);
+    if (this.f < 0) { this.f = 0; this.held = 1; this.frameT0 = now; return true; }
+    this.held++;
+    if (this.held <= this.hold) return false;                  // the frame on screen keeps its hold
+    const spanR = Math.round((now - this.frameT0) * this.hz / 1000);   // refreshes the outgoing frame was on screen
+    if (spanR < this.hold) this.short++;
+    const key = spanR >= 9 ? "9+" : String(Math.max(0, spanR));
+    this.spans[key] = (this.spans[key] || 0) + 1;
+    this.f++; this.held = 1; this.frameT0 = now;
+    return true;
+  },
+  health() {
+    const long = Object.keys(this.spans).reduce((s, k) => s + (k === "9+" || +k > this.hold ? this.spans[k] : 0), 0);
+    return { vsync_hz: +this.hz.toFixed(1), hold: this.hold, frames_by_span: this.spans, stalls: this.stalls,
+             short_frames: this.short, long_frames: long, lag_frames: this.lagF };
+  },
+  hud() {
+    const h = this.health();
+    return "vsync " + h.vsync_hz.toFixed(1) + " Hz · hold " + h.hold + " · long " + h.long_frames + (h.short_frames ? " · SHORT " + h.short_frames : "") + " · lag " + h.lag_frames + " f";
+  }
+};
+/* The stall banner, painted INTO the canvas so it is visible on the emitting
+   screen, on the wall, and inside any clip filmed of it. */
+function stallBanner(text) {
+  const cv = $("cv"), ctx = cv.getContext("2d");
+  ctx.fillStyle = "#8b1a1a";
+  ctx.fillRect(0, 0, cv.width, Math.round(cv.height * 0.07));
+  ctx.fillStyle = "#fff";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.font = "600 " + Math.round(cv.height * 0.032) + "px system-ui, sans-serif";
+  ctx.fillText(text, cv.width / 2, Math.round(cv.height * 0.035));
+}
+/* The watchdog (the old ticker's slot): no frame is drawn here. When the
+   vsync callbacks stop for half a second — the window hidden or throttled —
+   it says so on the canvas and in the HUD; the health post carries it. */
+function watchdog() {
+  if (!running || !pacer.lastCb) return;
+  const gone = performance.now() - pacer.lastCb;
+  if (gone < 500) return;
+  stallBanner("⚠ NO VSYNC FOR " + (gone / 1000).toFixed(1) + " s — this window is hidden or throttled: keep it visible · do not film");
+  $("hud").textContent = "⚠ STALLED — no vsync callback for " + (gone / 1000).toFixed(1) + " s (window hidden or throttled) — do not film";
+}
 let beaconSchedule = null, qrCanvas = null, effLoopFrames = 0, schedulesT = null; // v3 state
 let beaconSchedulesT = null; // D-ring ruling 1b: per-tile beacon schedules at a-inner placement
-let skippedF = 0;   // whole emission frames never displayed (the per-take health receipt)
 let thTab = null;   // theta tables for the live contour math (built at Start)
 
 /* Precompute cos(k·θ)/sin(k·θ) for every harmonic the profile uses, once per
@@ -595,42 +675,31 @@ function buildQrCanvas(envBytes) {
 function renderV3(now) {
   if (!running) return;
   const fps = profile.frame_rate_hz;
+  // THE PACER decides whether a new frame goes up on this vsync (pacer,
+  // above); the wall clock no longer does, and only the vsync callback calls
+  // this. The MONOTONIC guard of 2026-12-24 — a timer and the rAF chain
+  // straddling a frame boundary drew frame N−1 after frame N — is moot with
+  // one driver.
+  if (!pacer.tick(now, fps)) return;
   const freezeF = Math.round(profile.countdown.freeze_s * fps);
-  const fTot = Math.floor((now - t0) / 1000 * fps);
+  const fTot = pacer.f;
   const tl = OC.emission.timeline(profile, fTot);
-  // MONOTONIC (2026-12-24, the first bench session on photons): the rAF
-  // timestamp is the vsync's, the ticker's is the moment it fires, and on a
-  // loaded main thread they straddle a frame boundary — the old `!==` then
-  // drew frame N−1 after frame N, a phase step backwards on the screen, and
-  // the HUD counted 41 "drawn" fps while 29% of frames were never shown. A
-  // frame index at or below the last drawn is simply not a new frame.
-  if (fTot > lastF) {
-    if (lastF >= 0 && fTot > lastF + 1) skippedF += fTot - lastF - 1;
-    lastF = fTot; drawn++;
-    fpsWindow.push(now);
-    while (fpsWindow.length && now - fpsWindow[0] > 2000) fpsWindow.shift();
-    if (tl.freeze) {
-      drawCountdownV3(tl.eff % effLoopFrames, Math.ceil((freezeF - tl.inLoop) / fps));
-      $("hud").textContent = "V3 FROZEN — envelope QR up, motion resumes in " +
-        Math.ceil((freezeF - tl.inLoop) / fps) + "  |  loop " + tl.loopIdx;
-    } else {
-      drawFrameV3(tl.eff % effLoopFrames);
-      const rfps = fpsWindow.length / 2;
-      if (fpsWindow.length >= 4 && rfps < fps * 0.7) {
-        const cv = $("cv"), ctx = cv.getContext("2d");
-        ctx.fillStyle = "#8b1a1a";
-        ctx.fillRect(0, 0, cv.width, Math.round(cv.height * 0.07));
-        ctx.fillStyle = "#fff";
-        ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.font = "600 " + Math.round(cv.height * 0.032) + "px system-ui, sans-serif";
-        ctx.fillText("⚠ RENDERING STALLED (" + rfps.toFixed(0) + "/" + fps + " fps) — click this window · plug in power · disable battery saver · use Fullscreen", cv.width / 2, Math.round(cv.height * 0.035));
-      }
-      $("hud").textContent = "V3 eff " + (tl.eff % effLoopFrames) + "/" + effLoopFrames +
-        "  |  rendered fps ≈ " + rfps.toFixed(1) +
-        "  |  skipped " + skippedF + " (" + (lastF > 0 ? (100 * skippedF / lastF).toFixed(1) : "0.0") + "%)" +
-        "  |  loop " + tl.loopIdx +
-        (rfps < fps * 0.7 && fpsWindow.length >= 4 ? "  |  ⚠ STALLED — do not film" : "");
-    }
+  lastF = fTot; drawn++;
+  fpsWindow.push(now);
+  while (fpsWindow.length && now - fpsWindow[0] > 2000) fpsWindow.shift();
+  if (tl.freeze) {
+    drawCountdownV3(tl.eff % effLoopFrames, Math.ceil((freezeF - tl.inLoop) / fps));
+    $("hud").textContent = "V3 FROZEN — envelope QR up, motion resumes in " +
+      Math.ceil((freezeF - tl.inLoop) / fps) + "  |  loop " + tl.loopIdx + "  |  " + pacer.hud();
+  } else {
+    drawFrameV3(tl.eff % effLoopFrames);
+    const rfps = fpsWindow.length / 2;
+    if (fpsWindow.length >= 4 && rfps < fps * 0.7) stallBanner("⚠ RENDERING STALLED (" + rfps.toFixed(0) + "/" + fps + " fps) — click this window · plug in power · disable battery saver · use Fullscreen");
+    $("hud").textContent = "V3 eff " + (tl.eff % effLoopFrames) + "/" + effLoopFrames +
+      "  |  rendered fps ≈ " + rfps.toFixed(1) +
+      "  |  " + pacer.hud() +
+      "  |  loop " + tl.loopIdx +
+      (rfps < fps * 0.7 && fpsWindow.length >= 4 ? "  |  ⚠ STALLED — do not film" : "");
   }
 }
 
@@ -643,42 +712,34 @@ function loopV3(now) {
 function renderV2(now) {
   if (!running) return;
   const fps = profile.frame_rate_hz;
+  if (!pacer.tick(now, fps)) return;      // the pacer, as in renderV3
   const freeze = $("freezeChk").checked;
   const cdFrames = freeze ? Math.max(1, Math.round((+$("cdSecs").value || 3) * fps)) : 0;
   const cycle = cdFrames + loopFrames;
-  const fTot = Math.floor((now - t0) / 1000 * fps);
+  const fTot = pacer.f;
   const ph = fTot % cycle;
-  if (ph !== lastF) {
-    lastF = ph; drawn++;
-    fpsWindow.push(now);
-    while (fpsWindow.length && now - fpsWindow[0] > 2000) fpsWindow.shift();
-    if (ph < cdFrames) {
-      drawFrame(0);
-      overlayCountdown(Math.ceil((cdFrames - ph) / fps));
-      $("hud").textContent = "FROZEN at frame 0 — rings start in " + Math.ceil((cdFrames - ph) / fps) +
-        "  |  loop " + Math.floor(fTot / cycle);
-    } else {
-      const f = ph - cdFrames;
-      drawFrame(f);
-      const rfps = fpsWindow.length / 2;
-      // STALL DEFENSE: a throttled renderer freezes the pattern while the clock
-      // runs — the exact failure the first field clip recorded (static annuli,
-      // healthy geometry). Paint the warning INTO the canvas so it is visible on
-      // the emitting screen, on the wall, and inside any clip filmed of it.
-      if (fpsWindow.length >= 4 && rfps < fps * 0.7) {
-        const cv = $("cv"), ctx = cv.getContext("2d");
-        ctx.fillStyle = "#8b1a1a";
-        ctx.fillRect(0, 0, cv.width, Math.round(cv.height * 0.07));
-        ctx.fillStyle = "#fff";
-        ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.font = "600 " + Math.round(cv.height * 0.032) + "px system-ui, sans-serif";
-        ctx.fillText("⚠ RENDERING STALLED (" + rfps.toFixed(0) + "/" + fps + " fps) — click this window · plug in power · disable battery saver · use Fullscreen", cv.width / 2, Math.round(cv.height * 0.035));
-      }
-      $("hud").textContent = "frame " + f + "/" + loopFrames +
-        "  |  rendered fps ≈ " + rfps.toFixed(1) +
-        "  |  loop " + Math.floor(fTot / cycle) +
-        (rfps < fps * 0.7 && fpsWindow.length >= 4 ? "  |  ⚠ STALLED — do not film" : (f < fps ? "  |  ── EMISSION JUST STARTED ──" : ""));
-    }
+  lastF = ph; drawn++;
+  fpsWindow.push(now);
+  while (fpsWindow.length && now - fpsWindow[0] > 2000) fpsWindow.shift();
+  if (ph < cdFrames) {
+    drawFrame(0);
+    overlayCountdown(Math.ceil((cdFrames - ph) / fps));
+    $("hud").textContent = "FROZEN at frame 0 — rings start in " + Math.ceil((cdFrames - ph) / fps) +
+      "  |  loop " + Math.floor(fTot / cycle);
+  } else {
+    const f = ph - cdFrames;
+    drawFrame(f);
+    const rfps = fpsWindow.length / 2;
+    // STALL DEFENSE: a throttled renderer freezes the pattern while the clock
+    // runs — the exact failure the first field clip recorded (static annuli,
+    // healthy geometry). Paint the warning INTO the canvas so it is visible on
+    // the emitting screen, on the wall, and inside any clip filmed of it.
+    if (fpsWindow.length >= 4 && rfps < fps * 0.7) stallBanner("⚠ RENDERING STALLED (" + rfps.toFixed(0) + "/" + fps + " fps) — click this window · plug in power · disable battery saver · use Fullscreen");
+    $("hud").textContent = "frame " + f + "/" + loopFrames +
+      "  |  rendered fps ≈ " + rfps.toFixed(1) +
+      "  |  " + pacer.hud() +
+      "  |  loop " + Math.floor(fTot / cycle) +
+      (rfps < fps * 0.7 && fpsWindow.length >= 4 ? "  |  ⚠ STALLED — do not film" : (f < fps ? "  |  ── EMISSION JUST STARTED ──" : ""));
   }
 }
 
@@ -909,12 +970,12 @@ function startV3() {
   cv.width = geom3.w; cv.height = geom3.h;
   cv.style.display = "";
   buildThetaTables();
-  skippedF = 0; fpsWindow = [];
-  running = true; t0 = performance.now(); lastF = -1;
+  fpsWindow = []; pacer.reset(fps);
+  running = true; lastF = -1;
   $("stopBtn").disabled = false; $("fsBtn").disabled = false;
   requestAnimationFrame(loopV3);
   if (ticker) clearInterval(ticker);
-  ticker = setInterval(() => renderV3(performance.now()), Math.floor(1000 / fps));
+  ticker = setInterval(watchdog, 250);   // reports a stopped vsync; never draws a frame (the pacer, above)
 }
 
 $("applyBtn").onclick = validate;
@@ -939,13 +1000,15 @@ $("startBtn").onclick = () => {
   const cv = $("cv");
   cv.width = profile.render.size_px; cv.height = profile.render.size_px;
   cv.style.display = "";
-  running = true; t0 = performance.now(); lastF = -1;
+  fpsWindow = []; pacer.reset(profile.frame_rate_hz);
+  running = true; lastF = -1;
   $("stopBtn").disabled = false; $("fsBtn").disabled = false;
   requestAnimationFrame(loop);
-  // Timer fallback: browsers throttle rAF (battery saver, unfocused windows) but
-  // visible-tab timers less so — the emission keeps beating on whichever fires.
+  // The timer used to be a fallback driver (rAF throttled, the timer still
+  // beating); it put frame boundaries on the screen a refresh early. It only
+  // watches now — a throttled window shows the banner instead of emitting.
   if (ticker) clearInterval(ticker);
-  ticker = setInterval(() => renderV2(performance.now()), Math.floor(1000 / profile.frame_rate_hz));
+  ticker = setInterval(watchdog, 250);
 };
 $("stopBtn").onclick = () => { running = false; if (ticker) { clearInterval(ticker); ticker = null; } $("cv").style.display = "none"; $("hud").textContent = "stopped"; };
 $("fsBtn").onclick = () => { $("cv").requestFullscreen && $("cv").requestFullscreen(); };
@@ -1155,14 +1218,15 @@ function ocArmFromSettings(s, msg) {
    plate's on-screen size and the surround; this page stops, re-arms through
    the same intake a take card uses, validates the EFFECTIVE profile (the
    knobs and the overlay applied), and starts. It answers `plate-state`, and
-   once a second reports its render health (`plate-hud`: rendered fps,
-   skipped frames) so the "STALLED — do not film" condition reaches the
-   bench's table instead of staying on a screen nobody reads.
+   once a second reports its render health (`plate-hud`: rendered fps, the
+   pacer's frames by refreshes on screen, short and long frames) so the
+   "STALLED — do not film" condition reaches the bench's table instead of
+   staying on a screen nobody reads.
    F1 holds: the FIRST emission of a plate window follows a click in it
    (the notice is on the click face); after that, each Apply in the bench
    re-arms it — the operator's deliberate act, one window over. Nothing
    here runs without ?bench=1. */
-(function () {
+(async function () {
   const q = new URLSearchParams(location.search);
   if (!q.get("bench")) return;
   document.body.classList.add("bench");
@@ -1226,14 +1290,16 @@ function ocArmFromSettings(s, msg) {
     else if (m.type === "ping") post(state(m.id));
     else if (m.type === "look") applyLook(m);   // size or surround, without a restart
   };
-  // Render health, once a second — the HUD's numbers, over the channel.
+  // Render health, once a second — the HUD's numbers, over the channel, with
+  // the pacer's receipt: vsync rate and hold, frames by refreshes on screen,
+  // short and long frames, stalls, the lag behind the wall clock.
   setInterval(() => {
     if (!chan) return;
     const fps = profile.frame_rate_hz, rfps = fpsWindow.length / 2;
-    post({ type: "plate-hud", running, fps: running ? +rfps.toFixed(1) : 0, target_fps: fps,
-           skipped: skippedF, skipped_pct: lastF > 0 ? +(100 * skippedF / lastF).toFixed(1) : 0, frame: lastF,
-           stalled: !!(running && fpsWindow.length >= 4 && rfps < fps * 0.7),
-           hud: String($("hud").textContent).slice(0, 160) });
+    const noVsync = running && pacer.lastCb > 0 && performance.now() - pacer.lastCb > 500;
+    post(Object.assign({ type: "plate-hud", running, fps: running ? +rfps.toFixed(1) : 0, target_fps: fps, frame: lastF,
+           stalled: !!(running && ((fpsWindow.length >= 4 && rfps < fps * 0.7) || noVsync)), no_vsync: noVsync || undefined,
+           hud: String($("hud").textContent).slice(0, 160) }, running ? pacer.health() : {}));
   }, 1000);
   window.ocBenchArm = arm;   // the selftest's handle
   post({ type: "plate-hello" });
@@ -1267,6 +1333,13 @@ function ocArmFromSettings(s, msg) {
       { name: "the plate is sized and the surround set", ok: $("cv").style.width === "500px" && getComputedStyle(document.body).backgroundColor === "rgb(128, 128, 128)" },
       { name: "plate-state reported running with the overlay in its digest", ok: seen.some(m => m.type === "plate-state" && m.id === "st1" && m.running && m.digest && m.digest.beacon_amp && m.digest.beacon_amp.join(",") === "0.0108,0.0162,0.0405" && m.digest.floor === 1.02) }
     ];
+    // THE PACER on this window's own vsync: a second and a half of emission,
+    // then its receipt — frames advanced by counted callbacks, the hold the
+    // vsync rate over the frame rate, no frame short of its hold.
+    await new Promise(r => setTimeout(r, 1500));
+    const ph = pacer.health(), nFr = Object.values(ph.frames_by_span).reduce((s, v) => s + v, 0);
+    asserts.push({ name: "the pacer advanced ≥ 20 frames in 1.5 s by counted vsyncs, hold = round(vsync Hz / fps), no frame short of its hold, lag within 3 frames of the wall clock",
+      ok: nFr >= 20 && ph.hold === Math.max(1, Math.round(ph.vsync_hz / profile.frame_rate_hz)) && ph.short_frames === 0 && Math.abs(ph.lag_frames) <= 3, detail: JSON.stringify(ph) });
     $("stopBtn").onclick();
     asserts.push({ name: "stop ends the emission", ok: running === false });
     arm({ type: "arm", id: "st2", settings, msg: "BENCH SELFTEST", overlay: null, plate_px: 500, surround: "#000000" });

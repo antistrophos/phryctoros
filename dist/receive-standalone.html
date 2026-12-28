@@ -10395,7 +10395,7 @@
       return { f: fr.f, looks: fr.looks.map(function (l) { return { gi: l.gi, ci: l.ci }; }),
                ts: fr.looks.map(function (l) { return l.t; }) };
     });
-    var brief = { looks: looks.length, frames: fg.length, dropped: walk.dropped, gaps: walk.gaps, invalid: nInvalid || undefined };
+    var brief = { looks: looks.length, frames: fg.length, dropped: walk.dropped, gaps: walk.gaps, faint: walk.faint || undefined, invalid: nInvalid || undefined };
     return { groups: fg, clock: { annulus: ca, cache: cache, brief: brief } };
   }
 
@@ -10446,6 +10446,20 @@
       return false;
     };
     var mag = function (Lk) { return Lk.spec.mag[kp]; };
+    // THE FAINT FLOOR (2026-12-27, the 1/250 run read): a look under FAINT ×
+    // the median top-harmonic magnitude of the window's readable looks is a
+    // deep blend — a one-refresh frame caught mid-transition, or no frame at
+    // all — and its phase is not a reading. It founds no frame, anchors none
+    // and rides with none: the data rings would read the same blend. On
+    // photons two thirds of the walk's own misnumberings sat at such a look
+    // (bench-20261227164549: 186 of 289 inserted gaps under 0.5 of the
+    // median; 12% of lone looks under 0.5 misnumbered against 1.4% of clean
+    // ones, and looks of 0.5–0.9 no worse than clean).
+    var FAINT = 0.5, mags = [];
+    for (var q = 0; q < looks.length; q++) if (looks[q].valid) mags.push(mag(looks[q]));
+    mags.sort(function (a, b) { return a - b; });
+    var medMag = mags.length ? mags[mags.length >> 1] : 0, faint = 0;
+    var isFaint = function (Lk) { return Lk.valid && medMag > 0 && mag(Lk) < FAINT * medMag; };
     var frames = [], dropped = 0, gaps = 0, pending = [];
     var newFrame = function (Lk, f) { return { f: f, looks: [Lk], anchor: Lk, t0: Lk.t }; };
     // Lk takes the frame's anchor; the frame's other looks are screened
@@ -10462,6 +10476,7 @@
     };
     for (var i = 0; i < looks.length; i++) {
       var Lk = looks[i];
+      if (isFaint(Lk)) { Lk.faint = true; dropped++; faint++; continue; }   // a deep blend: not a reading, not a candidate
       // an unreadable look rides with the frame it sits in (a candidate for the other rings still)
       if (!Lk.valid) { if (frames.length) frames[frames.length - 1].looks.push(Lk); else pending.push(Lk); continue; }
       if (!frames.length) {
@@ -10478,7 +10493,7 @@
         continue;
       }
       // the content changed: is this look a frame of its own, or a straddling exposure?
-      var j = i + 1; while (j < looks.length && !looks[j].valid) j++;
+      var j = i + 1; while (j < looks.length && (!looks[j].valid || isFaint(looks[j]))) j++;
       var N = j < looks.length ? looks[j] : null;
       if (N) {
         var d2 = dphi(Lk, N);
@@ -10510,12 +10525,30 @@
     // level (the pull of a lightly blended anchor is ~0.1 rad); the time
     // bound only refuses two looks of one camera period.
     var nearLevel = function (d, tol) { for (var i = 0; i < levels.length; i++) if (Math.abs(wrapS(d - levels[i])) < tol) return true; return false; };
+    var nearSum = function (d, tol) {
+      for (var i = 0; i < levels.length; i++) for (var j = i; j < levels.length; j++)
+        if (Math.abs(wrapS(d - levels[i] - levels[j])) < tol) return true;
+      return false;
+    };
+    // +3 where the step is a triple: two frames between the anchors that the
+    // camera never caught — on photons a one-refresh frame's deep blend (now
+    // under the floor) beside a frame that never reached the screen (the
+    // emitter's wall-clock pacing, replaced the same day). A triple sits ω
+    // past a double, so it must sit clearly off every double as well, and
+    // most of two frames' time must have passed.
+    var isSum3 = function (d) {
+      for (var i = 0; i < levels.length; i++) for (var j = i; j < levels.length; j++) for (var k = j; k < levels.length; k++)
+        if (Math.abs(wrapS(d - levels[i] - levels[j] - levels[k])) < TOL) return true;
+      return false;
+    };
     for (var fi = 1; fi < frames.length; fi++) {
-      var dA = dphi(frames[fi - 1].anchor, frames[fi].anchor), fNum = frames[fi - 1].f + 1;
-      if (!nearLevel(dA, 2 * TOL) && isSum(dA) && (frames[fi].t0 - frames[fi - 1].t0) >= 0.5 * P) { fNum++; gaps++; }
+      var dA = dphi(frames[fi - 1].anchor, frames[fi].anchor), fNum = frames[fi - 1].f + 1, dT = frames[fi].t0 - frames[fi - 1].t0;
+      if (nearLevel(dA, 2 * TOL)) { /* a frame */ }
+      else if (isSum(dA) && dT >= 0.5 * P) { fNum++; gaps++; }
+      else if (!nearSum(dA, 2 * TOL) && isSum3(dA) && dT >= 0.9 * P) { fNum += 2; gaps += 2; }
       frames[fi].f = fNum;
     }
-    return { frames: frames, dropped: dropped, gaps: gaps, same: SAME, tol: TOL };
+    return { frames: frames, dropped: dropped, gaps: gaps, faint: faint, same: SAME, tol: TOL };
   }
 
   function placeByHints(centers, fids, tileOf, hints) {
@@ -12586,7 +12619,7 @@ window.ocIntakeReady = (async function () {
     "<details><summary class='dim'>overlay JSON — dotted profile paths applied after the code, on both sides (the knobs write it; edit it for any other field)</summary>" +
     "<textarea id='b_overlay' style='width:100%;max-width:46rem;height:80px;background:#0d0f12;color:#cfd6df;font:12px/1.4 monospace'>{}</textarea></details>" +
     "<p style='margin:.4rem 0'><label>label <input id='b_label' placeholder='what this trial tries' style='width:16rem'></label>" +
-    "<label>trial cap (s) <input id='b_cap' type='number' value='150' min='20' style='width:4rem'></label>" +
+    "<label>trial cap (s) <input id='b_cap' type='number' value='240' min='20' style='width:4rem'></label>" +
     "<label>trials <input id='b_n' type='number' value='0' min='0' style='width:3.5rem' title='0 = until Stop'></label>" +
     "<button id='b_run' style='font-weight:bold'>Apply &amp; run</button> <button id='b_stop' disabled>Stop</button> <button id='b_clear'>Clear table</button> " +
     "<span id='b_gauge' class='dim'></span></p>" +
@@ -12733,7 +12766,9 @@ window.ocIntakeReady = (async function () {
       plateText("plate REFUSED: " + m.error);
     } else if (m.type === "plate-hud") {
       B.lastHud = m;
-      if (m.running) plateText("plate: " + m.fps + "/" + m.target_fps + " fps · skipped " + m.skipped_pct + "%" + (m.stalled ? " — STALLED: do not trust this trial" : ""));
+      if (m.running) plateText("plate: " + m.fps + "/" + m.target_fps + " fps" +
+        (m.vsync_hz != null ? " · vsync " + m.vsync_hz + " Hz · hold " + m.hold + " · long " + m.long_frames + (m.short_frames ? " · SHORT " + m.short_frames : "") + " · lag " + m.lag_frames + " f" : " · skipped " + m.skipped_pct + "%") +
+        (m.stalled ? " — STALLED: do not trust this trial" : ""));
     }
   };
   const armPlate = (settings, msg, overlay) => new Promise(resolve => {
@@ -12869,7 +12904,13 @@ window.ocIntakeReady = (async function () {
       K: peel.K, recovered: peel.recovered, droplets: wins.reduce((s, w) => s + (w.added || 0), 0),
       snr_db: snr, skipped_s: fs.skipped_s || 0, waits: fin.waits, grabs: fin.grabs,
       live_capture: fin.live_capture, camera: log ? log.camera : undefined,
-      plate: B.lastHud ? { fps: B.lastHud.fps, skipped_pct: B.lastHud.skipped_pct, stalled: B.lastHud.stalled } : undefined,
+      // the plate's health: its rendered fps and the pacer's receipt (emit.html) —
+      // vsync rate and hold, frames by refreshes on screen, short/long frames,
+      // stalls, lag behind the wall clock; skipped_pct only from a plate page
+      // older than the pacer
+      plate: B.lastHud ? { fps: B.lastHud.fps, stalled: B.lastHud.stalled, vsync_hz: B.lastHud.vsync_hz, hold: B.lastHud.hold,
+                           frames_by_span: B.lastHud.frames_by_span, stalls: B.lastHud.stalls, short_frames: B.lastHud.short_frames,
+                           long_frames: B.lastHud.long_frames, lag_frames: B.lastHud.lag_frames, skipped_pct: B.lastHud.skipped_pct } : undefined,
       text: peel.ok ? peel.text : undefined
     };
   }
@@ -12885,7 +12926,8 @@ window.ocIntakeReady = (async function () {
         "<td class='" + cls + "' title='" + String(r.error || "").replace(/'/g, "&#39;") + "'>" + r.exit + (r.capped ? " (cap)" : "") + (r.error ? " ✖ " + String(r.error).slice(0, 70) : "") + "</td><td>" + fmtS(r.t_lock_s) + "</td><td>" + fmtS(r.t_payload_s) + "</td>" +
         "<td>" + r.locked_windows + "/" + (r.windows || 0) + "</td><td>" + (r.recovered != null ? r.recovered + "/" + (r.K || "?") : "—") + "</td>" +
         keys.map(k => "<td>" + (r.snr_db && r.snr_db[k] != null ? r.snr_db[k] : "—") + "</td>").join("") +
-        "<td>" + fmtS(r.skipped_s) + " s</td><td class='" + (r.plate && (r.plate.stalled || r.plate.skipped_pct > 5) ? "bad" : "") + "'>" + (r.plate ? r.plate.fps + " fps · skipped " + r.plate.skipped_pct + "%" + (r.plate.stalled ? " STALLED" : "") : "—") + "</td>" +
+        "<td>" + fmtS(r.skipped_s) + " s</td><td class='" + (r.plate && (r.plate.stalled || r.plate.short_frames > 0 || r.plate.skipped_pct > 5) ? "bad" : "") + "'>" +
+        (r.plate ? r.plate.fps + " fps" + (r.plate.vsync_hz != null ? " · " + r.plate.vsync_hz + " Hz/" + r.plate.hold + " · long " + r.plate.long_frames + (r.plate.short_frames ? " · SHORT " + r.plate.short_frames : "") : " · skipped " + r.plate.skipped_pct + "%") + (r.plate.stalled ? " STALLED" : "") : "—") + "</td>" +
         "<td class='dim'>" + (r.camera ? (r.camera.width + "×" + r.camera.height + "@" + Math.round(r.camera.fps || 0)) : (synthCode ? "synth" : "—")) +
         (r.live_capture && r.live_capture.grab ? " · grab " + r.live_capture.grab + " " + (r.live_capture.fps === null ? "…" : r.live_capture.fps + " fps") : "") +
         (r.visibility === "hidden" ? " <span class='bad'>WINDOW HIDDEN</span>" : "") + "</td></tr>";
@@ -12911,7 +12953,7 @@ window.ocIntakeReady = (async function () {
     const overlay = Object.keys(r.ov).length ? r.ov : null;
     const settings = settingsString(), msg = $("b_msg").value || " ", loopS = Math.max(30, +$("b_loop").value || 180);
     const label = $("b_label").value || ($("b_dring").value + (overlay ? " +overlay" : ""));
-    const capS = Math.max(20, +$("b_cap").value || 150), nMax = Math.max(0, +$("b_n").value || 0);
+    const capS = Math.max(20, +$("b_cap").value || 240), nMax = Math.max(0, +$("b_n").value || 0);
     // this side: the same intake a take uses, then the overlay
     window.ocBenchOverlay = overlay;
     const ap = ocApplySettings(settings);

@@ -2038,7 +2038,7 @@ window.ocIntakeReady = (async function () {
     "<details><summary class='dim'>overlay JSON — dotted profile paths applied after the code, on both sides (the knobs write it; edit it for any other field)</summary>" +
     "<textarea id='b_overlay' style='width:100%;max-width:46rem;height:80px;background:#0d0f12;color:#cfd6df;font:12px/1.4 monospace'>{}</textarea></details>" +
     "<p style='margin:.4rem 0'><label>label <input id='b_label' placeholder='what this trial tries' style='width:16rem'></label>" +
-    "<label>trial cap (s) <input id='b_cap' type='number' value='150' min='20' style='width:4rem'></label>" +
+    "<label>trial cap (s) <input id='b_cap' type='number' value='240' min='20' style='width:4rem'></label>" +
     "<label>trials <input id='b_n' type='number' value='0' min='0' style='width:3.5rem' title='0 = until Stop'></label>" +
     "<button id='b_run' style='font-weight:bold'>Apply &amp; run</button> <button id='b_stop' disabled>Stop</button> <button id='b_clear'>Clear table</button> " +
     "<span id='b_gauge' class='dim'></span></p>" +
@@ -2185,7 +2185,9 @@ window.ocIntakeReady = (async function () {
       plateText("plate REFUSED: " + m.error);
     } else if (m.type === "plate-hud") {
       B.lastHud = m;
-      if (m.running) plateText("plate: " + m.fps + "/" + m.target_fps + " fps · skipped " + m.skipped_pct + "%" + (m.stalled ? " — STALLED: do not trust this trial" : ""));
+      if (m.running) plateText("plate: " + m.fps + "/" + m.target_fps + " fps" +
+        (m.vsync_hz != null ? " · vsync " + m.vsync_hz + " Hz · hold " + m.hold + " · long " + m.long_frames + (m.short_frames ? " · SHORT " + m.short_frames : "") + " · lag " + m.lag_frames + " f" : " · skipped " + m.skipped_pct + "%") +
+        (m.stalled ? " — STALLED: do not trust this trial" : ""));
     }
   };
   const armPlate = (settings, msg, overlay) => new Promise(resolve => {
@@ -2321,7 +2323,13 @@ window.ocIntakeReady = (async function () {
       K: peel.K, recovered: peel.recovered, droplets: wins.reduce((s, w) => s + (w.added || 0), 0),
       snr_db: snr, skipped_s: fs.skipped_s || 0, waits: fin.waits, grabs: fin.grabs,
       live_capture: fin.live_capture, camera: log ? log.camera : undefined,
-      plate: B.lastHud ? { fps: B.lastHud.fps, skipped_pct: B.lastHud.skipped_pct, stalled: B.lastHud.stalled } : undefined,
+      // the plate's health: its rendered fps and the pacer's receipt (emit.html) —
+      // vsync rate and hold, frames by refreshes on screen, short/long frames,
+      // stalls, lag behind the wall clock; skipped_pct only from a plate page
+      // older than the pacer
+      plate: B.lastHud ? { fps: B.lastHud.fps, stalled: B.lastHud.stalled, vsync_hz: B.lastHud.vsync_hz, hold: B.lastHud.hold,
+                           frames_by_span: B.lastHud.frames_by_span, stalls: B.lastHud.stalls, short_frames: B.lastHud.short_frames,
+                           long_frames: B.lastHud.long_frames, lag_frames: B.lastHud.lag_frames, skipped_pct: B.lastHud.skipped_pct } : undefined,
       text: peel.ok ? peel.text : undefined
     };
   }
@@ -2337,7 +2345,8 @@ window.ocIntakeReady = (async function () {
         "<td class='" + cls + "' title='" + String(r.error || "").replace(/'/g, "&#39;") + "'>" + r.exit + (r.capped ? " (cap)" : "") + (r.error ? " ✖ " + String(r.error).slice(0, 70) : "") + "</td><td>" + fmtS(r.t_lock_s) + "</td><td>" + fmtS(r.t_payload_s) + "</td>" +
         "<td>" + r.locked_windows + "/" + (r.windows || 0) + "</td><td>" + (r.recovered != null ? r.recovered + "/" + (r.K || "?") : "—") + "</td>" +
         keys.map(k => "<td>" + (r.snr_db && r.snr_db[k] != null ? r.snr_db[k] : "—") + "</td>").join("") +
-        "<td>" + fmtS(r.skipped_s) + " s</td><td class='" + (r.plate && (r.plate.stalled || r.plate.skipped_pct > 5) ? "bad" : "") + "'>" + (r.plate ? r.plate.fps + " fps · skipped " + r.plate.skipped_pct + "%" + (r.plate.stalled ? " STALLED" : "") : "—") + "</td>" +
+        "<td>" + fmtS(r.skipped_s) + " s</td><td class='" + (r.plate && (r.plate.stalled || r.plate.short_frames > 0 || r.plate.skipped_pct > 5) ? "bad" : "") + "'>" +
+        (r.plate ? r.plate.fps + " fps" + (r.plate.vsync_hz != null ? " · " + r.plate.vsync_hz + " Hz/" + r.plate.hold + " · long " + r.plate.long_frames + (r.plate.short_frames ? " · SHORT " + r.plate.short_frames : "") : " · skipped " + r.plate.skipped_pct + "%") + (r.plate.stalled ? " STALLED" : "") : "—") + "</td>" +
         "<td class='dim'>" + (r.camera ? (r.camera.width + "×" + r.camera.height + "@" + Math.round(r.camera.fps || 0)) : (synthCode ? "synth" : "—")) +
         (r.live_capture && r.live_capture.grab ? " · grab " + r.live_capture.grab + " " + (r.live_capture.fps === null ? "…" : r.live_capture.fps + " fps") : "") +
         (r.visibility === "hidden" ? " <span class='bad'>WINDOW HIDDEN</span>" : "") + "</td></tr>";
@@ -2363,7 +2372,7 @@ window.ocIntakeReady = (async function () {
     const overlay = Object.keys(r.ov).length ? r.ov : null;
     const settings = settingsString(), msg = $("b_msg").value || " ", loopS = Math.max(30, +$("b_loop").value || 180);
     const label = $("b_label").value || ($("b_dring").value + (overlay ? " +overlay" : ""));
-    const capS = Math.max(20, +$("b_cap").value || 150), nMax = Math.max(0, +$("b_n").value || 0);
+    const capS = Math.max(20, +$("b_cap").value || 240), nMax = Math.max(0, +$("b_n").value || 0);
     // this side: the same intake a take uses, then the overlay
     window.ocBenchOverlay = overlay;
     const ap = ocApplySettings(settings);

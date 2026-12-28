@@ -1063,7 +1063,7 @@
       return { f: fr.f, looks: fr.looks.map(function (l) { return { gi: l.gi, ci: l.ci }; }),
                ts: fr.looks.map(function (l) { return l.t; }) };
     });
-    var brief = { looks: looks.length, frames: fg.length, dropped: walk.dropped, gaps: walk.gaps, invalid: nInvalid || undefined };
+    var brief = { looks: looks.length, frames: fg.length, dropped: walk.dropped, gaps: walk.gaps, faint: walk.faint || undefined, invalid: nInvalid || undefined };
     return { groups: fg, clock: { annulus: ca, cache: cache, brief: brief } };
   }
 
@@ -1114,6 +1114,20 @@
       return false;
     };
     var mag = function (Lk) { return Lk.spec.mag[kp]; };
+    // THE FAINT FLOOR (2026-12-27, the 1/250 run read): a look under FAINT ×
+    // the median top-harmonic magnitude of the window's readable looks is a
+    // deep blend — a one-refresh frame caught mid-transition, or no frame at
+    // all — and its phase is not a reading. It founds no frame, anchors none
+    // and rides with none: the data rings would read the same blend. On
+    // photons two thirds of the walk's own misnumberings sat at such a look
+    // (bench-20261227164549: 186 of 289 inserted gaps under 0.5 of the
+    // median; 12% of lone looks under 0.5 misnumbered against 1.4% of clean
+    // ones, and looks of 0.5–0.9 no worse than clean).
+    var FAINT = 0.5, mags = [];
+    for (var q = 0; q < looks.length; q++) if (looks[q].valid) mags.push(mag(looks[q]));
+    mags.sort(function (a, b) { return a - b; });
+    var medMag = mags.length ? mags[mags.length >> 1] : 0, faint = 0;
+    var isFaint = function (Lk) { return Lk.valid && medMag > 0 && mag(Lk) < FAINT * medMag; };
     var frames = [], dropped = 0, gaps = 0, pending = [];
     var newFrame = function (Lk, f) { return { f: f, looks: [Lk], anchor: Lk, t0: Lk.t }; };
     // Lk takes the frame's anchor; the frame's other looks are screened
@@ -1130,6 +1144,7 @@
     };
     for (var i = 0; i < looks.length; i++) {
       var Lk = looks[i];
+      if (isFaint(Lk)) { Lk.faint = true; dropped++; faint++; continue; }   // a deep blend: not a reading, not a candidate
       // an unreadable look rides with the frame it sits in (a candidate for the other rings still)
       if (!Lk.valid) { if (frames.length) frames[frames.length - 1].looks.push(Lk); else pending.push(Lk); continue; }
       if (!frames.length) {
@@ -1146,7 +1161,7 @@
         continue;
       }
       // the content changed: is this look a frame of its own, or a straddling exposure?
-      var j = i + 1; while (j < looks.length && !looks[j].valid) j++;
+      var j = i + 1; while (j < looks.length && (!looks[j].valid || isFaint(looks[j]))) j++;
       var N = j < looks.length ? looks[j] : null;
       if (N) {
         var d2 = dphi(Lk, N);
@@ -1178,12 +1193,30 @@
     // level (the pull of a lightly blended anchor is ~0.1 rad); the time
     // bound only refuses two looks of one camera period.
     var nearLevel = function (d, tol) { for (var i = 0; i < levels.length; i++) if (Math.abs(wrapS(d - levels[i])) < tol) return true; return false; };
+    var nearSum = function (d, tol) {
+      for (var i = 0; i < levels.length; i++) for (var j = i; j < levels.length; j++)
+        if (Math.abs(wrapS(d - levels[i] - levels[j])) < tol) return true;
+      return false;
+    };
+    // +3 where the step is a triple: two frames between the anchors that the
+    // camera never caught — on photons a one-refresh frame's deep blend (now
+    // under the floor) beside a frame that never reached the screen (the
+    // emitter's wall-clock pacing, replaced the same day). A triple sits ω
+    // past a double, so it must sit clearly off every double as well, and
+    // most of two frames' time must have passed.
+    var isSum3 = function (d) {
+      for (var i = 0; i < levels.length; i++) for (var j = i; j < levels.length; j++) for (var k = j; k < levels.length; k++)
+        if (Math.abs(wrapS(d - levels[i] - levels[j] - levels[k])) < TOL) return true;
+      return false;
+    };
     for (var fi = 1; fi < frames.length; fi++) {
-      var dA = dphi(frames[fi - 1].anchor, frames[fi].anchor), fNum = frames[fi - 1].f + 1;
-      if (!nearLevel(dA, 2 * TOL) && isSum(dA) && (frames[fi].t0 - frames[fi - 1].t0) >= 0.5 * P) { fNum++; gaps++; }
+      var dA = dphi(frames[fi - 1].anchor, frames[fi].anchor), fNum = frames[fi - 1].f + 1, dT = frames[fi].t0 - frames[fi - 1].t0;
+      if (nearLevel(dA, 2 * TOL)) { /* a frame */ }
+      else if (isSum(dA) && dT >= 0.5 * P) { fNum++; gaps++; }
+      else if (!nearSum(dA, 2 * TOL) && isSum3(dA) && dT >= 0.9 * P) { fNum += 2; gaps += 2; }
       frames[fi].f = fNum;
     }
-    return { frames: frames, dropped: dropped, gaps: gaps, same: SAME, tol: TOL };
+    return { frames: frames, dropped: dropped, gaps: gaps, faint: faint, same: SAME, tol: TOL };
   }
 
   function placeByHints(centers, fids, tileOf, hints) {

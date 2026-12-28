@@ -125,7 +125,9 @@ Every window line also carries the **frame clock's receipt** — `clock 312
 looks → 159 frames, 23 straddling dropped` — the camera's looks regrouped into
 the frames the display showed (the pipeline reads them from the beacon ring's
 phases; the camera's own clock cannot tell them apart). A `gap` means a frame
-the display skipped or the camera never caught. Where the clock stood aside
+the display skipped or the camera never caught; `faint` counts looks under
+half the window's median beacon magnitude — deep blends — dropped before the
+walk. Where the clock stood aside
 (one look per frame, no timestamps, no beacon channel) the field log's row
 says why: `clock: {"identity": "one look per index"}`. On a synthetic run the camera
 can be emulated: `?cam=58.4&exp=4&phase=11` takes looks at 58.4 fps with a
@@ -296,7 +298,9 @@ on a fresh store, capped by the trial cap (the source ends and the harvest
 stops at the next window boundary; the row's exit says `capped`) or ended by
 the driver (payload validated, dead air, camera stopped), and lands as one row — time to lock, time
 to payload, windows locked, blocks recovered, mean SNR per ring and for the
-beacon, media skipped, the plate's rendered fps, the camera's mode. Trials
+beacon, media skipped, the plate's rendered fps and its frames by refreshes
+on screen (the pacer's receipt: a `SHORT` count marks a trial whose plate put
+a frame up for less than its hold), the camera's mode. Trials
 repeat until **Stop** or the trial count. The rows post to
 `harness/results/bench-<stamp>.json` as they land, and each row names the full
 harvest log it came from (`log_name`), which carries the overlay and the plate's
