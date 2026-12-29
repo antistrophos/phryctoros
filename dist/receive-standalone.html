@@ -12623,7 +12623,14 @@ window.ocIntakeReady = (async function () {
   if (q.get("trials")) $("b_n").value = q.get("trials");
   // the plate's default size: what half a screen can show
   const fitPx = Math.max(400, Math.min(+q.get("px") || 1400, screen.availHeight - 90, Math.floor(screen.availWidth / 2) - 24));
-  $("b_px").value = String(Math.round(fitPx / 10) * 10); $("b_pxv").textContent = $("b_px").value;
+  // The size the last run used survives a reload (2026-12-28 evening: a ticket's
+  // fresh load came up at this screen's default, 590 px, where the morning had
+  // been dialled to 850 — the sight's band is set by the camera's distance, not
+  // by the bench's screen). ?px= in the URL still wins.
+  let pxKeep = 0;
+  if (q.get("px") == null) { try { pxKeep = +localStorage.getItem("oc_plate_px") || 0; } catch (e) {} }
+  $("b_px").value = String(pxKeep >= 200 && pxKeep <= 1400 ? Math.round(pxKeep / 10) * 10 : Math.round(fitPx / 10) * 10); $("b_pxv").textContent = $("b_px").value;
+  const rememberPx = () => { try { localStorage.setItem("oc_plate_px", $("b_px").value); } catch (e) {} };
   const status = (t, cls) => { $("b_status").textContent = t; $("b_status").className = cls || ""; };
   const plateText = (t) => { $("b_plate").textContent = t; };
 
@@ -12711,7 +12718,7 @@ window.ocIntakeReady = (async function () {
   if (q.get("overlay")) { try { $("b_overlay").value = JSON.stringify(JSON.parse(q.get("overlay")), null, 1); } catch (e) {} }
   B.base = baseProfile();
   knobsChanged(null);
-  $("b_px").addEventListener("input", () => { $("b_pxv").textContent = $("b_px").value; post({ type: "look", plate_px: +$("b_px").value }); });
+  $("b_px").addEventListener("input", () => { $("b_pxv").textContent = $("b_px").value; rememberPx(); post({ type: "look", plate_px: +$("b_px").value }); });
   $("b_sur").addEventListener("change", () => post({ type: "look", surround: $("b_sur").value }));
   const settingsString = () => ["oc1", "prof=" + $("b_prof").value, "payload=1", "tiling=" + $("b_tiling").value,
     "quad=" + ($("b_quad").checked ? 1 : 0), "qrp=0", "dring=" + $("b_dring").value,
@@ -12819,7 +12826,7 @@ window.ocIntakeReady = (async function () {
       syncKnobs();   // a new base: the knob-owned keys go; then the preset's overlay is the whole overlay
       $("b_overlay").value = Object.keys(p.overlay || {}).length ? JSON.stringify(p.overlay, null, 1) : "{}";
       knobsChanged(null);
-      if (p.px) { $("b_px").value = String(p.px); $("b_pxv").textContent = $("b_px").value; }
+      if (p.px) { $("b_px").value = String(p.px); $("b_pxv").textContent = $("b_px").value; rememberPx(); }
       if (p.surround) $("b_sur").value = p.surround;
       post({ type: "look", plate_px: +$("b_px").value, surround: $("b_sur").value });
     },
@@ -12873,6 +12880,11 @@ window.ocIntakeReady = (async function () {
     if (names) kinds.forEach(k => { const p = names[k] && shotsOf(k)[names[k]]; if (p) shotApply[k](p); });
     refreshShotBar();
   })();
+  // The device list fills asynchronously at load, so a camera shot applied
+  // before it filled (a remembered shot, a ticket from the URL) matched nothing:
+  // match again once the names are in. Run matches once more after the camera
+  // starts, when the permission has named every device.
+  listCameras().then(() => { pickCameraDevice(); refreshShotBar(); });
   // ——— TICKETS (2026-12-28, "combine the order window with the bench so I can
   // import all of the presets for that take … with a checklist for the manual
   // steps"): the order window's tickets (capture-queue.json, plus drafts saved
@@ -12928,7 +12940,11 @@ window.ocIntakeReady = (async function () {
       const rx = builtAfter(document.lastModified, t.needs_page_after);
       out.push({ name: "this receiver page was built after " + when, ok: rx === true, pre: true, detail: "built " + document.lastModified });
       const pbuilt = (B.plateState && B.plateState.built) || B.plateBuilt, pb = builtAfter(pbuilt, t.needs_page_after);
-      out.push({ name: "the plate page was built after " + when, ok: pb === true, pre: pb !== null, unknown: pb === null, detail: pbuilt ? "built " + pbuilt : "unknown until the plate window answers (open it, or Ping plate)" });
+      // a plate window that has answered without a build date runs a page from
+      // before the dates were sent (2026-12-28 midday): older than any ticket asks
+      const answered = !!(B.plateState || B.plateSeen);
+      out.push({ name: "the plate page was built after " + when, ok: pb === true, pre: pb !== null || answered, unknown: pb === null && !answered,
+        detail: pbuilt ? "built " + pbuilt : answered ? "the plate window answered with no build date — it runs an older page: reload it (Ctrl+F5), then click inside it" : "unknown until the plate window answers (open it, or Ping plate)" });
     }
     if (c.res || c.capfps) {
       const cam = window.ocCamera, rw = +String(c.res || "0x0").split("x")[0], rh = +String(c.res || "0x0").split("x")[1];
@@ -13298,6 +13314,19 @@ window.ocIntakeReady = (async function () {
         if (overlay) { status("the plate window did not confirm the overlay — open it and click inside it first; with an overlay the two sides must agree", "bad"); return; }
         status("no plate window answered — assuming an emitter armed by hand with this settings string", "warn");
       }
+      // THE STALE PLATE WINDOW STOPS THE RUN (2026-12-28 evening): a plate window
+      // opened before the 20 fps change answered the arm without a build date and
+      // paced the overlay the old way (hold 2 for a 20 fps frame); the ticket's
+      // build-date check could only say unknown. A plate that answers without the
+      // date the ticket needs runs an older page: reload it.
+      if (!plate.timeout && T.active && T.active.needs_page_after && builtAfter(plate.built, T.active.needs_page_after) !== true) {
+        const need = String(T.active.needs_page_after).slice(0, 16).replace("T", " ") + "Z";
+        if (!force) {
+          status("the plate window runs a page " + (plate.built ? "built " + plate.built : "with no build date") + " — the ticket needs one built after " + need + ": reload the plate window (Ctrl+F5), click inside it, then Run; Run anyway runs it as it is", "bad");
+          $("b_runAnyway").style.display = ""; if (T.active) renderChecklist(); return;
+        }
+        if (B.ticketRun) B.ticketRun.forced = (B.ticketRun.forced || []).concat(["plate page: " + (plate.built ? "built " + plate.built : "no build date") + ", the ticket needs after " + need]);
+      }
       // The camera, at the emission's capture fps on a LIVE track: started or
       // restarted here, so a Start camera pressed before Apply (at 30 fps, the
       // first photon session's row) does not ride into the trials.
@@ -13312,10 +13341,26 @@ window.ocIntakeReady = (async function () {
       // the shot's camera by its name: the device list is named only after the
       // first permission, so a camera started by facing may not be the shot's —
       // switch once the names are in
-      if (B.cameraDev && window.ocCamera && !String(window.ocCamera.label || "").toLowerCase().includes(B.cameraDev.toLowerCase())) {
+      const camIs = () => String((window.ocCamera && window.ocCamera.label) || "").toLowerCase().includes(B.cameraDev.toLowerCase());
+      if (B.cameraDev && window.ocCamera && !camIs()) {
+        await listCameras();   // the permission has named every device by now: list again, then match
         pickCameraDevice();
         if ($("m_dev") && $("m_dev").value) { status("switching to the shot's camera (" + B.cameraDev + ")…", "warn"); try { await $("camBtn").onclick(); } catch (e) {} camLine(); }
-        else status("the shot names the camera \u201c" + B.cameraDev + "\u201d but no such device is listed — running with " + (window.ocCamera.label || "the camera that answered"), "warn");
+      }
+      if (B.cameraDev && !camIs()) {
+        // THE WRONG CAMERA STOPS THE RUN (2026-12-28 evening): a ticket naming the
+        // α6700 ran 17 trials on the laptop's own camera — every one dead-clip, the
+        // plate small and off-centre in a webcam's view — because the α6700 was not
+        // listed when Run started (asleep, or out of USB streaming) and the run went
+        // on with the camera that answered. It stops here now; Run anyway runs with
+        // the camera that answered and says so in every row.
+        const have = (window.ocCamera && window.ocCamera.label) || "the camera that answered";
+        if (!force) {
+          status("the shot names the camera \u201c" + B.cameraDev + "\u201d but the browser lists no such device — is it on, awake and in USB streaming mode? Wake or re-plug it (the list refreshes by itself), then Run; Run anyway runs with " + have, "bad");
+          $("b_runAnyway").style.display = ""; camLine(); if (T.active) renderChecklist(); return;
+        }
+        status("running with " + have + " — the shot named \u201c" + B.cameraDev + "\u201d (Run anyway)", "warn");
+        if (B.ticketRun) B.ticketRun.forced = (B.ticketRun.forced || []).concat(["camera: " + have + " for \u201c" + B.cameraDev + "\u201d"]);
       }
       if (T.active) { renderChecklist(); if (B.ticketRun) B.ticketRun.auto = ticketGate().auto; }
       if (document.visibilityState === "hidden") status("this window is hidden or covered — the camera frames stop when it is; bring it beside the plate window", "warn");

@@ -47,6 +47,12 @@ the steps no page can set, in words (the body's mode and shutter, the tripod,
 the window beside the plate), `needs_page_after` is an ISO time both pages must
 have been built after (the bench reads each page's build date and refuses a
 stale one), and `bench: true` says the ticket is satisfied only by bench runs.
+Two stops guard the run itself (2026-12-28 evening, after a ticket naming the
+α6700 ran seventeen dead trials on the laptop's own camera): a plate window
+that answers the arm without the build date the ticket needs, or with an older
+one, stops the run with "reload the plate window", and a camera the shot names
+that the browser does not list stops it with "is it on, awake and in USB
+streaming mode?"; Run anyway overrides either, and every row records it.
 A bench run names its ticket in the log (`bench.ticket`), and that name is the
 match, with `peel_ok` if the ticket asks; a bench twin counts as the twin leg.
 Drafts saved from a bench (`results/ticket-<id>.json`) join the queue, marked,
@@ -329,7 +335,9 @@ at 1080p60 or 1080p30, any camera at 720p60; a diagnostic run, a quick look of t
 baseline. **Save** keeps the knobs as they stand under a name in this browser
 (and **delete** removes a saved one; the built-ins stay), `?shot=plate|camera|capture`
 names a shot in the URL for a bookmark, and a plain `?bench=1` restores the
-last shot run. The knobs stay under "all the knobs": a knob moved by hand
+last shot run. The plate size the last run used is remembered in this browser
+as well (a fresh load once came up at the screen's default, 590 px, where the
+morning had been dialled to 850); `?px=` in the URL overrides it. The knobs stay under "all the knobs": a knob moved by hand
 turns its shot to custom, and the knobs are always the truth — the shot is
 their name. Every row and log carries the three names (`shot`) and the camera
 note (`camera_body`). The selftest `?bench=1&shottest=1` exercises the presets
