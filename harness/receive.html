@@ -281,6 +281,17 @@ function layerSummary(res) {
             (a.envelopeFields.tiling > 1 ? " (grid " + a.envelopeFields.grid.cols + "×" + a.envelopeFields.grid.rows + ", tile " + a.envelopeFields.tile + ")" : "") +
             " loop=" + a.envelopeFields.loop_s + "s" : "") +
           (a.envelopeFrames > 1 ? " ×" + a.envelopeFrames : "") + "</span>" :
+        // the beacon's verdict is the BANK's (2026-12-28 night): the envelope
+        // assembles across windows — 12 s of it at 20 fps against an 8 s
+        // window — so a window with no lock of its own is the normal case,
+        // and the red error it used to show read as a missing beacon
+        a.beacon && window.ocBankView && window.ocBankView.sealedW !== null ?
+          "<span class='ok'>BANK SEALED at w" + window.ocBankView.sealedW + " — the envelope is in hand</span>" +
+          (a.error || !a.alignMethod ? " <span class='dim'>(this window's own lock: " + (a.alignMethod || "none") + ")</span>" : "") :
+        a.beacon && window.ocBankView && window.ocBankView.have > 0 ?
+          "<span class='warn'>beacon bank " + window.ocBankView.have + "/5 — the envelope assembles across windows" +
+          (a.chunkSweep ? "; this window banked " + Object.keys(a.chunkSweep).length + " idx in " + a.chunkSweepPasses + " passes" : "") + "</span>" +
+          " <span class='dim'>(its own lock: " + (a.alignMethod || "none") + (a.error ? " — " + String(a.error).slice(0, 90) : "") + ")</span>" :
         a.error ? "<span class='bad'>" + a.error + "</span>" :
         a.dropletsPassed != null ? "<span class='" + (a.dropletsPassed > 0 ? "ok" : "warn") + "'>" + a.dropletsPassed + "/" + a.dropletsTried + " droplets</span>" :
         // a locked beacon holding its tag is HEALTHY — the envelope simply
@@ -869,6 +880,13 @@ async function harvestDecode(v, geo, file) {
   // gets the whole cap.
   const HOLD_BANK_N = 2, HOLD_BANK_CAP = 4;
   const bankState = {};   // target → { have, freshW, freshT }
+  // THE BANK'S VIEW (2026-12-28 night, "let's trial the beacon column"): the
+  // beacon's success is the bank's seal across windows, not a lock inside one
+  // — at 20 fps the envelope (240 frames, 12 s) outlasts the 8 s window by
+  // design. The results table, the window record, the bench's live line and
+  // its trial row read this instead of the window's own lock.
+  const bankView = { have: 0, sealedW: null, sealedS: null, target: null };
+  window.ocBankView = bankView;
   const bankTargetsOfIndex = {};   // emitter index → every bank label it has used (phase B)
   const bankLiveNow = (tNowS) => Object.keys(bankState).some(t => {
     const bs = bankState[t];
@@ -1125,10 +1143,13 @@ async function harvestDecode(v, geo, file) {
         if (e.ev === "chunk-bank") {
           const bs = bankState[e.target] || (bankState[e.target] = { have: 0, freshW: -1, freshT: -1e9 });
           bs.have = e.have || 0;
+          if (bankView.sealedW === null) { bankView.have = Math.max(bankView.have, bs.have); bankView.target = e.target; }
           if (e.fresh > 0) { bs.freshW = wrun; bs.freshT = wf1 / R; }
           if (e.index !== undefined) (bankTargetsOfIndex[e.index] || (bankTargetsOfIndex[e.index] = {}))[e.target] = true;
         }
         if (e.ev === "bank-seal" || e.ev === "bind" || e.ev === "rebind") {
+          if (bankView.sealedW === null) { bankView.sealedW = wrun; bankView.sealedS = +((performance.now() - t0Wall) / 1000).toFixed(1); }
+          bankView.have = 5;
           // Only THIS emitter's banks are done (phase B: banks are per
           // emitter; a 2-up's second tile keeps its own hold) — every label
           // the emitter ever banked under (its pre-bind operator bank, its
@@ -1210,6 +1231,7 @@ async function harvestDecode(v, geo, file) {
       if (discardedN) wRec.discarded = discardedN;
       if (phaseEv) wRec.phase = { ev: phaseEv.ev, f: phaseEv.f != null ? phaseEv.f : phaseEv.to, by: phaseEv.by };
       wRec.locked = lockedAny;
+      wRec.bank = { have: bankView.have, sealed_w: bankView.sealedW };   // the beacon's state as of this window: the bank's, across windows
       wRec.rows = res.emitters.map((em, ei) => ({
         e: ei, tile: em.tile, fid: em.fiducialWidthPx, reg: em.method,
         partial: em.partial || undefined, missing: em.partial ? (["TL", "TR", "BR", "BL"][em.missing] || em.missing) : undefined,   // registered on three marks and the centre
@@ -1330,6 +1352,7 @@ async function harvestDecode(v, geo, file) {
   $("harvest").innerHTML += receipt + "<br>";
   fieldLog.final = {
     done, wall_s: +wall, seeks, baseline, skipped_pct: saved,
+    beacon: { sealed_w: bankView.sealedW, sealed_s: bankView.sealedS, have: bankView.have },   // the bank's verdict for the run
     grabs: source.live ? grabs : undefined, waits: source.live ? waits : undefined,
     live_capture: source.live && window.ocLiveStats ? window.ocLiveStats() : undefined,   // the camera grab loop's receipt
     visited_s: +visitedS.toFixed(1), windows: wrun,
@@ -2658,7 +2681,8 @@ window.ocIntakeReady = (async function () {
     }));
     const peel = (pa && pa.best) ? (pa.best.p.ok === true ? "PEEL COMPLETE" : (pa.best.p.recovered || 0) + "/" + pa.best.p.K) : (pa && pa.list && pa.list.length ? pa.list.map(x => x.p.K ? (x.p.recovered || 0) + "/" + x.p.K : "no header").join(" ") : "no ledger");
     const line = "t" + B.trial + " w" + w.w + " [" + w.t0 + "–" + w.t1 + " s] wall " + w.wall_s + " s · " + (w.locked ? "LOCKED" : (w.error ? "no registration" : "no lock")) +
-      (rings.length ? " · " + rings.join("  ") : "") + " · +" + (w.added || 0) + " droplets · peel " + peel;
+      (rings.length ? " · " + rings.join("  ") : "") + " · +" + (w.added || 0) + " droplets · peel " + peel +
+      (w.bank ? " · beacon " + (w.bank.sealed_w != null ? "SEALED w" + w.bank.sealed_w : "bank " + w.bank.have + "/5") : "");
     const el = $("b_live");
     el.textContent = (line + "\n" + el.textContent).split("\n").slice(0, 6).join("\n");
   };
@@ -2682,6 +2706,15 @@ window.ocIntakeReady = (async function () {
     for (const k in snr) snr[k] = +(snr[k] / snrN[k]).toFixed(1);
     const peel = (fin.peels || []).find(p => p.ok) || (fin.peels || [])[0] || {};
     const bench = (log && log.bench) || window.ocBench || {};
+    // the beacon by the bank: the seal's window and time, else the indices in
+    // hand at exit; the windows with a lock of their own beside it
+    const sealWin = wins.find(w => w.bank && w.bank.sealed_w != null), lastBank = wins.slice().reverse().find(w => w.bank);
+    const beaconState = (fin.beacon || sealWin || lastBank) ? {
+      sealed_w: fin.beacon ? fin.beacon.sealed_w : (sealWin ? sealWin.bank.sealed_w : null),
+      sealed_s: fin.beacon && fin.beacon.sealed_s != null ? fin.beacon.sealed_s : (sealWin ? sealWin.wall_s : null),
+      have: fin.beacon ? fin.beacon.have : (lastBank ? lastBank.bank.have : 0),
+      lock_windows: wins.filter(w => (w.rows || []).some(r => (r.annuli || []).some(a => a && a.beacon && (a.method === "stream" || a.method === "preamble")))).length
+    } : undefined;
     return {
       trial: B.trial, label: B.label, started: log ? log.started : new Date().toISOString(),
       log_name: log ? "field-" + String(log.started).replace(/[^0-9]/g, "").slice(0, 14) + ".json" : undefined,
@@ -2696,6 +2729,7 @@ window.ocIntakeReady = (async function () {
       wall_s: fin.wall_s, windows: fin.windows != null ? fin.windows : (wins.length || undefined), locked_windows: wins.filter(w => w.locked).length,
       t_lock_s: firstLocked ? firstLocked.wall_s : null, t_payload_s: peelWin ? peelWin.wall_s : null,
       K: peel.K, recovered: peel.recovered, droplets: wins.reduce((s, w) => s + (w.added || 0), 0),
+      beacon: beaconState,
       snr_db: snr, skipped_s: fs.skipped_s || 0, waits: fin.waits, grabs: fin.grabs,
       live_capture: fin.live_capture, camera: log ? log.camera : undefined,
       // the plate's health: its rendered fps and the pacer's receipt (emit.html) —
@@ -2712,13 +2746,15 @@ window.ocIntakeReady = (async function () {
   function renderTable() {
     if (!B.rows.length) { $("b_table").innerHTML = ""; return; }
     const keys = ["a0", "a1", "a2", "a3", "beacon"];
-    let h = "<table><tr><th>#</th><th>label</th><th>code</th><th>exit</th><th>t lock</th><th>t payload</th><th>windows</th><th>blocks</th>" +
+    let h = "<table><tr><th>#</th><th>label</th><th>code</th><th>exit</th><th>t lock</th><th>t payload</th><th>windows</th><th>blocks</th><th title='the bank: sealed at which window and when, else the indices in hand of five; beside it, the windows that locked the beacon on their own'>beacon</th>" +
       keys.map(k => "<th>" + k + " dB</th>").join("") + "<th>skipped</th><th>plate</th><th>camera · grab</th></tr>";
     B.rows.forEach(r => {
       const cls = r.done ? "ok" : (r.exit === "dead-air" || r.exit === "dead-clip" ? "bad" : "warn");
       h += "<tr><td>" + r.trial + "</td><td title='" + String(r.overlay ? JSON.stringify(r.overlay) : "no overlay").replace(/'/g, "&#39;") + "'>" + (r.label || "") + (r.overlay ? " <span class='dim'>+overlay</span>" : "") + "</td><td>" + r.dring + "</td>" +
         "<td class='" + cls + "' title='" + String(r.error || "").replace(/'/g, "&#39;") + "'>" + r.exit + (r.capped ? " (cap)" : "") + (r.error ? " ✖ " + String(r.error).slice(0, 70) : "") + "</td><td>" + fmtS(r.t_lock_s) + "</td><td>" + fmtS(r.t_payload_s) + "</td>" +
         "<td>" + r.locked_windows + "/" + (r.windows || 0) + "</td><td>" + (r.recovered != null ? r.recovered + "/" + (r.K || "?") : "—") + "</td>" +
+        "<td>" + (r.beacon ? ((r.beacon.sealed_w != null ? "<span class='ok'>sealed w" + r.beacon.sealed_w + " · " + fmtS(r.beacon.sealed_s) + " s</span>" : "<span class='" + (r.beacon.have ? "warn" : "bad") + "'>" + (r.beacon.have || 0) + "/5</span>") +
+          " <span class='dim'>lock " + r.beacon.lock_windows + "/" + (r.windows || 0) + "</span>") : "—") + "</td>" +
         keys.map(k => "<td>" + (r.snr_db && r.snr_db[k] != null ? r.snr_db[k] : "—") + "</td>").join("") +
         "<td>" + fmtS(r.skipped_s) + " s</td><td class='" + (r.plate && (r.plate.stalled || r.plate.short_frames > 0 || r.plate.skipped_pct > 5) ? "bad" : "") + "'>" +
         (r.plate ? r.plate.fps + " fps" + (r.plate.vsync_hz != null ? " · " + r.plate.vsync_hz + " Hz/" + r.plate.hold + " · long " + r.plate.long_frames + (r.plate.short_frames ? " · SHORT " + r.plate.short_frames : "") : " · skipped " + r.plate.skipped_pct + "%") + (r.plate.stalled ? " STALLED" : "") : "—") + "</td>" +
@@ -3049,7 +3085,8 @@ window.ocIntakeReady = (async function () {
           { name: "the overlay reached the receiver's profile (the twin rendered it)", ok: overlayOk },
           { name: "the decoded text is the payload byte-for-byte", ok: row.text === B.msg },
           { name: "per-ring SNR was summarized", ok: !!(row.snr_db && Object.keys(row.snr_db).length >= 2) },
-          { name: "the trial's log carries the bench record", ok: !!(row.overlay && row.plate_px) }
+          { name: "the trial's log carries the bench record", ok: !!(row.overlay && row.plate_px) },
+          { name: "the row carries the beacon's bank state (the seal's window, or the indices in hand)", ok: !!(row.beacon && (row.beacon.sealed_w != null || row.beacon.have != null)) }
         ];
         const fails = asserts.filter(a => !a.ok).length;
         verdict = { selftest: true, bench: true, synth: synthCode, passes: asserts.length - fails, fails, asserts, row, want, got };

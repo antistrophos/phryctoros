@@ -373,8 +373,11 @@ overrides it for that load.
 on a fresh store, capped by the trial cap (the source ends and the harvest
 stops at the next window boundary; the row's exit says `capped`) or ended by
 the driver (payload validated, dead air, camera stopped), and lands as one row — time to lock, time
-to payload, windows locked, blocks recovered, mean SNR per ring and for the
-beacon, media skipped, the plate's rendered fps and its frames by refreshes
+to payload, windows locked, blocks recovered, the beacon by its bank (sealed
+at which window and when, else the indices in hand of five — the envelope
+assembles across windows, 12 s of it at 20 fps against an 8 s window, so a
+window's own lock is the lesser figure and sits beside it in grey), mean SNR
+per ring and for the beacon, media skipped, the plate's rendered fps and its frames by refreshes
 on screen (the pacer's receipt: a `SHORT` count marks a trial whose plate put
 a frame up for less than its hold), the camera's mode. Trials
 repeat until **Stop** or the trial count. The rows post to
