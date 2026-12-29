@@ -12632,6 +12632,11 @@ window.ocIntakeReady = (async function () {
   $("b_px").value = String(pxKeep >= 200 && pxKeep <= 1400 ? Math.round(pxKeep / 10) * 10 : Math.round(fitPx / 10) * 10); $("b_pxv").textContent = $("b_px").value;
   const rememberPx = () => { try { localStorage.setItem("oc_plate_px", $("b_px").value); } catch (e) {} };
   const status = (t, cls) => { $("b_status").textContent = t; $("b_status").className = cls || ""; };
+  // THE ZOOMED PLATE WINDOW (2026-12-28 evening): the plate reports its visual
+  // zoom and whether the plate fits its window with every state and heartbeat;
+  // either trouble is a reason not to run (the camera cannot see the plate whole).
+  const zoomTrouble = (z) => !z ? "" : z.zoom !== 1 ? "the plate window is pinch-zoomed \u00d7" + z.zoom + " \u2014 pinch out, or reload it (Ctrl+F5) and click inside it"
+    : z.fits === false ? "the plate does not fit the plate window (" + (z.inner || []).join("\u00d7") + " px) \u2014 a smaller plate size, or a bigger window" : "";
   const plateText = (t) => { $("b_plate").textContent = t; };
 
   // ——— the knobs: each owns one profile path; its base is the code's preset ———
@@ -12957,6 +12962,9 @@ window.ocIntakeReady = (async function () {
     out.push({ name: "the plate holds each frame round(vsync / " + fps + ") refreshes, no short frames, no stall",
       ok: !!(h && h.running && h.hold === Math.max(1, Math.round((h.vsync_hz || 60) / fps)) && !h.short_frames && !h.stalled), unknown: !(h && h.running), during: true,
       detail: h && h.running ? "hold " + h.hold + " · vsync " + h.vsync_hz + " Hz · short " + h.short_frames : "known once the plate runs" });
+    const z = h && h.zoom, zt = zoomTrouble(z);
+    out.push({ name: "the plate window is not zoomed and the plate fits it", ok: !!z && !zt, unknown: !z, pre: !!z,
+      detail: z ? (zt || "zoom 1 \u00b7 window " + (z.inner || []).join("\u00d7") + " px") : "known once the plate window answers" });
     return out;
   }
   function ticketGate() {
@@ -13096,9 +13104,11 @@ window.ocIntakeReady = (async function () {
     } else if (m.type === "plate-hud") {
       B.lastHud = m;
       if (T.active) { renderChecklist(); if (B.ticketRun) B.ticketRun.auto = ticketGate().auto; }
+      const zoomNote = zoomTrouble(m.zoom);
       if (m.running) plateText("plate: " + m.fps + "/" + m.target_fps + " fps" +
         (m.vsync_hz != null ? " · vsync " + m.vsync_hz + " Hz · hold " + m.hold + " · long " + m.long_frames + (m.short_frames ? " · SHORT " + m.short_frames : "") + " · lag " + m.lag_frames + " f" : " · skipped " + m.skipped_pct + "%") +
-        (m.stalled ? " — STALLED: do not trust this trial" : ""));
+        (m.stalled ? " — STALLED: do not trust this trial" : "") + (zoomNote ? " — " + zoomNote : ""));
+      else if (zoomNote) plateText("plate: stopped — " + zoomNote);
     }
   };
   const armPlate = (settings, msg, overlay) => new Promise(resolve => {
@@ -13326,6 +13336,15 @@ window.ocIntakeReady = (async function () {
           $("b_runAnyway").style.display = ""; if (T.active) renderChecklist(); return;
         }
         if (B.ticketRun) B.ticketRun.forced = (B.ticketRun.forced || []).concat(["plate page: " + (plate.built ? "built " + plate.built : "no build date") + ", the ticket needs after " + need]);
+      }
+      // THE ZOOMED PLATE WINDOW STOPS THE RUN (2026-12-28 evening): the arm's reply
+      // carries the window's visual zoom and whether the plate fits it. A touchpad
+      // pinch had zoomed the plate window ×5: the plate stood wider than the window
+      // and the camera saw a wall of grey, while every check read fine.
+      const zt = !plate.timeout ? zoomTrouble(plate.zoom) : "";
+      if (zt) {
+        if (!force) { status(zt + ", then Run; Run anyway runs it as it is", "bad"); $("b_runAnyway").style.display = ""; if (T.active) renderChecklist(); return; }
+        if (B.ticketRun) B.ticketRun.forced = (B.ticketRun.forced || []).concat(["plate window: " + zt]);
       }
       // The camera, at the emission's capture fps on a LIVE track: started or
       // restarted here, so a Start camera pressed before Apply (at 30 fps, the

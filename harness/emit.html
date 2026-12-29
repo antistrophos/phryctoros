@@ -23,7 +23,7 @@
   #settingsStr { width: 30rem; max-width: 100%; background: #0d0f12; color: #9ecbff; font: 12.5px monospace; padding: .3rem .45rem; border: 1px solid #444; }
   /* THE PLATE WINDOW (?bench=1): the canvas and nothing else — the bench
      (receive.html?bench=1) drives this page over a BroadcastChannel. */
-  body.bench { margin: 0; overflow: hidden; background: #000; }
+  body.bench { margin: 0; overflow: hidden; background: #000; touch-action: none; }   /* no touch pinch: a zoomed plate window is a plate the camera cannot see whole (2026-12-28 evening) */
   body.bench > :not(#stage):not(#hud):not(#benchArm) { display: none !important; }
   body.bench #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; background: transparent; }
   body.bench #cv { max-width: none; }
@@ -1227,6 +1227,40 @@ function ocArmFromSettings(s, msg) {
   const plateId = Math.random().toString(36).slice(2, 8);
   const post = (m) => { if (chan) try { chan.postMessage(Object.assign({ plate: plateId }, m)); } catch (e) {} };
   let clicked = false, pending = null, plateW = 0;
+  // THE ZOOMED PLATE WINDOW (2026-12-28 evening): a touchpad pinch over the plate
+  // window zoomed its visual viewport ×5 — the 690 px plate stood 3450 px wide
+  // with its left edge two-thirds across the window, and the camera saw a wall of
+  // grey. A touchpad pinch arrives as a ctrl+wheel: refused here; a touch pinch is
+  // refused by touch-action. What slips through (keys, an older gesture) is
+  // measured — visualViewport.scale, and whether the plate fits the window — and
+  // rides every plate-state and heartbeat, so the bench refuses to run on it; a
+  // banner says so on the plate itself.
+  addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+  const vv = window.visualViewport || null;
+  const zoomInfo = () => {
+    const scale = vv ? +vv.scale.toFixed(3) : 1;
+    const fits = plateW > 0 ? (plateW * scale <= innerWidth + 1 && plateW * scale <= innerHeight + 1) : true;
+    return { zoom: scale, dpr: +devicePixelRatio.toFixed(3), inner: [innerWidth, innerHeight], fits };
+  };
+  const zoomBanner = document.createElement("div");
+  zoomBanner.id = "benchZoom";
+  zoomBanner.style.cssText = "position:fixed;left:0;top:0;display:none;z-index:11;box-sizing:border-box;background:#7a1f1f;color:#fff;font:600 16px/1.4 system-ui,sans-serif;padding:.5rem .8rem;transform-origin:0 0;pointer-events:none";
+  document.body.appendChild(zoomBanner);
+  const showZoom = () => {
+    const z = zoomInfo();
+    if (z.zoom === 1 && z.fits) { zoomBanner.style.display = "none"; return; }
+    // a fixed element sits on the LAYOUT viewport, and a pinch shows only part of
+    // it: put the banner at the part on screen, scaled back to a legible size
+    const sc = vv ? vv.scale : 1;
+    zoomBanner.style.left = (vv ? vv.offsetLeft : 0) + "px"; zoomBanner.style.top = (vv ? vv.offsetTop : 0) + "px";
+    zoomBanner.style.transform = "scale(" + (1 / sc) + ")"; zoomBanner.style.width = Math.round((vv ? vv.width : innerWidth) * sc) + "px";
+    zoomBanner.textContent = z.zoom !== 1
+      ? "PLATE WINDOW PINCH-ZOOMED \u00d7" + z.zoom + " \u2014 pinch out, or reload this window (Ctrl+F5) and click inside it: the camera cannot see the plate whole"
+      : "the plate (" + plateW + " px) does not fit this window (" + innerWidth + "\u00d7" + innerHeight + ") \u2014 a smaller plate size in the bench, or a bigger window";
+    zoomBanner.style.display = "block";
+  };
+  if (vv) { vv.addEventListener("resize", showZoom); vv.addEventListener("scroll", showZoom); }
+  addEventListener("resize", showZoom);
   const face = document.createElement("div");
   face.id = "benchArm";
   face.innerHTML = "<div><b>Plate window " + plateId + "</b> — armed by the bench.<br><br>" +
@@ -1238,6 +1272,7 @@ function ocArmFromSettings(s, msg) {
     if (m.plate_px) plateW = +m.plate_px;
     const cv = $("cv");
     if (plateW > 0) { cv.style.width = plateW + "px"; cv.style.height = "auto"; }
+    showZoom();
     if (m.surround) document.body.style.background = m.surround;
   };
   // What the plate is emitting, in the fields a trial row wants to carry.
@@ -1256,7 +1291,7 @@ function ocArmFromSettings(s, msg) {
   });
   const state = (id, extra) => Object.assign({
     type: "plate-state", id, running, clicked, settings: ocSettingsString(), built: document.lastModified,
-    session32: profile.session32, plate_px: plateW, digest: digest(),
+    session32: profile.session32, plate_px: plateW, digest: digest(), zoom: zoomInfo(),
     canvas: { w: $("cv").width, h: $("cv").height }
   }, extra || {});
   function arm(m) {
@@ -1285,10 +1320,11 @@ function ocArmFromSettings(s, msg) {
   // the pacer's receipt: vsync rate and hold, frames by refreshes on screen,
   // short and long frames, stalls, the lag behind the wall clock.
   setInterval(() => {
+    showZoom();
     if (!chan) return;
     const fps = profile.frame_rate_hz, rfps = fpsWindow.length / 2;
     const noVsync = running && pacer.lastCb > 0 && performance.now() - pacer.lastCb > 500;
-    post(Object.assign({ type: "plate-hud", running, fps: running ? +rfps.toFixed(1) : 0, target_fps: fps, frame: lastF,
+    post(Object.assign({ type: "plate-hud", running, zoom: zoomInfo(), fps: running ? +rfps.toFixed(1) : 0, target_fps: fps, frame: lastF,
            stalled: !!(running && ((fpsWindow.length >= 4 && rfps < fps * 0.7) || noVsync)), no_vsync: noVsync || undefined,
            hud: String($("hud").textContent).slice(0, 160) }, running ? pacer.health() : {}));
   }, 1000);
@@ -1322,7 +1358,8 @@ function ocArmFromSettings(s, msg) {
       { name: "the settings string round-trips exactly", ok: ocSettingsString() === settings },
       { name: "the overlay reached the emitted profile (beacon amplitudes, background, floor)", ok: amp1 === "0.0108,0.0162,0.0405" && profile.render.background === 0.58 && !!profile.bands && profile.bands[0].lo.fixed === 1.02 },
       { name: "the plate is sized and the surround set", ok: $("cv").style.width === "500px" && getComputedStyle(document.body).backgroundColor === "rgb(128, 128, 128)" },
-      { name: "plate-state reported running with the overlay in its digest", ok: seen.some(m => m.type === "plate-state" && m.id === "st1" && m.running && m.digest && m.digest.beacon_amp && m.digest.beacon_amp.join(",") === "0.0108,0.0162,0.0405" && m.digest.floor === 1.02) }
+      { name: "plate-state reported running with the overlay in its digest", ok: seen.some(m => m.type === "plate-state" && m.id === "st1" && m.running && m.digest && m.digest.beacon_amp && m.digest.beacon_amp.join(",") === "0.0108,0.0162,0.0405" && m.digest.floor === 1.02) },
+      { name: "plate-state carries the window's visual zoom (1) and whether the plate fits it", ok: seen.some(m => m.type === "plate-state" && m.id === "st1" && m.zoom && m.zoom.zoom === 1 && typeof m.zoom.fits === "boolean" && m.zoom.fits === (500 <= innerWidth && 500 <= innerHeight)) }
     ];
     // THE PACER on this window's own vsync: a second and a half of emission,
     // then its receipt — frames advanced by counted callbacks, the hold the

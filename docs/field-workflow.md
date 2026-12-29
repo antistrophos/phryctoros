@@ -47,12 +47,16 @@ the steps no page can set, in words (the body's mode and shutter, the tripod,
 the window beside the plate), `needs_page_after` is an ISO time both pages must
 have been built after (the bench reads each page's build date and refuses a
 stale one), and `bench: true` says the ticket is satisfied only by bench runs.
-Two stops guard the run itself (2026-12-28 evening, after a ticket naming the
-α6700 ran seventeen dead trials on the laptop's own camera): a plate window
-that answers the arm without the build date the ticket needs, or with an older
-one, stops the run with "reload the plate window", and a camera the shot names
-that the browser does not list stops it with "is it on, awake and in USB
-streaming mode?"; Run anyway overrides either, and every row records it.
+Three stops guard the run itself (2026-12-28 evening, after a ticket naming
+the α6700 ran seventeen dead trials on the laptop's own camera, with the plate
+window pinch-zoomed five times by a touchpad): a plate window that answers the
+arm without the build date the ticket needs, or with an older one, stops the
+run with "reload the plate window"; a camera the shot names that the browser
+does not list stops it with "is it on, awake and in USB streaming mode?"; and a
+plate window that is pinch-zoomed, or too small for the plate, stops it too
+(the plate page refuses the touchpad's pinch, reports its zoom with every
+heartbeat, and shows a banner on the plate). Run anyway overrides any of them,
+and every row records it.
 A bench run names its ticket in the log (`bench.ticket`), and that name is the
 match, with `peel_ok` if the ticket asks; a bench twin counts as the twin leg.
 Drafts saved from a bench (`results/ticket-<id>.json`) join the queue, marked,
