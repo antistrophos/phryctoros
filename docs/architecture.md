@@ -255,7 +255,8 @@ live ───────┘     frames lag                                    
   window's 10.6 ms a look, the sampler was 8.0; everything after the crossing
   is one-dimensional per ring and stays on the CPU. The CPU sampler is the path
   without WebGL2 (the suites in-page, the file:// standalone) and the oracle:
-  `?gpuverify=1` runs it beside the GPU on every look and the log carries their
+  the bench's parity oracle (`?gpuverify=1`, or a capture preset that carries
+  `gpuverify`) runs it beside the GPU on every look and the log carries their
   disagreement (float32 and 8-bit bilinear weights: a few 1e-5 units). The
   camera grab moved to the GPU the day before (stage 1, `harness/grab-worker.js`).
 - **Store and lease** (`src/harvest.js`): ledgers are content-addressed;

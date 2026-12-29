@@ -45,8 +45,9 @@ a second button runs it in the bench: `shot` holds the bench's three presets in
 full (`plate`, `camera`, `capture`, as the bench saves them), `checklist` lists
 the steps no page can set, in words (the body's mode and shutter, the tripod,
 the window beside the plate), `needs_page_after` is an ISO time both pages must
-have been built after (the bench reads each page's build date and refuses a
-stale one), and `bench: true` says the ticket is satisfied only by bench runs.
+have been built after, or `{ receiver, plate }` when the two differ (the bench
+reads each page's build date and refuses a stale one), and `bench: true` says
+the ticket is satisfied only by bench runs.
 Three stops guard the run itself (2026-12-28 evening, after a ticket naming
 the α6700 ran seventeen dead trials on the laptop's own camera, with the plate
 window pinch-zoomed five times by a touchpad): a plate window that answers the
@@ -61,7 +62,10 @@ A bench run names its ticket in the log (`bench.ticket`), and that name is the
 match, with `peel_ok` if the ticket asks; a bench twin counts as the twin leg.
 Drafts saved from a bench (`results/ticket-<id>.json`) join the queue, marked,
 until one is committed. The ticket `settle-20fps-a6700` is the first of this
-kind: a42qx at 20 fps, the α6700 at 1/250, diag on, three trials.
+kind: a42qx at 20 fps, the α6700 at 1/250, diag on, three trials. The second,
+`knife-edge-20fps-a6700` (2026-12-29), re-runs that shot on the fixed GPU
+sampler with the parity oracle beside it: its capture carries `gpuverify`, and
+its `needs_page_after` names a date for each page.
 
 ## 2. The take console
 
@@ -312,8 +316,9 @@ grab on the page (`grab canvas`), which on a small machine costs the plate and
 the grab their frames. The decode itself samples the rings on the GPU inside
 its worker (stage 2 of the GPU pipeline, 2026-12-29): one job per window walks
 every ray of every ring as the CPU sampler would and hands back contours;
-`?gpu=0` turns it off, `?gpuverify=1` runs the CPU sampler beside it and logs
-their disagreement, and each window's line carries the sampler's receipt. The
+`?gpu=0` turns it off, the bench's **parity oracle** box (or `?gpuverify=1`)
+runs the CPU sampler beside it and logs their disagreement, and each window's
+line carries the sampler's receipt. The
 row's plate column carries the share of emission
 frames the plate never drew; above a few percent, the trial is not evidence.
 
@@ -372,7 +377,10 @@ plus the active checklist as `results/ticket-<name>.json`, listed by both pages
 until it is committed into the queue. The **diag** box in the metadata row is
 the look record's switch for every harvest on this page, remembered in the
 browser and on by default; a capture preset sets it, and `?diag=` in a URL
-overrides it for that load.
+overrides it for that load. The **parity oracle** box beside it runs the CPU
+sampler beside the GPU sampler on every look and puts their disagreement in the
+row (`gpu.parity`); it is off unless a capture preset or `?gpuverify=1` turns
+it on, and a ticket's check names the state the ticket wants.
 
 **Run** arms both sides and runs trials: each trial is a live harvest
 on a fresh store, capped by the trial cap (the source ends and the harvest

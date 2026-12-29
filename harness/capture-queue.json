@@ -1,6 +1,6 @@
 {
  "version": 1,
- "note": "The capture queue \u2014 the agent's tickets for the recording kitchen. Declarative: orders.html derives completion from the posted harvest logs; nothing is checked off by hand. Authored by Pharos; committed because the experiment plan is provenance. Phase C (2026-09-03): the continuous receiver's field referees \u2014 the handheld range take under the streams and the first live take. The third referee, a second false-solve, cannot be ordered: it is whatever the field produces next. 2026-12-28: the September tickets (arrayab-close-1, arrayab-close-2-swap, arrayab-range, stream-handheld-range, live-first-take) retired to docs/attic.md \u2014 three satisfied, two written for retired codes; a ticket now carries a shot and a checklist and runs from the bench.",
+ "note": "The capture queue \u2014 the agent's tickets for the recording kitchen. Declarative: orders.html derives completion from the posted harvest logs; nothing is checked off by hand. Authored by Pharos; committed because the experiment plan is provenance. Phase C (2026-09-03): the continuous receiver's field referees \u2014 the handheld range take under the streams and the first live take. The third referee, a second false-solve, cannot be ordered: it is whatever the field produces next. 2026-12-28: the September tickets (arrayab-close-1, arrayab-close-2-swap, arrayab-range, stream-handheld-range, live-first-take) retired to docs/attic.md \u2014 three satisfied, two written for retired codes; a ticket now carries a shot and a checklist and runs from the bench. 2026-12-29: the knife-edge ticket re-runs the settle shot on the fixed GPU sampler with the parity oracle beside it; a ticket\u2019s capture may carry `gpuverify`, and `needs_page_after` may name a date per page ({receiver, plate}).",
  "orders": [
   {
    "id": "settle-20fps-a6700",
@@ -41,6 +41,50 @@
     "This window stays visible beside the plate window for the whole run"
    ],
    "needs_page_after": "2026-12-28T17:00:00Z"
+  },
+  {
+   "id": "knife-edge-20fps-a6700",
+   "title": "The knife-edge re-run: a42qx at 20 fps on the fixed GPU sampler, the CPU oracle beside it",
+   "why": "Stage 2 (bce7cdc) put the ring sampler on the GPU and the beacon paid: in bench-20261229071323 the bank sealed at window 9 on median where the morning\u2019s run (bench-20261229050906) sealed at 4, with chunk passes 2.4 a sweep against 2.9 and the data rings unchanged. The cause is a knife-edge: a blended look\u2019s midpoint plateau normalizes to exactly 0.5 on 8-bit frames, the crossing threshold, and float64 took the first ramp where the GPU\u2019s float32 took the second. eca169f gives both samplers a 1e-5 margin and the GPU exact taps; the 8-bit twin under the oracle agrees to one radial step over 1.87 M rays. This ticket is the field\u2019s parity on camera frames, which no twin can give: the CPU sampler runs beside the GPU on every look and each row\u2019s gpu.parity carries the disagreement \u2014 want max |\u0394r| under 0.01 units and found differing on under 0.5 % of rays \u2014 and the bank should seal by window 4 or 5 again with passes near 2.9. The oracle costs about the decode\u2019s pre-GPU time, so t_payload is not this run\u2019s number; the seal\u2019s window, the passes and the parity are. Five trials; until Stop is welcome.",
+   "twin": false,
+   "count": 5,
+   "bench": true,
+   "match": {},
+   "shot": {
+    "plate": {
+     "dring": "a42qx",
+     "prof": "v3",
+     "tiling": "1",
+     "quad": true,
+     "overlay": {
+      "frame_rate_hz": 20
+     },
+     "surround": "#000000"
+    },
+    "camera": {
+     "dev": "ILCE-6700",
+     "res": "1920x1080",
+     "capfps": 60,
+     "body": "M mode \u00b7 1/250 s \u00b7 AF off \u00b7 AE locked (set on the body)"
+    },
+    "capture": {
+     "diag": true,
+     "gpuverify": true,
+     "cap": 240,
+     "trials": 0,
+     "loop": 180
+    }
+   },
+   "checklist": [
+    "Body: M mode, shutter 1/250 s, AF off, AE locked; ISO as it meters",
+    "Camera on the tripod, the plate centred; the sight shows the fiducial at 125\u2013159 px, grade A",
+    "Both pages hard-refreshed (Ctrl+F5) since the knife-edge fix \u2014 the bench\u2019s worker modules load with its page (the page checks below show both build dates)",
+    "The plate window at 850 px and not zoomed; this window stays visible beside it for the whole run"
+   ],
+   "needs_page_after": {
+    "receiver": "2026-12-29T16:59:00Z",
+    "plate": "2026-12-29T03:30:00Z"
+   }
   }
  ]
 }

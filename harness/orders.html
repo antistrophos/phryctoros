@@ -95,7 +95,7 @@ function shotLine(sh) {
   const p = sh.plate || {}, c = sh.camera || {}, k = sh.capture || {};
   return [p.dring && (p.dring + ((p.overlay || {}).frame_rate_hz ? " · " + p.overlay.frame_rate_hz + " fps" : "")),
           (c.res || c.dev) && ((c.dev || "any camera") + " " + String(c.res || "").replace("x", "×") + " @ " + (c.capfps || "?") + (c.body ? " · " + c.body : "")),
-          k.cap && ("diag " + (k.diag ? "on" : "off") + " · cap " + k.cap + " s")].filter(Boolean).join("  |  ");
+          k.cap && ("diag " + (k.diag ? "on" : "off") + (k.gpuverify ? " · parity oracle on" : "") + " · cap " + k.cap + " s")].filter(Boolean).join("  |  ");
 }
 function physLine(card) {
   const bits = [];
@@ -183,7 +183,9 @@ async function scan() {
     { name: "a bench log naming its ticket satisfies the ticket's camera leg", ok: logMatches({ bench: { ticket: "tk1" }, final: { peels: [{ ok: true }] } }, { id: "tk1", bench: true, match: { peel_ok: true } }, "camera") === true },
     { name: "a bench twin naming its ticket satisfies the twin leg, not the camera leg", ok: logMatches({ bench: { ticket: "tk1", synth: "a42qx" } }, { id: "tk1", bench: true, match: {} }, "synthetic") === true && logMatches({ bench: { ticket: "tk1", synth: "a42qx" } }, { id: "tk1", bench: true, match: {} }, "camera") === false },
     { name: "a bench log naming another ticket, or a take log, does not satisfy a bench ticket", ok: logMatches({ bench: { ticket: "tk2" } }, { id: "tk1", bench: true, match: {} }, "camera") === false && logMatches(fx, { id: "tk1", bench: true, match: {} }, "camera") === false },
-    { name: "the queue's 20 fps settle ticket carries a shot and a checklist", ok: QUEUE.orders.some(o => o.id === "settle-20fps-a6700" && o.shot && o.shot.plate && o.checklist && o.checklist.length >= 3) }
+    { name: "the queue's 20 fps settle ticket carries a shot and a checklist", ok: QUEUE.orders.some(o => o.id === "settle-20fps-a6700" && o.shot && o.shot.plate && o.checklist && o.checklist.length >= 3) },
+    // the knife-edge ticket (2026-12-29): the capture carries the parity oracle, the build dates are per page
+    { name: "the queue's knife-edge ticket carries the parity oracle in its capture and a build date for each page", ok: QUEUE.orders.some(o => o.id === "knife-edge-20fps-a6700" && o.bench && o.shot && o.shot.capture && o.shot.capture.gpuverify === true && o.needs_page_after && o.needs_page_after.receiver && o.needs_page_after.plate && o.checklist && o.checklist.length >= 3) }
   ];
   const fails = asserts.filter(a => !a.ok).length;
   fetch("/harness-result?page=orders-selftest", { method: "POST",

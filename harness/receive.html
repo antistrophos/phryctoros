@@ -44,6 +44,7 @@
   <label id="v3opts" style="display:none"><input id="m_solve" type="checkbox" checked> plate solve <input id="m_beacon" type="checkbox" checked> beacon <input id="m_quad" type="checkbox"> quadrant corners (v3.1) <input id="m_qrp" type="checkbox"> persistent QR (diagnostic) D-ring <select id="m_dring"><option value="f24">v0 M=2/F=4</option><option value="a42">A-inner M=4/F=2 (1b)</option><option value="a42q">a42q center revision (quadrant3 + variant)</option><option value="a44q">a44q center revision @ F=4 (rate lever)</option><option value="a42qx">a42qx center revision, keyed TL (full roll, handedness)</option><option value="a44qx">a44qx keyed TL @ F=4</option><option value="a42k">a42k k-split rescue [2,3,5] no-k1 (class 0.075)</option><option value="a82">A-inner M=8/F=2 (1b+A/B)</option></select></label>
   <label>capture fps <select id="m_capfps"><option value="30">30</option><option value="60">60</option></select></label>
   <label title="the beacon's look record (every look the clock saw) rides into the field log — about 80 KB a window; remembered in this browser; ?diag=1 or ?diag=0 in the URL overrides it for that load"><input id="m_diag" type="checkbox"> diag</label>
+  <label title="the parity oracle: the CPU sampler runs beside the GPU sampler on every look and their disagreement rides into the row and the log (the knife-edge, 2026-12-29) — about the decode's cost before the GPU sampler; off unless a capture preset or ?gpuverify=1 turns it on"><input id="m_gpuv" type="checkbox"> parity oracle</label>
   <label>notes <input id="m_notes" style="width:12rem"></label>
 </fieldset>
 
@@ -185,6 +186,10 @@ window.ocCam = (() => {
 window.ocClockOff = new URLSearchParams(location.search).get("clock") === "0";
 window.ocGpuSample = new URLSearchParams(location.search).get("gpu") !== "0";    // ?gpu=0: the decode worker samples the rings on the CPU (stage 2 of the GPU pipeline, 2026-12-29)
 window.ocGpuVerify = new URLSearchParams(location.search).get("gpuverify") === "1";   // ?gpuverify=1: the CPU sampler runs beside the GPU on every look; the disagreement rides into the log
+(function () {   // the parity oracle's box in the metadata row mirrors the flag; a capture preset sets both (the knife-edge ticket, 2026-12-29)
+  const box = document.getElementById("m_gpuv");
+  if (box) { box.checked = !!window.ocGpuVerify; box.addEventListener("change", () => { window.ocGpuVerify = box.checked; }); }
+})();
 window.ocSynthU8 = new URLSearchParams(location.search).get("u8") === "1";   // ?u8=1: the synthetic twin's frames quantized to 8 bits (norm 255), as a camera's are — the GPU sampler's R8 path under the oracle (2026-12-29)
 // THE MIRROR FLAG (C9 as ruled 2026-12-26): left unset, a keyed plate decides
 // its own handedness in the pipeline — the frames are flipped before
@@ -2248,6 +2253,7 @@ window.ocIntakeReady = (async function () {
     },
     capture: {
       "diagnostic · diag on · until Stop": { diag: true, cap: 240, trials: 0, loop: 180 },
+      "parity oracle · diag on · until Stop": { diag: true, gpuverify: true, cap: 240, trials: 0, loop: 180 },
       "quick look · 3 trials": { diag: false, cap: 150, trials: 3, loop: 180 },
       "baseline · diag off · until Stop": { diag: false, cap: 240, trials: 0, loop: 180 }
     }
@@ -2271,7 +2277,7 @@ window.ocIntakeReady = (async function () {
     plate: () => ({ dring: $("b_dring").value, prof: $("b_prof").value, tiling: $("b_tiling").value, quad: $("b_quad").checked,
                     overlay: (readOverlay().ov || {}), surround: $("b_sur").value, px: +$("b_px").value }),
     camera: () => ({ dev: B.cameraDev !== undefined ? B.cameraDev : devLabel(), res: $("m_res") ? $("m_res").value : "1920x1080", capfps: captureFps(), body: B.cameraBody || "" }),
-    capture: () => ({ diag: !!window.ocDiag, cap: +$("b_cap").value || 240, trials: +$("b_n").value || 0, loop: +$("b_loop").value || 180 })
+    capture: () => ({ diag: !!window.ocDiag, gpuverify: window.ocGpuVerify ? true : undefined, cap: +$("b_cap").value || 240, trials: +$("b_n").value || 0, loop: +$("b_loop").value || 180 })
   };
   function shotMatch(kind, prefer) {
     const cur = shotRead[kind](), all = shotsOf(kind);
@@ -2284,7 +2290,7 @@ window.ocIntakeReady = (async function () {
       if (kind === "camera" && (p.res || "1920x1080") === cur.res && +p.capfps === cur.capfps && (p.body || "") === cur.body &&
           (p.dev ? (String(devLabel()).toLowerCase().includes(String(p.dev).toLowerCase()) || (B.cameraDev || "").toLowerCase() === String(p.dev).toLowerCase())
                  : (!devLabel() && !B.cameraDev))) return name;
-      if (kind === "capture" && !!p.diag === cur.diag && +p.cap === cur.cap && +(p.trials || 0) === cur.trials && +p.loop === cur.loop) return name;
+      if (kind === "capture" && !!p.diag === cur.diag && !!p.gpuverify === !!cur.gpuverify && +p.cap === cur.cap && +(p.trials || 0) === cur.trials && +p.loop === cur.loop) return name;
     }
     return "";
   }
@@ -2297,7 +2303,7 @@ window.ocIntakeReady = (async function () {
     const surT = $("b_sur").options[$("b_sur").selectedIndex]; 
     return "plate " + p.dring + " · " + fps + " fps" + (other.length ? " + " + other.join(", ") : "") + " · " + p.px + " px on " + (surT ? surT.textContent : p.surround) +
       "   |   camera " + (c.dev || "any") + " · " + String(c.res).replace("x", "×") + " @ " + c.capfps + " fps" + (c.body ? " · body: " + c.body : "") +
-      "   |   capture diag " + (k.diag ? "ON" : "off") + " · cap " + k.cap + " s · " + (k.trials ? k.trials + " trials" : "until Stop") + " · loop " + k.loop + " s";
+      "   |   capture diag " + (k.diag ? "ON" : "off") + " · cap " + k.cap + " s · " + (k.trials ? k.trials + " trials" : "until Stop") + " · loop " + k.loop + " s" + (k.gpuverify ? " · PARITY ORACLE on" : "");
   }
   function refreshShotBar() {
     for (const kind in SHOT_SEL) { const sel = $(SHOT_SEL[kind]); if (sel) sel.value = shotMatch(kind, sel.value); }
@@ -2334,6 +2340,8 @@ window.ocIntakeReady = (async function () {
       window.ocDiag = !!c.diag;   // read at harvest time: no reload
       if ($("m_diag")) $("m_diag").checked = window.ocDiag;
       try { localStorage.setItem("oc_diag", window.ocDiag ? "1" : "0"); } catch (e) {}
+      window.ocGpuVerify = !!c.gpuverify;   // the parity oracle, read at decode time too; a preset without it turns it off
+      if ($("m_gpuv")) $("m_gpuv").checked = window.ocGpuVerify;
       if (c.cap) $("b_cap").value = String(c.cap);
       $("b_n").value = String(c.trials || 0);
       if (c.loop) $("b_loop").value = String(c.loop);
@@ -2396,7 +2404,7 @@ window.ocIntakeReady = (async function () {
   const ticketSummary = (t) => { const s0 = t.shot || {}; return [
     s0.plate && (s0.plate.dring + ((s0.plate.overlay || {}).frame_rate_hz ? " · " + s0.plate.overlay.frame_rate_hz + " fps" : "")),
     s0.camera && ((s0.camera.dev || "any camera") + " " + String(s0.camera.res || "").replace("x", "×") + " @ " + (s0.camera.capfps || "?") + (s0.camera.body ? " · " + s0.camera.body : "")),
-    s0.capture && ("diag " + (s0.capture.diag ? "on" : "off") + " · cap " + s0.capture.cap + " s · " + (s0.capture.trials ? s0.capture.trials + " trials" : "until Stop"))].filter(Boolean).join("   |   "); };
+    s0.capture && ("diag " + (s0.capture.diag ? "on" : "off") + (s0.capture.gpuverify ? " · parity oracle on" : "") + " · cap " + s0.capture.cap + " s · " + (s0.capture.trials ? s0.capture.trials + " trials" : "until Stop"))].filter(Boolean).join("   |   "); };
   async function loadTickets() {
     const out = [];
     try { const r = await fetch("capture-queue.json", { cache: "no-store" }); if (r.ok) (((await r.json()) || {}).orders || []).forEach(o => out.push(o)); } catch (e) {}
@@ -2425,19 +2433,27 @@ window.ocIntakeReady = (async function () {
   const manualItems = () => (T.active && Array.isArray(T.active.checklist)) ? T.active.checklist : [];
   T.manualState = () => { const o = {}; manualItems().forEach((it, i) => { o[it] = !!T.manual[i]; }); return o; };
   const builtAfter = (lm, iso) => { if (!iso || !lm) return null; const b = new Date(lm); return isNaN(+b) ? null : +b >= +new Date(iso); };
+  // `needs_page_after` is one ISO time for both pages, or { receiver, plate }
+  // when the two pages' builds differ (the knife-edge ticket, 2026-12-29: the
+  // receiver changed, the plate did not)
+  const needAfter = (t, page) => { const n = t && t.needs_page_after; if (!n) return null; return typeof n === "string" ? n : (n[page] || null); };
+  const whenStr = iso => String(iso).slice(0, 16).replace("T", " ") + "Z";
   function autoChecks() {
     const t = T.active, s0 = (t && t.shot) || {}, c = s0.camera || {}, out = [];
     out.push({ name: "this window is visible", ok: document.visibilityState === "visible", pre: true });
     if (s0.capture) out.push({ name: "diag " + (s0.capture.diag ? "on" : "off"), ok: !!window.ocDiag === !!s0.capture.diag, pre: true });
-    if (t && t.needs_page_after) {
-      const when = String(t.needs_page_after).slice(0, 16).replace("T", " ") + "Z";
-      const rx = builtAfter(document.lastModified, t.needs_page_after);
-      out.push({ name: "this receiver page was built after " + when, ok: rx === true, pre: true, detail: "built " + document.lastModified });
-      const pbuilt = (B.plateState && B.plateState.built) || B.plateBuilt, pb = builtAfter(pbuilt, t.needs_page_after);
+    if (s0.capture) out.push({ name: "the parity oracle " + (s0.capture.gpuverify ? "on" : "off"), ok: !!window.ocGpuVerify === !!s0.capture.gpuverify, pre: true });
+    const nr = needAfter(t, "receiver"), np = needAfter(t, "plate");
+    if (nr) {
+      const rx = builtAfter(document.lastModified, nr);
+      out.push({ name: "this receiver page was built after " + whenStr(nr), ok: rx === true, pre: true, detail: "built " + document.lastModified });
+    }
+    if (np) {
+      const pbuilt = (B.plateState && B.plateState.built) || B.plateBuilt, pb = builtAfter(pbuilt, np);
       // a plate window that has answered without a build date runs a page from
       // before the dates were sent (2026-12-28 midday): older than any ticket asks
       const answered = !!(B.plateState || B.plateSeen);
-      out.push({ name: "the plate page was built after " + when, ok: pb === true, pre: pb !== null || answered, unknown: pb === null && !answered,
+      out.push({ name: "the plate page was built after " + whenStr(np), ok: pb === true, pre: pb !== null || answered, unknown: pb === null && !answered,
         detail: pbuilt ? "built " + pbuilt : answered ? "the plate window answered with no build date — it runs an older page: reload it (Ctrl+F5), then click inside it" : "unknown until the plate window answers (open it, or Ping plate)" });
     }
     if (c.res || c.capfps) {
@@ -2508,6 +2524,10 @@ window.ocIntakeReady = (async function () {
     A("the capture preset sets diag, cap, trials and loop", window.ocDiag === false && $("b_cap").value === "150" && $("b_n").value === "3" && $("b_loop").value === "180" && $("s_cap").value === "quick look · 3 trials");
     shotApply.capture(SHOT_BUILTIN.capture["diagnostic · diag on · until Stop"]); refreshShotBar();
     A("the diagnostic preset turns diag on without a reload", window.ocDiag === true && $("s_cap").value === "diagnostic · diag on · until Stop");
+    shotApply.capture(SHOT_BUILTIN.capture["parity oracle · diag on · until Stop"]); refreshShotBar();
+    A("the parity oracle preset turns the oracle on, flag and box, and the select and summary show it", window.ocGpuVerify === true && $("m_gpuv").checked === true && $("s_cap").value === "parity oracle · diag on · until Stop" && /PARITY ORACLE on/.test(shotSummary()));
+    shotApply.capture(SHOT_BUILTIN.capture["diagnostic · diag on · until Stop"]); refreshShotBar();
+    A("the diagnostic preset turns the oracle off again", window.ocGpuVerify === false && $("m_gpuv").checked === false && $("s_cap").value === "diagnostic · diag on · until Stop");
     shotApply.camera(SHOT_BUILTIN.camera["α6700 USB · 1080p60 · 1/250 manual"]); refreshShotBar();
     A("the camera preset sets the size and capture fps and remembers the body", $("m_res").value === "1920x1080" && captureFps() === 60 && /1\/250/.test(B.cameraBody) && $("s_cam").value === "α6700 USB · 1080p60 · 1/250 manual");
     $("s_name").value = "shottest tmp"; $("s_saveCap").onclick();
@@ -2538,7 +2558,7 @@ window.ocIntakeReady = (async function () {
         A("the checklist rendered one box per manual item", t.checklist.every((it, i) => !!$("ck_" + i)));
         const g1 = ticketGate();
         A("Run is gated while the boxes are unticked", g1.block.length >= t.checklist.length);
-        A("the page's checks read this page's build date against needs_page_after", g1.auto["this receiver page was built after " + String(t.needs_page_after).slice(0, 16).replace("T", " ") + "Z"] === true);
+        A("the page's checks read this page's build date against needs_page_after", g1.auto["this receiver page was built after " + whenStr(needAfter(t, "receiver"))] === true);
         t.checklist.forEach((it, i) => { $("ck_" + i).checked = true; $("ck_" + i).dispatchEvent(new Event("change")); });
         const g2 = ticketGate();
         A("ticking every box clears the gate (the plate's build date is unknown without a plate window, and does not block)", g2.block.length === 0 && g2.auto["this window is visible"] === true);
@@ -2546,6 +2566,19 @@ window.ocIntakeReady = (async function () {
         A("a capture preset with diag off unticks the box and the ticket's check turns red", $("m_diag").checked === false && ticketGate().block.some(b => /diag on/.test(b)));
         shotApply.capture(t.shot.capture);
         A("the ticket's summary names the plate, the camera and the capture", /a42qx · 20 fps/.test(ticketSummary(t)) && /ILCE-6700/.test(ticketSummary(t)) && /diag on/.test(ticketSummary(t)));
+      }
+      // THE KNIFE-EDGE TICKET (2026-12-29): its capture carries the parity oracle, its build dates are per page
+      const k = T.list.find(x => x.id === "knife-edge-20fps-a6700");
+      A("the queue lists the knife-edge ticket with the parity oracle in its capture and a build date for each page", !!(k && k.shot && k.shot.capture && k.shot.capture.gpuverify === true && k.needs_page_after && typeof k.needs_page_after === "object" && k.needs_page_after.receiver && k.needs_page_after.plate));
+      if (k) {
+        $("s_ticket").value = k.id; applyTicket(k);
+        A("the knife-edge ticket turns the parity oracle on, flag and box, names it in its summary, and the capture select shows the oracle preset", window.ocGpuVerify === true && $("m_gpuv").checked === true && /parity oracle on/.test(ticketSummary(k)) && $("s_cap").value === "parity oracle · diag on · until Stop");
+        const g3 = ticketGate();
+        A("the page's checks say the parity oracle is on and read the receiver's own date, not the plate's", g3.auto["the parity oracle on"] === true && g3.auto["this receiver page was built after " + whenStr(k.needs_page_after.receiver)] === true && !(("the plate page was built after " + whenStr(k.needs_page_after.receiver)) in g3.auto) && ("the plate page was built after " + whenStr(k.needs_page_after.plate)) in g3.auto);
+        $("m_gpuv").checked = false; $("m_gpuv").dispatchEvent(new Event("change")); renderChecklist();
+        A("unticking the oracle's box turns the ticket's check red", window.ocGpuVerify === false && ticketGate().block.some(b => /parity oracle on/.test(b)));
+        shotApply.capture({ diag: true, cap: 240, trials: 0, loop: 180 });
+        A("a capture preset without the oracle leaves it off, flag and box", window.ocGpuVerify === false && $("m_gpuv").checked === false);
       }
       $("s_ticket").value = ""; applyTicket(null);
       try { localStorage.removeItem("oc_shot_last"); } catch (e) {}
@@ -2845,8 +2878,9 @@ window.ocIntakeReady = (async function () {
       // paced the overlay the old way (hold 2 for a 20 fps frame); the ticket's
       // build-date check could only say unknown. A plate that answers without the
       // date the ticket needs runs an older page: reload it.
-      if (!plate.timeout && T.active && T.active.needs_page_after && builtAfter(plate.built, T.active.needs_page_after) !== true) {
-        const need = String(T.active.needs_page_after).slice(0, 16).replace("T", " ") + "Z";
+      const needPlate = needAfter(T.active, "plate");
+      if (!plate.timeout && needPlate && builtAfter(plate.built, needPlate) !== true) {
+        const need = whenStr(needPlate);
         if (!force) {
           status("the plate window runs a page " + (plate.built ? "built " + plate.built : "with no build date") + " — the ticket needs one built after " + need + ": reload the plate window (Ctrl+F5), click inside it, then Run; Run anyway runs it as it is", "bad");
           $("b_runAnyway").style.display = ""; if (T.active) renderChecklist(); return;
@@ -3117,7 +3151,7 @@ window.ocIntakeReady = (async function () {
           { name: "the row carries the beacon's bank state (the seal's window, or the indices in hand)", ok: !!(row.beacon && (row.beacon.sealed_w != null || row.beacon.have != null)) }
         ];
         // THE SAMPLER ON THE GPU (stage 2): with ?gpuverify=1 the CPU sampler ran beside it on every look
-        if (q.get("gpuverify")) asserts.push({ name: "the GPU sampler ran and agreed with the CPU sampler on every look (max |Δr| < 0.01 units, found differing on under 0.5 % of rays)",
+        if (window.ocGpuVerify) asserts.push({ name: "the GPU sampler ran and agreed with the CPU sampler on every look (max |Δr| < 0.01 units, found differing on under 0.5 % of rays)",
           ok: !!(row.gpu && row.gpu.used && row.gpu.parity && row.gpu.parity.max_dr < 0.01 && row.gpu.parity.found_diff <= 0.005 * Math.max(1, row.gpu.parity.n)),
           detail: row.gpu ? JSON.stringify(row.gpu) : "no gpu receipt" });
         else if (window.ocGpuSample !== false) asserts.push({ name: "the rings were sampled on the GPU in the decode worker (or the receipt says why not)", ok: !!(row.gpu && (row.gpu.used || row.gpu.why || row.gpu.error)), detail: row.gpu ? JSON.stringify(row.gpu) : "no gpu receipt" });

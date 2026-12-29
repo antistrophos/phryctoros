@@ -147,7 +147,9 @@ The field pages check themselves when opened with `?selftest=1` and post
 |---|---|
 | `registry.html?selftest=1` | ingestion of the posted logs, metric extraction, settings parsing, goodput (4) |
 | `take.html?selftest=1` | the card's canonical settings string and its URLs (6) |
-| `orders.html?selftest=1` | the ticket matcher and completion logic (5) |
+| `orders.html?selftest=1` | the ticket matcher and completion logic, bench logs as a ticket's evidence, the queue's settle and knife-edge tickets (10) |
+| `receive.html?bench=1&shottest=1` | the bench's shot bar: each kind of preset sets its knobs and reads back as itself, a moved knob turns a shot to custom, the parity oracle preset sets the flag and its box, save and delete, the summary (12); posts `shot-selftest.json` |
+| `receive.html?bench=1&tickettest=1` | the queue's tickets in the bench: the shot reaches the knobs, the run is labelled, the checklist gates Run until ticked, the page's checks read each page's build date (one date or `{ receiver, plate }`) and the parity oracle's state, a capture preset moves the diag and oracle boxes (14); posts `ticket-selftest.json` |
 | `emit.html?settings=<string>&selftest=1` | the profile validates as armed, and the settings string round-trips exactly (2) |
 | `emit.html?bench=1&selftest=1` | the plate window: an arm over the bench channel emits with the overlay in the profile and in its reported digest, the look applies, stop stops, a re-arm without an overlay restores the code's preset, and an overlay that breaks the profile is refused with the validator's reason (8); posts `emit-bench-selftest.json` |
 | `receive.html?bench=1&grabtest=1` | the camera grabber on a synthetic 1080p60 canvas stream: 640×360 luma frames at the stream's rate, increasing timestamps, a painted gray at its luma, the worker path where the browser has it, the worker's trial of its two paths, a static parity frame against the same reduction computed from the canvas, then a second pass forcing the GPU path through its pipelined readback (11 where the worker has WebGL2); posts `grab-selftest.json` |
