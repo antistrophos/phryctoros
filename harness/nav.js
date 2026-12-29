@@ -39,12 +39,14 @@
       ["batch-diag.html", "batch-diag", "batch autopsy: one row per capture"],
       ["elim.html", "elim", "liar elimination over an exported store"]
     ]],
-    ["docs", [
-      ["../README.md", "README", "the overview"],
-      ["../docs/field-workflow.md", "field-workflow", "from ticket to record"],
-      ["../docs/architecture.md", "architecture", "the carriage end to end"],
-      ["../docs/testing.md", "testing", "the suites and the selftests"],
-      ["../docs/attic.md", "attic", "what left the harness, and the tag that holds it"]
+    ["docs", [   // the built-in list; docs/manifest.json replaces it once it loads (below)
+      ["doc.html?f=README.md", "README", "the overview"],
+      ["doc.html?f=docs%2Farchitecture.md", "architecture", "the carriage end to end"],
+      ["doc.html?f=docs%2Fglossary.md", "glossary", "the vocabulary"],
+      ["doc.html?f=docs%2Fdecisions.md", "decisions", "what was decided, when and why"],
+      ["doc.html?f=docs%2Ffield-workflow.md", "field-workflow", "from ticket to record"],
+      ["doc.html?f=docs%2Ftesting.md", "testing", "the suites and the selftests"],
+      ["doc.html?f=docs%2Fattic.md", "attic", "what left the harness, and the tag that holds it"]
     ]]
   ];
   // a suite page starts its suite when it opens: the menu says so
@@ -101,7 +103,7 @@
       var sp = document.createElement("span"); sp.textContent = l[2]; a.appendChild(sp);
       if (HEAVY[l[0]]) { var em = document.createElement("em"); em.textContent = "runs on open"; a.appendChild(em); }
       if (l === best) { a.className = "oc-current"; a.setAttribute("aria-current", "page"); }
-      if (l[0].indexOf("../") === 0) { a.target = "_blank"; a.rel = "noopener"; }   // a doc opens beside the tool, not over it
+      if (l[0].indexOf("doc.html") === 0) { a.target = "_blank"; a.rel = "noopener"; }   // a doc opens beside the tool, not over it
       menu.appendChild(a);
     });
     dd.appendChild(menu); nav.appendChild(dd); dds.push(dd);
@@ -128,4 +130,24 @@
   });
   document.addEventListener("click", function (e) { if (!nav.contains(e.target)) closeAll(); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeAll(); });
+
+  // the docs menu follows docs/manifest.json once it loads — one list for the
+  // index page and the bar; the built-in list stands until then, or without a server
+  try {
+    fetch("../docs/manifest.json", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (m) {
+      if (!m || !m.docs || !m.docs.length) return;
+      var dd = dds.filter(function (d) { return d.querySelector("summary").textContent === "docs"; })[0];
+      if (!dd) return;
+      var menu = dd.querySelector(".oc-menu");
+      var docs = m.docs.slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+      menu.innerHTML = "";
+      docs.forEach(function (d) {
+        var a = document.createElement("a"); a.href = "doc.html?f=" + encodeURIComponent(d.path); a.target = "_blank"; a.rel = "noopener";
+        var b = document.createElement("b"); b.textContent = d.title; a.appendChild(b);
+        var sp = document.createElement("span"); sp.textContent = d.line; a.appendChild(sp);
+        if (here === "doc.html" && q.get("f") === d.path) { a.className = "oc-current"; a.setAttribute("aria-current", "page"); }
+        menu.appendChild(a);
+      });
+    }).catch(function () {});
+  } catch (e) {}
 })();

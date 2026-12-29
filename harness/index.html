@@ -20,6 +20,16 @@ The repository's <code>README.md</code> is the overview, and <code>docs/</code> 
 the testing guide, and the field workflow. The top bar on every page holds the same links in
 dropdowns and marks the page you are on; a plate window that is emitting shows none.</p>
 
+<h2>Documents (<code>docs/manifest.json</code>, rendered by <code>doc.html</code>)</h2>
+<ul id="docs"><li class="dim">the manifest did not load &mdash; the documents are in <code>docs/</code></li></ul>
+<script>
+fetch("../docs/manifest.json", { cache: "no-store" }).then(r => r.json()).then(m => {
+  const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const docs = (m.docs || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0));
+  document.getElementById("docs").innerHTML = docs.map(d => "<li><a href='doc.html?f=" + encodeURIComponent(d.path) + "'>" + esc(d.title) + "</a> &mdash; " + esc(d.line) + " <span class='dim'>(<a href='../" + esc(d.path) + "'>raw</a>)</span></li>").join("");
+}).catch(() => {});
+</script>
+
 <h2>Field work — from ticket to record (<code>docs/field-workflow.md</code>)</h2>
 <ul>
   <li><a href="orders.html">orders.html</a> — the order window: the capture queue against the posted evidence; the top card is the next capture, handed to the take console with one click</li>

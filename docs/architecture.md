@@ -3,8 +3,11 @@
 This document describes the emission, the wire format, the per-window decode
 pipeline, and the receiver that runs it over a clip or a live camera. It is the
 map. The header comment of each module in `src/` is the detailed reference, and
-the code governs where the two differ. The last section defines the short IDs
-(C1, F5b, D-ring ruling 1b, …) that comments in the code use.
+the code governs where the two differ. The last section defines the constraint
+and finding IDs (C1, F5b, …) that comments in the code use; the rulings they
+cite by name (D-ring ruling 1b, the frame clock, …) are recorded with their
+dates and evidence in [decisions.md](decisions.md), and the vocabulary is in
+[glossary.md](glossary.md).
 
 ## Terms
 
@@ -42,13 +45,17 @@ The v3.1 data rings:
 
 | ring | edge | radius | nominal rotation | M (resilient / high-rate) | frames per symbol | harmonics |
 |---|---|---|---|---|---|---|
-| 0 | A-outer | 1.42 | 0.75 Hz | 16 / 32 | 4 | 1, 2, 3, 5, 8, 13 |
-| 1 | B-inner | 1.80 | 1.0 Hz | 16 / 32 | 4 | 1, 2, 3, 5, 8, 13 |
-| 2 | B-outer | 2.30 | 1.0 Hz | 8 / 16 | 3 | 1, 2, 3, 5, 8 |
-| 3 | C-inner | 2.68 | 1.5 Hz | 4 | 2 | 1, 2, 3 |
+| 0 | A-outer | 1.42 | 1.5 Hz | 4 | 2 | 1, 2, 3 |
+| 1 | B-inner | 1.80 | 1.0 Hz | 8 / 16 | 3 | 1, 2, 3, 5, 8 |
+| 2 | B-outer | 2.30 | 1.0 Hz | 16 / 32 | 4 | 1, 2, 3, 5, 8, 13 |
+| 3 | C-inner | 2.68 | 0.75 Hz | 16 / 32 | 4 | 1, 2, 3, 5, 8, 13 |
 
-Ring 3 is layer 0, the base: the most robust constellation, and the carrier
-gate for the emission. **Pacing** sets each ring's symbol length so that every
+Ring 0, the innermost edge, is layer 0, the base: the most robust
+constellation, and the carrier gate for the emission. The ladder was inverted
+on 2026-08-21 so that the base sits where registration error is smallest and
+the fine constellations move outward
+([decisions.md](decisions.md#the-inverted-ladder-2026-08-21)); the "classic"
+preset keeps the original order for clips filmed before it. **Pacing** sets each ring's symbol length so that every
 ring's droplets last the same time — 24 frames (0.8 s) in the resilient preset.
 
 **Symbols.** Each ring's edge is a sum of harmonics that rotates at a nominal
@@ -329,7 +336,8 @@ decodes only what this one lacked.
 Comments in the code refer to the design's constraints, findings, and rulings
 by short IDs. The documents they come from — the original design spec, its
 first review, and the rulings recorded as the design evolved — are not in this
-repository; this section defines every ID the code uses. Comments also credit
+repository; this section defines the constraint and finding IDs, and
+[decisions.md](decisions.md) records every ruling by name. Comments also credit
 decisions to *the practitioner*, the project's owner, with the date each was
 made.
 
@@ -370,23 +378,10 @@ The findings of the spec's first review, and F10 from the bench.
 
 ### Rulings and amendments
 
-| ID | ruled | what it settled |
-|---|---|---|
-| v3 ruling 1 | 2026-08-16 | Two presets — resilient (24-bit droplets) and high-rate (48-bit) — each with one droplet size shared by every ring. |
-| v3 ruling 2 | 2026-08-16 | The steady state is QR-free; the envelope rode a countdown QR at each loop boundary (later omitted by v4 clause 1). |
-| v3.1 amendment 2 | Aug 2026 | Quadrant swap-target corner marks, read by saddle registration. |
-| D-ring ruling 1b | 2026-08-23 | The control ring moves to band A's inner edge on every tile; the breaker ring stays, static. |
-| D-ring ruling 2 | 2026-08-23 | Chunked control framing, with the envelope's CRC16 as the fast identity tag. |
-| D-ring ruling 3 | 2026-08-23 | Pacing is the v3.1 standard, so it needs no wire flag. |
-| D-ring ruling 4 | 2026-08-23 | The envelope's tile and grid fields, scoped to one panel; sessions never tile together by default. |
-| v4 clause 1 | 2026-08-28 | The envelope QR is omitted. |
-| v4 clause 2′ | 2026-08-28 | The bullseye and the breaker retire into a three-section center target; the designated tile carries the inverted variant. |
-| v4 clause 3 | 2026-08-28 | The geometry change: quiet zone to 0.70, band A's inner edge to 0.95, and the control amplitude budget to 0.090, behind family byte 4. |
-| v4 clause 4 | 2026-08-29 | The training window. Its content was refuted — a droplet's CRC binds its slot to its position in the stream — so freeze 0 is the standing posture instead. |
-| the keyed corner | 2026-12-25 | On the keyed plates (`a42qx`, `a44qx`) the upper-left corner mark is turned an eighth, its dark lobes along the plate's horizontal, so the four marks are no longer alike under a quarter turn or a mirror: registration carries the plate's own labelling, roll reads in full, and a mirrored capture can be told. The centre target joins every pose as a fifth point. The sight reads the handedness from the plate and reports it; the receiver followed a day later (the next row). |
-| handedness from the keyed plate | 2026-12-26 | With the mirror flag unset, the receiver asks a keyed plate for its handedness at registration and flips every frame of a mirrored capture before decoding; the result says so, and the flag then holds for the rest of the harvest. An explicit flag still rules either way, and an unkeyed plate still takes handedness from the flag alone (C9, amended). |
-| the frame clock | 2026-12-26 | A timestamped capture's looks are regrouped into the frames the display showed, read from the beacon ring's phases, before any ring is decoded; straddling exposures are dropped and a skipped frame leaves a gap in the numbering (F10). The beacon stream's stitch tolerates a one-frame disagreement between windows. The receiver's window line and field log carry the clock's receipt; the camera twin (`?cam=`, `?exp=`, `?phase=` on a synthetic run) emulates a camera over the display so the suites and the bench prove it without photons. |
-| the frame pacer | 2026-12-27 | The emitter advances its frame index by counted vsync callbacks — a frame holds for round(vsync Hz ÷ frame rate) callbacks, two on a 60 Hz panel at 30 fps — in place of a wall-clock index read from two drivers (the rAF chain and a 33 ms timer), which put one frame in six on the glass for one refresh or less and one in forty not at all: the frames a camera cannot catch cleanly, and the gaps in the receiver's numbering. The timer only watches for a stopped vsync. The plate's health record carries frames by refreshes on screen, the vsync rate and hold, short and long frames, and the lag behind the wall clock. In the walk a look under half the window's median beacon magnitude is faint and founds nothing, and a triple step numbers +3. The bench's trial cap is 240 s, so a bank hold can end inside the capture. |
-| the bank hold | 2026-12-27 | After the payload completes, the harvest keeps taking windows for a beacon bank that is still gaining chunk indices; the bank is stale after 3 envelope cycles without a new index (the receiver's "bank hold" field, `hold=` in its URL; 1.5 before), and the whole hold is capped at twice that, at least 4 cycles. On photons a chunk passed about one time in three, so a missing index needed about 3 cycles to come round and the old bound quit just before it; the log's notes now say why a hold ended. The pass rate itself is the open question (the shutter first). |
+The rulings and amendments the code cites by name — v3 ruling 1, v3.1
+amendment 2, D-ring rulings 1b to 4, v4 clauses 1 to 4, the keyed corner,
+handedness from the keyed plate, the frame clock, the frame pacer, the bank
+hold, and those since — are recorded with their dates, reasons and evidence in
+[decisions.md](decisions.md).
 
 Test IDs (T…, TH…, TR…) name the cases on the suite pages ([testing.md](testing.md)).

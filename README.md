@@ -56,9 +56,16 @@ Built and covered by the suites:
 
 Field record, a phone camera filming a laptop screen: the payload and the
 beacon's envelope both decoded at 13 ft (4 m), the longest range tested so far;
-two beacon configurations compared inside one 2-up capture at 5 ft. Not yet
-field-tested: the live camera harvest (certified on a synthetic live twin) and
-handheld captures at range.
+two beacon configurations compared inside one 2-up capture at 5 ft. The live
+camera harvest has since run daily on the bench; handheld captures at range
+remain untested.
+
+What changed after September is in [docs/decisions.md](docs/decisions.md). The
+largest change is the camera bench of December 2026: a camera over the plate
+on the same machine, the frame clock and the frame pacer, emission at 20 fps
+so that a 60 Hz panel's pixel settling no longer blends the camera's looks,
+and the camera grab and the ring sampler on the GPU. With those, the beacon's
+envelope seals and the payload completes in about 14 s on the bench.
 
 ## Quick start
 
@@ -140,6 +147,10 @@ Diagnostics:
 | `harness/elim.html` | liar elimination over an exported store |
 | [docs/attic.md](docs/attic.md) | what left the harness and when — pages, plate codes, presets, tickets — and the tag that still holds them |
 
+Every harness page carries a top bar with these pages in dropdowns; its docs
+menu opens the documents in `harness/doc.html?f=<path>`, a viewer that renders
+the markdown with a table of contents.
+
 ## Repository layout
 
 ```
@@ -152,31 +163,26 @@ harness/results/      posted verdicts, harvest logs, stores (not committed,
 harness/jobs/         the runner's job channel (not committed)
 clips/                field footage — stays local, never committed
 dist/                 the single-file receiver
-docs/                 architecture, testing, field workflow, the Phase 0 protocol
+docs/                 architecture, decisions, glossary, testing, field workflow,
+                      the attic, the Phase 0 protocol; manifest.json lists them
 serve.py              the dev server
 build_standalone.py   inlines every script into dist/receive-standalone.html
 peel36.py             a bit-exact Python port of the fountain peel (forensics)
 ```
 
-## Design records
+## Design record
 
-The design is recorded as entries on the Pharos seat of the Stasima Rehearsal
-deployment, thread `phryctoros` (earlier entries: `out-of-band-carriage`). The
-entries that govern the current code:
-
-- `technical/phryctoros-v4-contract.md` — the v4 contract: the three-section
-  center target, the family-4 geometry, freeze 0 as the standing posture, and
-  the rotor
-- `technical/phryctoros-the-lease.md` — identity binding and the hold matrix
-- `technical/phryctoros-continuous-receiver-draft-rev2.md` — the continuous
-  receiver's design, with the phase A/B/C build entries beside it
-- `technical/phryctoros-emitter-contexts-rev2.md` — emitter contexts and the
-  beacon as the acquisition gate
-
-These entries are not in this repository. The module header comments in `src/`
-carry the implementation detail, and the short IDs those comments use (C1,
-F5b, D-ring ruling 1b, …) are defined in
-[docs/architecture.md](docs/architecture.md#reference-ids).
+The decisions that shape the code — what was decided, when, why, and on what
+evidence — are in [docs/decisions.md](docs/decisions.md), and the project's
+vocabulary is in [docs/glossary.md](docs/glossary.md). The design was worked
+out in a private design log that is not part of this repository; the decisions
+page is its public summary. The module header comments in `src/` carry the
+implementation detail, and the short names those comments use (C1, F5b, D-ring
+ruling 1b, …) are defined in
+[docs/architecture.md](docs/architecture.md#reference-ids) and
+[docs/decisions.md](docs/decisions.md). [docs/manifest.json](docs/manifest.json)
+lists every document in reading order; the harness's index page and the top
+bar on every page read it.
 
 ## License
 

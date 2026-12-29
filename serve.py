@@ -24,6 +24,10 @@ class HarnessServer(ThreadingHTTPServer):
 
 
 class NoStoreHandler(SimpleHTTPRequestHandler):
+    # markdown with its charset: without one the browser guesses, and every dash
+    # in the documents reads as mojibake (harness/doc.html decodes UTF-8 itself)
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".md": "text/markdown; charset=utf-8"}
+
     def end_headers(self):
         self.send_header("Cache-Control", "no-store, must-revalidate")
         self.send_header("Expires", "0")

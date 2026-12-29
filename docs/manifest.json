@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "note": "The project's documents, in reading order. The harness's index page and every page's top bar list them from here and open them in harness/doc.html; add a document by adding a line.",
+  "docs": [
+    {
+      "order": 1,
+      "path": "README.md",
+      "title": "README",
+      "line": "what the instrument is, how it works, the quick start, the pages"
+    },
+    {
+      "order": 2,
+      "path": "docs/architecture.md",
+      "title": "Architecture",
+      "line": "the emission, the wire, the decode pipeline, the receiver; the constraints and findings the code cites"
+    },
+    {
+      "order": 3,
+      "path": "docs/glossary.md",
+      "title": "Glossary",
+      "line": "the project's vocabulary in plain words, with where each term lives"
+    },
+    {
+      "order": 4,
+      "path": "docs/decisions.md",
+      "title": "Decisions",
+      "line": "the dated record of the design decisions: what was decided, why, on what evidence, and where it landed"
+    },
+    {
+      "order": 5,
+      "path": "docs/field-workflow.md",
+      "title": "Field workflow",
+      "line": "from a ticket to a record: the order window, the take console, the emitter, the camera, the sight, the bench, the registry"
+    },
+    {
+      "order": 6,
+      "path": "docs/testing.md",
+      "title": "Testing",
+      "line": "the five suites, the synthetic twins, the page selftests, the runner, what to run before a commit"
+    },
+    {
+      "order": 7,
+      "path": "docs/attic.md",
+      "title": "The attic",
+      "line": "what left the harness, when, why, and the tag that still holds it"
+    },
+    {
+      "order": 8,
+      "path": "docs/phase0-protocol.md",
+      "title": "Phase 0 field protocol",
+      "line": "the first field afternoon's protocol (August 2026), kept as history"
+    }
+  ]
+}
