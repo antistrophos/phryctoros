@@ -246,6 +246,18 @@ live ───────┘     frames lag                                    
   across windows, so an envelope longer than a window still frames. Seams are
   stitched by whole-turn offsets; a span that overlaps nothing is marked with an
   erasure. The span rolls at 60 s to bound clock drift.
+- **The sampler on the GPU** (`src/gpusample.js`, stage 2 of the GPU pipeline,
+  2026-12-29): in the decode worker, every look of every ring in a window is
+  sampled by one WebGL2 job per emitter — the window's luma frames as a 2D-array
+  texture, a fragment per ray that walks the same taps, normalisation and
+  crossing as `sample.sampleBoundary`, and one readback of contours (radius,
+  contrast, image row, found). The CPU map that chose the cut: of a 20 fps
+  window's 10.6 ms a look, the sampler was 8.0; everything after the crossing
+  is one-dimensional per ring and stays on the CPU. The CPU sampler is the path
+  without WebGL2 (the suites in-page, the file:// standalone) and the oracle:
+  `?gpuverify=1` runs it beside the GPU on every look and the log carries their
+  disagreement (float32 and 8-bit bilinear weights: a few 1e-5 units). The
+  camera grab moved to the GPU the day before (stage 1, `harness/grab-worker.js`).
 - **Store and lease** (`src/harvest.js`): ledgers are content-addressed;
   identity **contexts** are keyed by the tag. A context is *bound* while the tag
   is seen, *coasting* while only data locks hold, in *grace* when nothing locks,

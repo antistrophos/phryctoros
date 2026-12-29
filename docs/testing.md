@@ -135,7 +135,7 @@ that one row came out, that the trial ended by early exit with the payload
 validated byte for byte, that time to lock and time to payload were measured,
 that the overlay reached the profile the twin rendered without a knob
 quantizing it, that per-ring SNR was summarized, and that the trial's log
-carries the bench record and the beacon's bank state (the seal's window, or the indices in hand). It posts `bench-selftest.json`. `&loop=`, `&cap=`,
+carries the bench record and the beacon's bank state (the seal's window, or the indices in hand), and that the rings were sampled on the GPU in the decode worker (or the receipt says why not). With `&gpuverify=1` the CPU sampler runs beside the GPU on every look and the twin asserts they agree (max |Δr| under 0.01 units, found differing on under 0.5 % of rays); `&gpu=0` samples on the CPU. It posts `bench-selftest.json`. `&loop=`, `&cap=`,
 `&trials=`, `&overlay=<json>` and `&msg=` override the defaults.
 
 ## Page selftests

@@ -183,6 +183,8 @@ window.ocCam = (() => {
   return fps > 0 ? { fps, E: (+u.get("exp") || 0) / 1000, phase: (+u.get("phase") || 0) / 1000 } : null;
 })();
 window.ocClockOff = new URLSearchParams(location.search).get("clock") === "0";
+window.ocGpuSample = new URLSearchParams(location.search).get("gpu") !== "0";    // ?gpu=0: the decode worker samples the rings on the CPU (stage 2 of the GPU pipeline, 2026-12-29)
+window.ocGpuVerify = new URLSearchParams(location.search).get("gpuverify") === "1";   // ?gpuverify=1: the CPU sampler runs beside the GPU on every look; the disagreement rides into the log
 // THE MIRROR FLAG (C9 as ruled 2026-12-26): left unset, a keyed plate decides
 // its own handedness in the pipeline — the frames are flipped before
 // registration when it reads MIRRORED, and the result says so. Once a harvest
@@ -1033,6 +1035,7 @@ async function harvestDecode(v, geo, file) {
       // a cure window decodes under the track's consensus pose (rung 3)
       regPrior: win.kind === "cure" && curePoses && curePoses.length ? curePoses : undefined,
       frameClock: window.ocClockOff ? false : undefined,   // ?clock=0: the frame clock off (pipeline.js frameClock)
+      gpu: window.ocGpuSample !== false, gpuVerify: window.ocGpuVerify || undefined,   // the sampler on the GPU in the decode worker (gpusample.js); ?gpu=0 / ?gpuverify=1
       diag: window.ocDiag ? true : undefined   // ?diag=1: the beacon row's raw receipts ride into the field log
     });
     // kick the provisional next window's seeks under the decode (a live
@@ -1085,6 +1088,7 @@ async function harvestDecode(v, geo, file) {
         maxEmitters: isV3h ? 6 : 4, payload: true,
         plateSolve: isV3h && $("m_solve").checked, beacon: isV3h && $("m_beacon").checked,
         frameClock: window.ocClockOff ? false : undefined,
+        gpu: window.ocGpuSample !== false, gpuVerify: window.ocGpuVerify || undefined,
         regPrior: poses
       });
       if (!res2.error) { res = res2; res.reacquired = true; }
@@ -1232,6 +1236,14 @@ async function harvestDecode(v, geo, file) {
       if (phaseEv) wRec.phase = { ev: phaseEv.ev, f: phaseEv.f != null ? phaseEv.f : phaseEv.to, by: phaseEv.by };
       wRec.locked = lockedAny;
       wRec.bank = { have: bankView.have, sealed_w: bankView.sealedW };   // the beacon's state as of this window: the bank's, across windows
+      if (res.gpu) {   // the GPU sampler's receipt (stage 2): looks × rings, the job's costs, the CPU parity when verified
+        wRec.gpu = res.gpu;
+        const g = res.gpu;
+        line += g.used
+          ? " — <span class='dim'>rings sampled on the GPU: " + g.looks + " looks × " + g.rings + ", up " + g.upload_ms + " · run " + g.run_ms + " · read " + g.read_ms + " ms" +
+            (g.parity ? " · vs CPU: max |Δr| " + (g.parity.max_dr || 0).toExponential(1) + " u over " + g.parity.n + " rays, " + g.parity.found_diff + " found differ" : "") + "</span>"
+          : " — <span class='warn'>rings sampled on the CPU" + (g.error ? " — the GPU sampler failed: " + g.error : g.why ? " (" + g.why + ")" : "") + "</span>";
+      }
       wRec.rows = res.emitters.map((em, ei) => ({
         e: ei, tile: em.tile, fid: em.fiducialWidthPx, reg: em.method,
         partial: em.partial || undefined, missing: em.partial ? (["TL", "TR", "BR", "BL"][em.missing] || em.missing) : undefined,   // registered on three marks and the centre
@@ -2706,6 +2718,17 @@ window.ocIntakeReady = (async function () {
     for (const k in snr) snr[k] = +(snr[k] / snrN[k]).toFixed(1);
     const peel = (fin.peels || []).find(p => p.ok) || (fin.peels || [])[0] || {};
     const bench = (log && log.bench) || window.ocBench || {};
+    // the GPU sampler over the trial's windows: used, the costs summed, the parity's worst
+    const gws = wins.map(w => w.gpu).filter(Boolean);
+    const gpuRow = gws.length ? {
+      used: gws.some(g => g.used), windows: gws.length, looks: gws.reduce((t, g) => t + (g.looks || 0), 0),
+      upload_ms: +gws.reduce((t, g) => t + (g.upload_ms || 0), 0).toFixed(0), run_ms: +gws.reduce((t, g) => t + (g.run_ms || 0), 0).toFixed(0), read_ms: +gws.reduce((t, g) => t + (g.read_ms || 0), 0).toFixed(0),
+      error: (gws.find(g => g.error) || {}).error, why: (gws.find(g => g.why) || {}).why,
+      parity: gws.some(g => g.parity) ? {
+        n: gws.reduce((t, g) => t + (g.parity ? g.parity.n : 0), 0), max_dr: Math.max.apply(null, gws.map(g => g.parity ? g.parity.max_dr : 0)),
+        mean_dr: (() => { const n = gws.reduce((t, g) => t + (g.parity ? g.parity.n : 0), 0); return n ? gws.reduce((t, g) => t + (g.parity ? g.parity.sum_dr : 0), 0) / n : 0; })(),
+        found_diff: gws.reduce((t, g) => t + (g.parity ? g.parity.found_diff : 0), 0), max_dc: Math.max.apply(null, gws.map(g => g.parity ? g.parity.max_dc : 0)) } : undefined
+    } : undefined;
     // the beacon by the bank: the seal's window and time, else the indices in
     // hand at exit; the windows with a lock of their own beside it
     const sealWin = wins.find(w => w.bank && w.bank.sealed_w != null), lastBank = wins.slice().reverse().find(w => w.bank);
@@ -2730,6 +2753,7 @@ window.ocIntakeReady = (async function () {
       t_lock_s: firstLocked ? firstLocked.wall_s : null, t_payload_s: peelWin ? peelWin.wall_s : null,
       K: peel.K, recovered: peel.recovered, droplets: wins.reduce((s, w) => s + (w.added || 0), 0),
       beacon: beaconState,
+      gpu: gpuRow,
       snr_db: snr, skipped_s: fs.skipped_s || 0, waits: fin.waits, grabs: fin.grabs,
       live_capture: fin.live_capture, camera: log ? log.camera : undefined,
       // the plate's health: its rendered fps and the pacer's receipt (emit.html) —
@@ -2760,6 +2784,7 @@ window.ocIntakeReady = (async function () {
         (r.plate ? r.plate.fps + " fps" + (r.plate.vsync_hz != null ? " · " + r.plate.vsync_hz + " Hz/" + r.plate.hold + " · long " + r.plate.long_frames + (r.plate.short_frames ? " · SHORT " + r.plate.short_frames : "") : " · skipped " + r.plate.skipped_pct + "%") + (r.plate.stalled ? " STALLED" : "") : "—") + "</td>" +
         "<td class='dim'>" + (r.camera ? (r.camera.width + "×" + r.camera.height + "@" + Math.round(r.camera.fps || 0)) : (synthCode ? "synth" : "—")) +
         (r.live_capture && r.live_capture.grab ? " · grab " + r.live_capture.grab + " " + (r.live_capture.fps === null ? "…" : r.live_capture.fps + " fps") : "") +
+        (r.gpu ? (r.gpu.used ? " · rings on the GPU" : " · <span class='warn'>rings on the CPU</span>") : "") +
         (r.visibility === "hidden" ? " <span class='bad'>WINDOW HIDDEN</span>" : "") + "</td></tr>";
     });
     h += "</table>";
@@ -3088,6 +3113,11 @@ window.ocIntakeReady = (async function () {
           { name: "the trial's log carries the bench record", ok: !!(row.overlay && row.plate_px) },
           { name: "the row carries the beacon's bank state (the seal's window, or the indices in hand)", ok: !!(row.beacon && (row.beacon.sealed_w != null || row.beacon.have != null)) }
         ];
+        // THE SAMPLER ON THE GPU (stage 2): with ?gpuverify=1 the CPU sampler ran beside it on every look
+        if (q.get("gpuverify")) asserts.push({ name: "the GPU sampler ran and agreed with the CPU sampler on every look (max |Δr| < 0.01 units, found differing on under 0.5 % of rays)",
+          ok: !!(row.gpu && row.gpu.used && row.gpu.parity && row.gpu.parity.max_dr < 0.01 && row.gpu.parity.found_diff <= 0.005 * Math.max(1, row.gpu.parity.n)),
+          detail: row.gpu ? JSON.stringify(row.gpu) : "no gpu receipt" });
+        else if (window.ocGpuSample !== false) asserts.push({ name: "the rings were sampled on the GPU in the decode worker (or the receipt says why not)", ok: !!(row.gpu && (row.gpu.used || row.gpu.why || row.gpu.error)), detail: row.gpu ? JSON.stringify(row.gpu) : "no gpu receipt" });
         const fails = asserts.filter(a => !a.ok).length;
         verdict = { selftest: true, bench: true, synth: synthCode, passes: asserts.length - fails, fails, asserts, row, want, got };
       } catch (e) {

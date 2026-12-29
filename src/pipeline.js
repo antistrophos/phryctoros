@@ -31,6 +31,7 @@
     // result.timings — the CPU map (where a phone's decode time goes).
     var T = opts.timing ? { register: 0, conic: 0, solve: 0, sample: 0, dft: 0, rowtime: 0, track: 0, align: 0, demod: 0, samples: 0, downstreams: 0 } : null;
     var tnow = (typeof performance !== "undefined" && performance.now) ? function () { return performance.now(); } : function () { return Date.now(); };
+    var gpuInfo = null;   // the GPU sampler's receipt (gpusample.js, stage 2 of the GPU pipeline), when opts.gpu ran
     // THE MIRROR (C9, as ruled 2026-12-26). A mirror in the path — a front
     // camera, a reflection — reverses the frame's handedness, and a mirrored
     // frame decodes to nothing: registration winds backwards and every
@@ -381,8 +382,40 @@
       // exposures dropped. Without timestamps, with one look per index, or
       // without a beacon channel it is the identity — one group per source
       // index, every look of it — and every ring below reads exactly as before.
+      // THE SAMPLER ON THE GPU (stage 2 of the GPU pipeline, 2026-12-29). With
+      // opts.gpu — the decode worker's sampler, gpusample.js — every look of
+      // every ring is sampled in one GPU job per emitter: the same rays, taps,
+      // normalisation and crossing as sample.sampleBoundary, in a fragment
+      // shader; the frame clock and the ring loops below read contours instead
+      // of pixels. The CPU sampler stays the path without a GPU (the suites
+      // in-page, file://) and, with opts.gpuVerify, runs beside the GPU on
+      // every look so their disagreement is measured, not assumed.
+      var gjob = null;
+      if (opts.gpu && opts.gpu.ok) {
+        try { gjob = opts.gpu.run(groups, tracksH[emIdx].Hs, chans, sampOptsFor); }
+        catch (eG) { gjob = null; gpuInfo = { used: false, error: String((eG && eG.message) || eG) }; }
+      } else if (opts.gpu && !gpuInfo) gpuInfo = { used: false, why: opts.gpu.why || "no sampler" };
+      var parity = (gjob && opts.gpuVerify) ? { n: 0, max_dr: 0, sum_dr: 0, found_diff: 0, max_dc: 0 } : null;
+      if (gjob) {
+        gpuInfo = { used: true, looks: gjob.stats.looks, rings: gjob.stats.rings, nmax: gjob.stats.nmax, upload_ms: gjob.stats.upload_ms, run_ms: gjob.stats.run_ms, read_ms: gjob.stats.read_ms, parity: parity || undefined };
+        if (T) { T.gpu_upload = (T.gpu_upload || 0) + gjob.stats.upload_ms; T.gpu_run = (T.gpu_run || 0) + gjob.stats.run_ms; T.gpu_read = (T.gpu_read || 0) + gjob.stats.read_ms; }
+      }
+      var sampleLook = function (gi, ci, a) {
+        var g = gjob ? gjob.get(gi, ci, a) : null;
+        if (!g) return sample.sampleBoundary(groups[gi].imgs[ci], tracksH[emIdx].Hs[gi], a, sampOptsFor(a));
+        if (parity) {
+          var c = sample.sampleBoundary(groups[gi].imgs[ci], tracksH[emIdx].Hs[gi], a, sampOptsFor(a));
+          for (var q = 0; q < c.r.length; q++) {
+            var fa = !isNaN(c.r[q]), fb = !isNaN(g.r[q]);
+            if (fa !== fb) parity.found_diff++;
+            else if (fa) { var dd = Math.abs(c.r[q] - g.r[q]); parity.n++; parity.sum_dr += dd; if (dd > parity.max_dr) parity.max_dr = dd; }
+          }
+          var dc = Math.abs(c.contrast - g.contrast); if (dc > parity.max_dc) parity.max_dc = dc;
+        }
+        return g;
+      };
       var tFc = T && tnow();
-      var fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, opts, sample, transform, sampOptsFor, T, tnow);
+      var fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, opts, sample, transform, sampOptsFor, T, tnow, sampleLook);
       var fgroups = fc.groups;
       if (T) T.clock = (T.clock || 0) + (tnow() - tFc);
       var annuliPairs = chans.map(function (a) {
@@ -426,7 +459,7 @@
             if (cached === false) continue;                       // the clock found this look unreadable
             if (cached) { cands.push({ spec: cached.spec, sigma: cached.sigma, contrast: cached.contrast, rRaw: cached.rRaw, gi: gi }); continue; }
             var tSm = T && tnow();
-            var s = sample.sampleBoundary(groups[gi].imgs[cj], tracksH[emIdx].Hs[gi], a, sampOpts);
+            var s = sampleLook(gi, cj, a);   // the GPU job's contour, or sample.sampleBoundary on the CPU
             // Pre-fill copy for the F2 row-time scan: gap-filled angles are
             // fabrications the least-squares refit must never see, and each
             // retained radius + H reproduces its own image row on demand.
@@ -948,6 +981,7 @@
     return { emitters: results, emitterCount: emitters.length, regFrame: regFrame,
              designatedTile: designatedIdx >= 0 ? designatedIdx : undefined, pooled: pooled,
              mirrored: mirrored,   // true when the frames were flipped before registration (the flag, or the keyed plate's read)
+             gpu: gpuInfo || undefined,   // the GPU sampler's receipt: looks × rings, upload/run/read ms, the CPU parity when verified
              timings: T || undefined };
   }
 
@@ -1034,7 +1068,7 @@
      beacon channel, a beacon the clock cannot read, or opts.frameClock ===
      false: the identity — one group per source index, every look of it, as
      it always was, bit for bit. */
-  function frameClock(groups, Hs, chans, profile, opts, sample, transform, sampOptsFor, T, tnow) {
+  function frameClock(groups, Hs, chans, profile, opts, sample, transform, sampOptsFor, T, tnow, sampleLook) {
     var identity = function (why) {
       var gs = groups.map(function (g, gi) {
         var lk = [];
@@ -1063,7 +1097,7 @@
       cache[gi] = new Array(groups[gi].imgs.length);
       for (var ci = 0; ci < groups[gi].imgs.length; ci++) {
         var tSm = T && tnow();
-        var s = sample.sampleBoundary(groups[gi].imgs[ci], Hs[gi], ca, sampOpts);
+        var s = sampleLook ? sampleLook(gi, ci, ca) : sample.sampleBoundary(groups[gi].imgs[ci], Hs[gi], ca, sampOpts);
         var rRaw = new Float64Array(s.r);
         var gapFrac = sample.fillGaps(s.r);
         if (T) { T.sample += tnow() - tSm; T.samples++; }

@@ -309,7 +309,12 @@ first frames time cheaper; the gauge says `grab worker/gpu` or `worker/copy`
 and the cost per frame, and the log carries both costs; stage 1 of the GPU
 pipeline, 2026-12-28), else by a canvas
 grab on the page (`grab canvas`), which on a small machine costs the plate and
-the grab their frames. The row's plate column carries the share of emission
+the grab their frames. The decode itself samples the rings on the GPU inside
+its worker (stage 2 of the GPU pipeline, 2026-12-29): one job per window walks
+every ray of every ring as the CPU sampler would and hands back contours;
+`?gpu=0` turns it off, `?gpuverify=1` runs the CPU sampler beside it and logs
+their disagreement, and each window's line carries the sampler's receipt. The
+row's plate column carries the share of emission
 frames the plate never drew; above a few percent, the trial is not evidence.
 
 The knobs are the settings string's keys (D-ring code, profile, tiling, corners,
