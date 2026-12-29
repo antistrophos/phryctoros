@@ -30,6 +30,9 @@ def render(page: str) -> str:
         return f"<script>\n/* inlined: {target.name} */\n{js}\n</script>"
 
     out = re.sub(r'<script src="([^"]+)"></script>', repl, src_html)
+    # the top bar (harness/nav.js) links the harness's pages: a single file has
+    # no neighbours, so the tag goes rather than the script (2026-12-29)
+    out = re.sub(r'[ \t]*<script src="nav\.js"[^>]*></script>\r?\n?', '', out)
     stamp = f"<!-- single-file build {datetime.date.today().isoformat()} — regenerate with build_standalone.py -->\n"
     return out.replace("<!DOCTYPE html>", "<!DOCTYPE html>\n" + stamp, 1)
 
