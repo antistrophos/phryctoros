@@ -2,7 +2,7 @@
 
 The project's vocabulary in plain words, with the place each term lives: a
 page in `harness/`, a module in `src/`, or a section of another document. The
-short IDs the code's comments cite (C1–C11, F1–F10) are defined in
+short IDs the code's comments cite (C1–C11, F1–F12) are defined in
 [architecture.md](architecture.md#reference-ids); the dated decisions are in
 [decisions.md](decisions.md).
 

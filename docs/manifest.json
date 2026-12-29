@@ -28,24 +28,36 @@
     },
     {
       "order": 5,
+      "path": "docs/findings.md",
+      "title": "Findings",
+      "line": "the measured facts the design rests on, by subsystem, each with the setup it was measured in"
+    },
+    {
+      "order": 6,
+      "path": "docs/progress.md",
+      "title": "Progress",
+      "line": "the project over time: milestones, the payload clock, throughput, reliability, range, what each month added"
+    },
+    {
+      "order": 7,
       "path": "docs/field-workflow.md",
       "title": "Field workflow",
       "line": "from a ticket to a record: the order window, the take console, the emitter, the camera, the sight, the bench, the registry"
     },
     {
-      "order": 6,
+      "order": 8,
       "path": "docs/testing.md",
       "title": "Testing",
       "line": "the five suites, the synthetic twins, the page selftests, the runner, what to run before a commit"
     },
     {
-      "order": 7,
+      "order": 9,
       "path": "docs/attic.md",
       "title": "The attic",
       "line": "what left the harness, when, why, and the tag that still holds it"
     },
     {
-      "order": 8,
+      "order": 10,
       "path": "docs/phase0-protocol.md",
       "title": "Phase 0 field protocol",
       "line": "the first field afternoon's protocol (August 2026), kept as history"

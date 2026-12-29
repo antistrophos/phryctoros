@@ -3,7 +3,7 @@
 The dated record of the decisions that shape the code: what was decided, why,
 on what evidence, and where it landed. The code's comments cite these by the
 names in the headings ("D-ring ruling 1b", "the frame clock"); the constraints
-and findings they also cite (C1–C11, F1–F10) are defined on the
+and findings they also cite (C1–C11, F1–F12) are defined on the
 [architecture page](architecture.md#reference-ids), and the vocabulary in the
 [glossary](glossary.md).
 
@@ -399,9 +399,9 @@ the overnight run's banks had ended that way. Landed: `8f2c747`.
 
 ### The shutter is not the cause (2026-12-27)
 
-A finding that changed nothing in the code and much in the search: a 77-trial
-run at a 1/250 s shutter dropped 19.2% of its looks as blends, against 18.6%
-at 1/60 s. The blends do not depend on exposure, so they come from the
+A finding that changed nothing in the code and much in the search: the first 77
+trials of a run at a 1/250 s shutter dropped 19.2% of their looks as blends,
+against 18.6% at 1/60 s. The blends do not depend on exposure, so they come from the
 display's transitions, not the camera's. The owner's question, "shouldn't we
 always get one good frame?", also overturned a reading of the clock's gaps as
 artefacts of its walk: classified by the phase span across each, the gaps were
@@ -492,9 +492,10 @@ arithmetic; the contours come back in one read. The CPU sampler stays as the
 path without WebGL2 and as the parity oracle. The grab had cost 13.9 ms a
 frame, the readback of a 3 MB frame; the decode 10.6 ms a look, of which the
 radial sampler was 8.0. Evidence: the grab fell to 4.3 ms a frame; the gaps
-fell from 1,879 across the previous run to 38 across 136 windows; in a
-27-trial run every envelope sealed, with time to payload 14.1 s on median; the
-decode fell to 2.2 ms a look on the twin. Landed: `5dc46b4` and `9617e22`
+fell from 1,879 across the previous run to 38 across 136 windows; in
+the 27 trials of a 35-trial run read for the beacon, every envelope sealed, and
+the run's time to payload was 14.1 s on median; the decode fell to 2.2 ms a
+look on the twin. Landed: `5dc46b4` and `9617e22`
 (stage 1), `bce7cdc` (stage 2).
 
 ### The knife-edge (2026-12-29)

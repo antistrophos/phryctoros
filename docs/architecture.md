@@ -361,7 +361,8 @@ The original spec's hard constraints on the deployment environment.
 
 ### Findings (F1–F10)
 
-The findings of the spec's first review, and F10 from the bench.
+F1 to F9 are the findings of the spec's first review; F10 to F12 are the bench's
+([findings.md](findings.md) holds the measurements behind them).
 
 | ID | finding |
 |---|---|
@@ -375,6 +376,8 @@ The findings of the spec's first review, and F10 from the bench.
 | F8 | Golden vectors: a decoder must be byte-exact against committed frames, and an encoder conforms when a reference decoder recovers its output byte-exact. The reference frames render with deterministic trigonometry (`dtrig.js`). |
 | F9 | Smaller notes, among them: keep a mid-gray surround so the plate never saturates, and normalize each radial profile locally, because an absolute threshold would bring back intensity dependence. |
 | F10 | A camera and a display are two clocks. Grouping camera frames by the camera's time alone (floor of t times the emission rate) assigns a look near a display change to either neighbouring frame, and the phase of the camera's looks against the changes sweeps with the beat between the clocks, so with two looks per period the two looks of one index show two different frames about half the time. Picking between two clean frames by noise rank is a coin flip, and the kept sequence duplicates and skips frames (the a6700 benches of 2026-12-26: 27% bad frame steps and 20% beacon symbol erasures with the signal at 40 dB; a 24-symbol chunk needs under 2%). The frames must be told apart by their content, and the beacon's phases do it (the frame clock, stage 1). |
+| F11 | A display panel's pixel settling blends a camera's first look of every frame. On a 60 Hz laptop panel showing the plate at 30 fps, two refreshes a frame, filmed at 60 fps, each frame's first look had moved only 0.62 of the way from the old frame's value to the new on median (a grey-to-grey time constant near 10 ms) and the second look was settled; the frame clock had founded 28% of its frames on half-settled looks and refilled the frames it dropped as gaps (2026-12-28, over 58 windows with every look recorded). Neither the shutter nor the emitter's timing was the cause. At 20 fps a frame holds three refreshes and the second and third looks are settled, which is why the plate emits at 20 fps on a 60 Hz panel; the envelope then sealed in 30 of 31 trials where it had sealed in a few windows in a hundred. |
+| F12 | The ring sampler's crossing threshold is a knife-edge on 8-bit frames. A blended look's midpoint plateau normalises to exactly one half, the threshold; float64 arithmetic lands on it and takes the first ramp, float32 lands a hair under and takes the second, two edges apart. A GPU sampler that matched the CPU's to 2.4e-4 units on float frames disagreed by 0.06 units on a few rays per million of a camera's 8-bit frames, enough to move the beacon's seal from window 4 to window 9 on median (2026-12-29). Both samplers carry a margin of 1e-5 at the threshold, and the 8-bit twin under the parity oracle is the standing check for any change to a sampler. |
 
 ### Rulings and amendments
 

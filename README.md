@@ -163,8 +163,8 @@ harness/results/      posted verdicts, harvest logs, stores (not committed,
 harness/jobs/         the runner's job channel (not committed)
 clips/                field footage — stays local, never committed
 dist/                 the single-file receiver
-docs/                 architecture, decisions, glossary, testing, field workflow,
-                      the attic, the Phase 0 protocol; manifest.json lists them
+docs/                 architecture, glossary, decisions, findings, progress, testing,
+                      field workflow, the attic, the Phase 0 protocol; manifest.json lists them
 serve.py              the dev server
 build_standalone.py   inlines every script into dist/receive-standalone.html
 peel36.py             a bit-exact Python port of the fountain peel (forensics)
@@ -173,8 +173,10 @@ peel36.py             a bit-exact Python port of the fountain peel (forensics)
 ## Design record
 
 The decisions that shape the code — what was decided, when, why, and on what
-evidence — are in [docs/decisions.md](docs/decisions.md), and the project's
-vocabulary is in [docs/glossary.md](docs/glossary.md). The design was worked
+evidence — are in [docs/decisions.md](docs/decisions.md); the measurements
+behind them are in [docs/findings.md](docs/findings.md), the project's course
+over time in [docs/progress.md](docs/progress.md), and its vocabulary in
+[docs/glossary.md](docs/glossary.md). The design was worked
 out in a private design log that is not part of this repository; the decisions
 page is its public summary. The module header comments in `src/` carry the
 implementation detail, and the short names those comments use (C1, F5b, D-ring
