@@ -10570,9 +10570,11 @@
    Camera frames → luma frames at the analysis width, stamped with the
    capture's own clock, OFF the main thread when the browser allows: a
    MediaStreamTrackProcessor turns the camera track into VideoFrames, its
-   readable stream is transferred to grab-worker.js, which copies each frame
-   once, downsamples its luma plane and posts one Uint8 frame back by
-   transfer. Without the API (or under file://) the canvas grab runs here:
+   readable stream is transferred to grab-worker.js, which reduces each frame
+   to one Uint8 luma frame — on the GPU where it can (the frame as a WebGL
+   texture, a shader's box average, only the result read back: stage 1 of the
+   GPU pipeline, 2026-12-28), else by one copy and a decimation — and posts it
+   back by transfer. Without the API (or under file://) the canvas grab runs here:
    drawImage + getImageData per presented frame. Why the worker: at 1080p60
    the canvas grab held the receiver's main thread so hard that the plate
    window sharing its process skipped 29% of its frames and the grab itself
@@ -10585,6 +10587,9 @@
                       rest at the source — the sight's mode; the receiver's
                       ring buffer takes every frame
      opts.canvasOnly  force the canvas grab
+     opts.how         "gpu" | "copy": force the worker's path (the grab
+                      selftest's second pass); default: the worker times both
+                      on its first frames and keeps the cheaper
      opts.onError(message)
      onFrame(t, img, wall): t in seconds on the camera's clock (normalize to
        the first frame yourself); img = { w, h, data: Uint8Array, norm: 255 };
@@ -10592,11 +10597,16 @@
        this thread's for the canvas grab) — a page measures how far behind
        the camera it runs from it.
      returns { mode: "worker" | "canvas", pull, frames, seen, dropped, src,
-               fmt, error, ms, t0, tLast, next(), stop() }: frames = frames
+               fmt, error, ms, how, gpu_ms, copy_ms, gpu_error, t0, tLast,
+               next(), stop() }: frames = frames
        handed to onFrame, seen = frames read from the track, dropped = frames
        closed unasked in pull mode, ms = the smoothed cost per frame (the
-       worker's copy + luma, or the canvas grab's), t0/tLast = the first and
-       last frame's camera time.
+       worker's path, or the canvas grab's), how = the path that runs ("gpu":
+       the frame downsampled as a WebGL texture and only the luma read back;
+       "copy": the frame copied out and decimated; "canvas"), gpu_ms /
+       copy_ms = the worker's trial of both paths on its first frames,
+       gpu_error = why the GPU path is off, t0/tLast = the first and last
+       frame's camera time.
    toLum(ctx, w, h): the luma of a canvas context's pixels as the same frame
      shape — the canvas grab's and the pre-scan's. */
 "use strict";
@@ -10610,7 +10620,7 @@ function ocGrabber(stream, video, onFrame, opts) {
     try {
       const proc = new MediaStreamTrackProcessor({ track });
       const w = new Worker("grab-worker.js");
-      const g = { mode: "worker", pull: !!opts.pull, frames: 0, seen: 0, dropped: 0, src: null, fmt: null, error: null, ms: null, t0: null, tLast: null,
+      const g = { mode: "worker", pull: !!opts.pull, frames: 0, seen: 0, dropped: 0, src: null, fmt: null, error: null, ms: null, how: null, gpu_ms: null, copy_ms: null, gpu_error: null, t0: null, tLast: null,
         next() { if (!stopped && this.pull) { try { w.postMessage({ next: true }); } catch (e) {} } },
         stop() { if (stopped) return; stopped = true; try { w.postMessage({ stop: true }); } catch (e) {} setTimeout(() => { try { w.terminate(); } catch (e) {} }, 300); } };
       w.onmessage = (ev) => {
@@ -10618,12 +10628,15 @@ function ocGrabber(stream, video, onFrame, opts) {
         if (m.error) { g.error = m.error; if (opts.onError) opts.onError(m.error); return; }
         if (m.ended || stopped || !m.data) return;
         g.frames++; g.src = m.src; g.fmt = m.fmt; if (m.seen != null) g.seen = m.seen; if (m.dropped != null) g.dropped = m.dropped;
+        if (m.how) g.how = m.how;   // the path this frame took; the trial's receipt once, the GPU's refusal once
+        if (m.trial) { g.gpu_ms = m.trial.gpu_ms; g.copy_ms = m.trial.copy_ms; }
+        if (m.gpu_error) g.gpu_error = m.gpu_error;
         if (g.t0 === null) g.t0 = m.t; g.tLast = m.t;
         if (m.ms != null) g.ms = g.ms === null ? m.ms : +(g.ms * 0.95 + m.ms * 0.05).toFixed(1);   // the worker's cost per frame, smoothed
         onFrame(m.t, { w: m.w, h: m.h, data: new Uint8Array(m.data), norm: 255 }, m.wall);
       };
       w.onerror = (ev) => { g.error = String((ev && ev.message) || "grab worker failed"); if (opts.onError) opts.onError(g.error); };
-      w.postMessage({ readable: proc.readable, targetW, pull: !!opts.pull }, [proc.readable]);
+      w.postMessage({ readable: proc.readable, targetW, pull: !!opts.pull, how: opts.how || null }, [proc.readable]);
       return g;
     } catch (e) { /* fall through to the canvas grab */ }
   }
@@ -10632,7 +10645,7 @@ function ocGrabber(stream, video, onFrame, opts) {
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const ctx = c.getContext("2d", { willReadFrequently: true });
   const t0Wall = performance.now();
-  const g = { mode: "canvas", pull: false, frames: 0, seen: 0, dropped: 0, src: v.videoWidth + "×" + v.videoHeight, fmt: "canvas", error: null, ms: null, t0: null, tLast: null, next() {}, stop() { stopped = true; } };
+  const g = { mode: "canvas", pull: false, frames: 0, seen: 0, dropped: 0, src: v.videoWidth + "×" + v.videoHeight, fmt: "canvas", error: null, ms: null, how: "canvas", gpu_ms: null, copy_ms: null, gpu_error: null, t0: null, tLast: null, next() {}, stop() { stopped = true; } };
   const grab = (now, meta) => {
     if (stopped) return;
     const t = meta ? meta.mediaTime : (now - t0Wall) / 1000;
@@ -11043,7 +11056,8 @@ $("liveBtn").onclick = async () => {
     fps: stats.grabs > 1 && stats.tLast > stats.t0 ? +((stats.grabs - 1) / (stats.tLast - stats.t0)).toFixed(1) : null,
     buffered: liveSrc.buffered(), frame_px: stats.W + "×" + stats.H,
     buffer_mb: +((liveSrc.buffered() * stats.W * stats.H) / 1048576).toFixed(0),
-    grab: grabber ? grabber.mode : undefined, grab_src: grabber ? grabber.src : undefined, grab_fmt: grabber ? grabber.fmt : undefined, grab_ms: grabber ? grabber.ms : undefined
+    grab: grabber ? grabber.mode : undefined, grab_src: grabber ? grabber.src : undefined, grab_fmt: grabber ? grabber.fmt : undefined, grab_ms: grabber ? grabber.ms : undefined,
+    grab_how: grabber ? grabber.how : undefined, grab_gpu_ms: grabber ? grabber.gpu_ms : undefined, grab_copy_ms: grabber ? grabber.copy_ms : undefined, grab_gpu_error: grabber && grabber.gpu_error ? grabber.gpu_error : undefined
   });
   window.ocLiveStats = liveStats;
   grabber = ocGrabber(stream, v, (tm, img) => {
@@ -13148,7 +13162,7 @@ window.ocIntakeReady = (async function () {
       if (now >= B.gstats.next) {
         B.gstats.next = now + 1000;
         const ls = liveStats();
-        $("b_gauge").textContent = B.sink ? "camera: " + (ls.fps === null ? "…" : ls.fps + " fps") + " · " + ls.buffered + " frames buffered (" + ls.buffer_mb + " MB) · grab " + ls.grab + (ls.grab_src ? " from " + ls.grab_src + " " + (ls.grab_fmt || "") : "") + (ls.grab_ms != null ? " · " + ls.grab_ms + " ms/frame" : "") : "";
+        $("b_gauge").textContent = B.sink ? "camera: " + (ls.fps === null ? "…" : ls.fps + " fps") + " · " + ls.buffered + " frames buffered (" + ls.buffer_mb + " MB) · grab " + ls.grab + (ls.grab_how ? "/" + ls.grab_how : "") + (ls.grab_src ? " from " + ls.grab_src + " " + (ls.grab_fmt || "") : "") + (ls.grab_ms != null ? " · " + ls.grab_ms + " ms/frame" : "") : "";
       }
     }, { onError: (err) => status("grab worker: " + err + " — frames stop; Stop, reload, and try again", "bad") });
     B.grabbing = true;
@@ -13159,7 +13173,8 @@ window.ocIntakeReady = (async function () {
       fps: s.grabs > 1 && s.tLast > s.t0 ? +((s.grabs - 1) / (s.tLast - s.t0)).toFixed(1) : null,
       buffered: B.sink ? B.sink.buffered() : 0, frame_px: (s.W || 640) + "×" + (s.H || 360),
       buffer_mb: B.sink && s.W ? +((B.sink.buffered() * s.W * s.H) / 1048576).toFixed(0) : 0,
-      grab: g ? g.mode : undefined, grab_src: g ? g.src : undefined, grab_fmt: g ? g.fmt : undefined, grab_ms: g ? g.ms : undefined };
+      grab: g ? g.mode : undefined, grab_src: g ? g.src : undefined, grab_fmt: g ? g.fmt : undefined, grab_ms: g ? g.ms : undefined,
+      grab_how: g ? g.how : undefined, grab_gpu_ms: g ? g.gpu_ms : undefined, grab_copy_ms: g ? g.copy_ms : undefined, grab_gpu_error: g && g.gpu_error ? g.gpu_error : undefined };
   };
   function makeSource(msg, loopS) {
     const R = currentProfile().frame_rate_hz;
@@ -13463,12 +13478,22 @@ window.ocIntakeReady = (async function () {
      increasing timestamps and the gray within tolerance of its luma (160 as
      RGB luma; 153 on a limited-range Y plane if the browser hands the
      canvas stream over as YUV); the worker path is asserted wherever the
-     browser has MediaStreamTrackProcessor. Posts grab-selftest.json. The
-     camera itself cannot be exercised here — this proves the plumbing. */
+     browser has MediaStreamTrackProcessor; the worker's trial of its two
+     paths is read back, and a static parity frame — a ramp, a disc, a bar,
+     painted once the bar stops — is compared pixel by pixel with the same
+     reduction computed here from the canvas's own pixels (the GPU path's
+     whole k×k box mean, or the copy path's 2×2 patch). A second pass FORCES
+     the GPU path (2026-12-28, stage 1 of the GPU pipeline): the same frames
+     through the WebGL downsample and its pipelined readback — in order, the
+     gray right, the parity frame equal to the box mean. Posts
+     grab-selftest.json. The camera itself cannot be exercised here — this
+     proves the plumbing. */
   if (q.get("grabtest")) {
     window.addEventListener("load", async () => {
       const asserts = [], info = {};
-      try {
+      const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+      const runGrab = async (how) => {
+        const r = { asked: how || "auto" };
         const cv = document.createElement("canvas"); cv.width = 1920; cv.height = 1080;
         const cx = cv.getContext("2d");
         let k = 0;
@@ -13478,29 +13503,65 @@ window.ocIntakeReady = (async function () {
         const vid = document.createElement("video"); vid.muted = true; vid.playsInline = true; vid.srcObject = ms; await vid.play();
         const timer = setInterval(paint, 16);
         const frames = [];
-        const g = ocGrabber(ms, vid, (t, img) => { if (frames.length < 2000) frames.push({ t, w: img.w, h: img.h, data: img.data }); }, { onError: (e) => { info.error = e; } });
-        info.mode = g.mode;
-        await new Promise(r => setTimeout(r, 3000));
-        g.stop(); clearInterval(timer); ms.getTracks().forEach(t => t.stop());
+        const g = ocGrabber(ms, vid, (t, img) => { if (frames.length < 2000) frames.push({ t, w: img.w, h: img.h, data: img.data }); }, { how: how || undefined, onError: (e) => { r.error = e; } });
+        r.mode = g.mode;
+        await sleep(3000);
+        clearInterval(timer);
+        const nMoving = frames.length;
+        const paintStatic = () => { const grd = cx.createLinearGradient(0, 0, 1920, 0); grd.addColorStop(0, "#202020"); grd.addColorStop(1, "#e0e0e0"); cx.fillStyle = grd; cx.fillRect(0, 0, 1920, 1080); cx.fillStyle = "#505050"; cx.beginPath(); cx.arc(960, 540, 300, 0, 6.2832); cx.fill(); cx.fillStyle = "#9e9e9e"; cx.fillRect(300, 200, 120, 700); };
+        paintStatic(); await sleep(60); paintStatic();
+        await sleep(700);
+        g.stop(); ms.getTracks().forEach(t => t.stop());
         const n = frames.length;
         const span = n > 1 ? frames[n - 1].t - frames[0].t : 0;
-        const mono = frames.every((f, i) => i === 0 || f.t > frames[i - 1].t);
-        const sized = frames.every(f => f.w === 640 && f.h === 360);
+        r.mono = frames.every((f, i) => i === 0 || f.t > frames[i - 1].t);
+        r.sized = frames.every(f => f.w === 640 && f.h === 360);
         let gray = -1;
-        if (n) {   // the median of the frame's right half, clear of the bar most of the time
-          const d = frames[Math.floor(n / 2)].data, vals = [];
+        if (n) {   // the median of a moving-bar frame's right half, clear of the bar most of the time
+          const d = frames[Math.floor(nMoving / 2)].data, vals = [];
           for (let i = 0; i < 3000; i++) vals.push(d[Math.floor(Math.random() * 360) * 640 + 320 + Math.floor(Math.random() * 320)]);
           vals.sort((a, b) => a - b); gray = vals[1500];
         }
         const planar = /^(I4|NV)/.test(String(g.fmt || ""));
-        const expect = planar ? 153 : 160;
-        info.frames = n; info.span_s = +span.toFixed(2); info.fps = span > 0 ? +((n - 1) / span).toFixed(1) : 0; info.gray = gray; info.expect = expect; info.src = g.src; info.fmt = g.fmt; info.ms_per_frame = g.ms; info.error = info.error || g.error || undefined;
-        asserts.push({ name: "frames arrived from the synthetic camera (≥ 60 in 3 s)", ok: n >= 60 });
-        asserts.push({ name: "frames are 640×360 luma", ok: n > 0 && sized });
-        asserts.push({ name: "timestamps increase", ok: n > 1 && mono });
-        asserts.push({ name: "the painted gray comes through as its luma (±5)", ok: Math.abs(gray - expect) <= 5 });
-        asserts.push({ name: "the grab ran off the main thread where the browser allows it", ok: !window.MediaStreamTrackProcessor || g.mode === "worker" });
-        asserts.push({ name: "no grab error", ok: !info.error });
+        r.expect = (planar && g.how !== "gpu") ? 153 : 160;   // the GPU luma comes through the browser's YUV→RGB conversion: full range
+        r.frames = n; r.span_s = +span.toFixed(2); r.fps = span > 0 ? +((n - 1) / span).toFixed(1) : 0; r.gray = gray; r.src = g.src; r.fmt = g.fmt; r.ms_per_frame = g.ms;
+        r.how = g.how; r.gpu_ms = g.gpu_ms; r.copy_ms = g.copy_ms; r.gpu_error = g.gpu_error || undefined; r.error = r.error || g.error || undefined;
+        r.parity = null;
+        if (n > nMoving && g.mode === "worker") {
+          const last = frames[n - 1].data, src = cx.getImageData(0, 0, 1920, 1080).data, kk = 3, box = g.how === "gpu" ? kk : 2;
+          let maxd = 0, sumd = 0, cnt = 0;
+          for (let oy = 0; oy < 360; oy++) for (let ox = 0; ox < 640; ox++) {
+            let sum = 0;
+            for (let j = 0; j < box; j++) for (let i = 0; i < box; i++) { const p = ((oy * kk + j) * 1920 + ox * kk + i) * 4; sum += (src[p] * 77 + src[p + 1] * 150 + src[p + 2] * 29) >> 8; }
+            const e = box === kk ? Math.floor((sum + 4) / 9) : (sum + 2) >> 2;
+            const d = Math.abs(last[oy * 640 + ox] - e); if (d > maxd) maxd = d; sumd += d; cnt++;
+          }
+          r.parity = { how: g.how, max: maxd, mean: +(sumd / cnt).toFixed(3) };
+        }
+        return r;
+      };
+      try {
+        const a = await runGrab(null);
+        info.auto = a;
+        asserts.push({ name: "frames arrived from the synthetic camera (≥ 60 in 3 s)", ok: a.frames >= 60 });
+        asserts.push({ name: "frames are 640×360 luma", ok: a.frames > 0 && a.sized });
+        asserts.push({ name: "timestamps increase", ok: a.frames > 1 && a.mono });
+        asserts.push({ name: "the painted gray comes through as its luma (±5)", ok: Math.abs(a.gray - a.expect) <= 5 });
+        asserts.push({ name: "the grab ran off the main thread where the browser allows it", ok: !window.MediaStreamTrackProcessor || a.mode === "worker" });
+        asserts.push({ name: "no grab error", ok: !a.error });
+        const yuvA = /^(I4|NV)/.test(String(a.fmt || ""));
+        asserts.push({ name: "the worker timed both paths and chose (the GPU path where WebGL2 is there and cheaper; else the copy, with the costs or the GPU's refusal)",
+          ok: a.mode !== "worker" || ((a.how === "gpu" || a.how === "copy") && (!!a.gpu_error || (a.gpu_ms != null && a.copy_ms != null))),
+          detail: a.mode === "worker" ? "how " + a.how + " · trial gpu " + a.gpu_ms + " ms / copy " + a.copy_ms + " ms" + (a.gpu_error ? " · " + a.gpu_error : "") : "canvas grab" });
+        asserts.push({ name: "the parity frame on the chosen path: the grab's luma equals the same reduction computed from the canvas (GPU: the k×k box mean, ±3; copy: the 2×2 patch, ±1)",
+          ok: a.mode !== "worker" || (!!a.parity && (a.parity.how === "gpu" ? (a.parity.max <= 3 && a.parity.mean <= 1) : (yuvA || a.parity.max <= 1))), detail: a.parity ? JSON.stringify(a.parity) : "no static frame arrived" });
+        if (a.mode === "worker" && !a.gpu_error) {
+          const b = await runGrab("gpu");
+          info.gpu = b;
+          asserts.push({ name: "forced GPU: frames arrive through the pipelined readback, in order, 640×360 (≥ 20 in 3 s)", ok: b.frames >= 20 && b.sized && b.mono && b.how === "gpu", detail: "frames " + b.frames + " · fps " + b.fps + " · ms/frame " + b.ms_per_frame + " · how " + b.how + (b.error ? " · " + b.error : "") });
+          asserts.push({ name: "forced GPU: the painted gray comes through as its luma (160 ±5)", ok: Math.abs(b.gray - 160) <= 5, detail: "gray " + b.gray });
+          asserts.push({ name: "forced GPU: the parity frame equals the k×k box mean computed from the canvas (±3, mean ≤ 1)", ok: !!b.parity && b.parity.max <= 3 && b.parity.mean <= 1, detail: b.parity ? JSON.stringify(b.parity) : "no static frame arrived" });
+        }
       } catch (e) { asserts.push({ name: "grab selftest ran", ok: false }); info.error = String(e.stack || e).slice(0, 600); }
       const fails = asserts.filter(a => !a.ok).length;
       const body = JSON.stringify({ selftest: true, grab: true, passes: asserts.length - fails, fails, asserts, info }, null, 1);

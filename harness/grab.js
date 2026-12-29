@@ -4,9 +4,11 @@
    Camera frames → luma frames at the analysis width, stamped with the
    capture's own clock, OFF the main thread when the browser allows: a
    MediaStreamTrackProcessor turns the camera track into VideoFrames, its
-   readable stream is transferred to grab-worker.js, which copies each frame
-   once, downsamples its luma plane and posts one Uint8 frame back by
-   transfer. Without the API (or under file://) the canvas grab runs here:
+   readable stream is transferred to grab-worker.js, which reduces each frame
+   to one Uint8 luma frame — on the GPU where it can (the frame as a WebGL
+   texture, a shader's box average, only the result read back: stage 1 of the
+   GPU pipeline, 2026-12-28), else by one copy and a decimation — and posts it
+   back by transfer. Without the API (or under file://) the canvas grab runs here:
    drawImage + getImageData per presented frame. Why the worker: at 1080p60
    the canvas grab held the receiver's main thread so hard that the plate
    window sharing its process skipped 29% of its frames and the grab itself
@@ -19,6 +21,9 @@
                       rest at the source — the sight's mode; the receiver's
                       ring buffer takes every frame
      opts.canvasOnly  force the canvas grab
+     opts.how         "gpu" | "copy": force the worker's path (the grab
+                      selftest's second pass); default: the worker times both
+                      on its first frames and keeps the cheaper
      opts.onError(message)
      onFrame(t, img, wall): t in seconds on the camera's clock (normalize to
        the first frame yourself); img = { w, h, data: Uint8Array, norm: 255 };
@@ -26,11 +31,16 @@
        this thread's for the canvas grab) — a page measures how far behind
        the camera it runs from it.
      returns { mode: "worker" | "canvas", pull, frames, seen, dropped, src,
-               fmt, error, ms, t0, tLast, next(), stop() }: frames = frames
+               fmt, error, ms, how, gpu_ms, copy_ms, gpu_error, t0, tLast,
+               next(), stop() }: frames = frames
        handed to onFrame, seen = frames read from the track, dropped = frames
        closed unasked in pull mode, ms = the smoothed cost per frame (the
-       worker's copy + luma, or the canvas grab's), t0/tLast = the first and
-       last frame's camera time.
+       worker's path, or the canvas grab's), how = the path that runs ("gpu":
+       the frame downsampled as a WebGL texture and only the luma read back;
+       "copy": the frame copied out and decimated; "canvas"), gpu_ms /
+       copy_ms = the worker's trial of both paths on its first frames,
+       gpu_error = why the GPU path is off, t0/tLast = the first and last
+       frame's camera time.
    toLum(ctx, w, h): the luma of a canvas context's pixels as the same frame
      shape — the canvas grab's and the pre-scan's. */
 "use strict";
@@ -44,7 +54,7 @@ function ocGrabber(stream, video, onFrame, opts) {
     try {
       const proc = new MediaStreamTrackProcessor({ track });
       const w = new Worker("grab-worker.js");
-      const g = { mode: "worker", pull: !!opts.pull, frames: 0, seen: 0, dropped: 0, src: null, fmt: null, error: null, ms: null, t0: null, tLast: null,
+      const g = { mode: "worker", pull: !!opts.pull, frames: 0, seen: 0, dropped: 0, src: null, fmt: null, error: null, ms: null, how: null, gpu_ms: null, copy_ms: null, gpu_error: null, t0: null, tLast: null,
         next() { if (!stopped && this.pull) { try { w.postMessage({ next: true }); } catch (e) {} } },
         stop() { if (stopped) return; stopped = true; try { w.postMessage({ stop: true }); } catch (e) {} setTimeout(() => { try { w.terminate(); } catch (e) {} }, 300); } };
       w.onmessage = (ev) => {
@@ -52,12 +62,15 @@ function ocGrabber(stream, video, onFrame, opts) {
         if (m.error) { g.error = m.error; if (opts.onError) opts.onError(m.error); return; }
         if (m.ended || stopped || !m.data) return;
         g.frames++; g.src = m.src; g.fmt = m.fmt; if (m.seen != null) g.seen = m.seen; if (m.dropped != null) g.dropped = m.dropped;
+        if (m.how) g.how = m.how;   // the path this frame took; the trial's receipt once, the GPU's refusal once
+        if (m.trial) { g.gpu_ms = m.trial.gpu_ms; g.copy_ms = m.trial.copy_ms; }
+        if (m.gpu_error) g.gpu_error = m.gpu_error;
         if (g.t0 === null) g.t0 = m.t; g.tLast = m.t;
         if (m.ms != null) g.ms = g.ms === null ? m.ms : +(g.ms * 0.95 + m.ms * 0.05).toFixed(1);   // the worker's cost per frame, smoothed
         onFrame(m.t, { w: m.w, h: m.h, data: new Uint8Array(m.data), norm: 255 }, m.wall);
       };
       w.onerror = (ev) => { g.error = String((ev && ev.message) || "grab worker failed"); if (opts.onError) opts.onError(g.error); };
-      w.postMessage({ readable: proc.readable, targetW, pull: !!opts.pull }, [proc.readable]);
+      w.postMessage({ readable: proc.readable, targetW, pull: !!opts.pull, how: opts.how || null }, [proc.readable]);
       return g;
     } catch (e) { /* fall through to the canvas grab */ }
   }
@@ -66,7 +79,7 @@ function ocGrabber(stream, video, onFrame, opts) {
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const ctx = c.getContext("2d", { willReadFrequently: true });
   const t0Wall = performance.now();
-  const g = { mode: "canvas", pull: false, frames: 0, seen: 0, dropped: 0, src: v.videoWidth + "×" + v.videoHeight, fmt: "canvas", error: null, ms: null, t0: null, tLast: null, next() {}, stop() { stopped = true; } };
+  const g = { mode: "canvas", pull: false, frames: 0, seen: 0, dropped: 0, src: v.videoWidth + "×" + v.videoHeight, fmt: "canvas", error: null, ms: null, how: "canvas", gpu_ms: null, copy_ms: null, gpu_error: null, t0: null, tLast: null, next() {}, stop() { stopped = true; } };
   const grab = (now, meta) => {
     if (stopped) return;
     const t = meta ? meta.mediaTime : (now - t0Wall) / 1000;

@@ -301,8 +301,13 @@ decoded: three frames across it are registered alone, and a window in which
 no plate appears is reported empty at once rather than searched frame by
 frame (an empty 10-second window once cost the field laptop nine minutes), and
 the scheduler does not grow it. The camera's frames are read off the main
-thread where the browser allows it (a worker takes the luma plane straight
-from the track; the gauge says `grab worker` and the rate), else by a canvas
+thread where the browser allows it (a worker imports each frame as a WebGL
+texture and averages it down to the analysis luma on the GPU, reading back
+only the result — the copy of the whole frame, which cost 14 ms of a 1080p60
+frame's 16.7, stands by as the fallback and the worker keeps whichever its
+first frames time cheaper; the gauge says `grab worker/gpu` or `worker/copy`
+and the cost per frame, and the log carries both costs; stage 1 of the GPU
+pipeline, 2026-12-28), else by a canvas
 grab on the page (`grab canvas`), which on a small machine costs the plate and
 the grab their frames. The row's plate column carries the share of emission
 frames the plate never drew; above a few percent, the trial is not evidence.
