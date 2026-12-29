@@ -21,10 +21,12 @@
    into a pixel-pack buffer behind a fence and collected a frame later, 2.7 ms
    — and the worker never waits on the GPU. That pipelined path is what runs:
    up to three frames in flight, delivered in order, each with the timestamp
-   it was captured with. The first frames time the GPU path (synchronously)
-   against the copy path and the cheaper is kept for the session; every
-   message says which ran (how), the deciding one carries both costs (trial),
-   so the field log holds the receipt. Without WebGL2, or when the import
+   it was captured with. The first frames alternate the two paths and the cheaper
+   median of the worker's own time per frame is kept for the session — for
+   the GPU path the issue plus the collection, the pipelined cost; frames
+   leave in capture order whichever path they took; every message says which
+   ran (how), the deciding one carries both costs (trial), so the field log
+   holds the receipt. Without WebGL2, or when the import
    fails, the copy path runs as before. The GPU luma differs from the copy
    path's in two ways the decoder does not mind: the whole k×k box is averaged
    (the copy path reads a 2×2 patch of it, for speed), and a YUV frame arrives
@@ -219,24 +221,47 @@ self.onmessage = async (ev) => {
   pull = !!m.pull; wanted = true;
   reader = m.readable.getReader();
   let n = 0, seen = 0, dropped = 0;
-  // THE TRIAL: the first frames alternate the two paths (six each, the GPU
-  // path collected synchronously so the order holds) and the cheaper median is
-  // kept; a forced `how` skips it. A path that throws loses.
+  // THE TRIAL: the first frames alternate the two paths (six each) and the
+  // cheaper median of the worker's own time per frame is kept — for the GPU
+  // path that is the issue plus the collection, the pipelined cost it runs
+  // at, not a wait on the GPU (the first field run's trial waited: 13.1 ms
+  // against the copy's 14.7, a coin flip for a path that then ran at 4). A
+  // forced `how` skips the trial; a path that throws loses.
   const TRIAL = 6;
-  let how = (m.how === "gpu" || m.how === "copy") ? m.how : null, trial = null, gpuErrorSent = false;
+  let how = (m.how === "gpu" || m.how === "copy") ? m.how : null, trial = null, gpuErrorSent = false, trialN = 0;
   const tGpu = [], tCopy = [];
   const med = (a) => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[s.length >> 1] : Infinity; };
-  const post = (out, meta, ms, used) => {
+  // THE QUEUE: frames leave in capture order whichever path they took — a copy
+  // frame waits behind a GPU frame still in flight (the trial mixes them).
+  const q = [];
+  const post = (e) => {
     n++;
-    const msg = Object.assign({}, meta, { w: out.w, h: out.h, data: out.data.buffer, n, ms, how: used });
+    const msg = Object.assign({}, e.meta, { w: e.out.w, h: e.out.h, data: e.out.data.buffer, n, ms: e.ms, how: e.how });
     if (trial) { msg.trial = trial; trial = null; }
     if (gpuDead && !gpuErrorSent) { msg.gpu_error = gpuDead; gpuErrorSent = true; }
-    self.postMessage(msg, [out.data.buffer]);
+    self.postMessage(msg, [e.out.data.buffer]);
   };
-  const giveUpGpu = (e) => { gpuDead = String((e && e.message) || e); gpuDrop(); gpu = null; how = "copy"; };
-  // deliver the GPU frames whose fences have signalled, oldest first
-  const collectReady = () => {
-    while (gpu && gpu.pending.length && gpuReady()) { const tC = performance.now(); const o = gpuTake(); post(o, o.meta, +((o.meta.issue_ms || 0) + performance.now() - tC).toFixed(1), "gpu"); }
+  const decide = () => {
+    if (how) return;
+    if (gpuDead) { how = "copy"; trial = { n: tGpu.length + tCopy.length, gpu_ms: tGpu.length ? med(tGpu) : null, copy_ms: tCopy.length ? med(tCopy) : null }; }
+    else if (tGpu.length >= TRIAL && tCopy.length >= TRIAL) { how = med(tGpu) <= med(tCopy) ? "gpu" : "copy"; trial = { n: tGpu.length + tCopy.length, gpu_ms: med(tGpu), copy_ms: med(tCopy) }; }
+  };
+  // deliver from the head of the queue while the head is ready
+  const deliver = () => {
+    while (q.length) {
+      const e = q[0];
+      if (!e.out) {
+        if (!gpuReady()) break;
+        const tC = performance.now(); e.out = gpuTake(); e.ms = +(e.ms + performance.now() - tC).toFixed(1);
+        if (e.trialFrame) { tGpu.push(e.ms); decide(); }
+      }
+      q.shift(); post(e);
+    }
+  };
+  const giveUpGpu = (err) => {
+    gpuDead = String((err && err.message) || err); gpuDrop(); gpu = null; how = "copy";
+    for (let i = q.length - 1; i >= 0; i--) if (!q[i].out) q.splice(i, 1);   // the GPU frames in flight are lost, as a dropped frame is
+    deliver();
   };
   // THE POLLER: a frame in flight is collected within a few ms of the GPU
   // finishing it, whether or not another camera frame follows — a source that
@@ -247,18 +272,14 @@ self.onmessage = async (ev) => {
     if (polling) return;
     polling = true;
     (async () => {
-      try { while (!stopped && gpu && gpu.pending.length) { await sleep(2); collectReady(); } }
-      catch (e) { giveUpGpu(e); }
+      try { while (!stopped && q.some(e => !e.out)) { await sleep(2); deliver(); } }
+      catch (err) { giveUpGpu(err); }
       polling = false;
     })();
   };
   try {
     while (!stopped) {
-      // deliver the GPU frames whose fences have signalled, oldest first
-      try {
-        collectReady();
-        if (gpu && !gpu.free.length) { await gpuWaitReady(2000); collectReady(); }   // the pool is full: the GPU is behind, wait for the oldest
-      } catch (e) { giveUpGpu(e); }
+      try { deliver(); if (gpu && !gpu.free.length) { await gpuWaitReady(2000); deliver(); } } catch (err) { giveUpGpu(err); }   // the pool full: the GPU is behind, wait for the oldest
       const r = await reader.read();
       if (r.done || !r.value) break;
       const frame = r.value;
@@ -271,45 +292,26 @@ self.onmessage = async (ev) => {
         const W = vr ? vr.width : frame.codedWidth, H = vr ? vr.height : frame.codedHeight;
         const t = frame.timestamp != null ? frame.timestamp / 1e6 : performance.now() / 1000;
         const meta = { t, fmt: frame.format, src: W + "×" + H, seen, dropped, wall };
-        // which path this frame takes: the decided one, else the trial's turn
-        const path = how || (gpuDead ? "copy" : ((tGpu.length + tCopy.length) % 2 === 0 ? "gpu" : "copy"));
-        let done = false;
+        const inTrial = !how;
+        const path = how || (gpuDead ? "copy" : (trialN++ % 2 === 0 ? "gpu" : "copy"));
+        let e = null;
         if (path === "gpu") {
-          try {
-            if (how === "gpu" && !pull) {
-              // the pipelined steady state: issue now, collect at the next frame
-              gpuIssue(frame, W, H, targetW, Object.assign(meta, { issue_ms: 0 }));
-              meta.issue_ms = +(performance.now() - tA).toFixed(1);
-              done = true;
-              poll();
-            } else {
-              // the trial, and pull mode: issue, then collect as soon as the fence signals
-              gpuIssue(frame, W, H, targetW, meta);
-              await gpuWaitReady(2000);
-              const o = gpuTake();
-              const ms = +(performance.now() - tA).toFixed(1);
-              if (!how) tGpu.push(ms);
-              post(o, meta, ms, "gpu");
-              done = true;
-            }
-          } catch (e) { giveUpGpu(e); }
+          try { gpuIssue(frame, W, H, targetW, meta); e = { meta, out: null, ms: +(performance.now() - tA).toFixed(1), how: "gpu", trialFrame: inTrial }; q.push(e); poll(); }
+          catch (err) { giveUpGpu(err); }
         }
-        if (!done) {
+        if (!e) {
           const out = await copyLuma(frame, W, H, targetW);
-          const ms = +(performance.now() - tA).toFixed(1);
-          if (!how) tCopy.push(ms);
-          post(out, meta, ms, "copy");
+          e = { meta, out, ms: +(performance.now() - tA).toFixed(1), how: "copy", trialFrame: inTrial };
+          if (inTrial) { tCopy.push(e.ms); decide(); }
+          q.push(e);
         }
-        if (!how) {
-          if (gpuDead) { how = "copy"; trial = { n: tGpu.length + tCopy.length, gpu_ms: tGpu.length ? med(tGpu) : null, copy_ms: tCopy.length ? med(tCopy) : null }; }
-          else if (tGpu.length >= TRIAL && tCopy.length >= TRIAL) { how = med(tGpu) <= med(tCopy) ? "gpu" : "copy"; trial = { n: tGpu.length + tCopy.length, gpu_ms: med(tGpu), copy_ms: med(tCopy) }; }
-        }
+        deliver();
       } finally { frame.close(); }
     }
-    // the end of the stream: collect what is still in flight
-    try { if (gpu && gpu.pending.length) { await gpuWaitReady(2000); collectReady(); } } catch (e) {}
-  } catch (e) {
-    if (!stopped) self.postMessage({ error: String((e && e.message) || e) });
+    // the end of the stream: collect what is still in flight, in order
+    try { while (q.some(e => !e.out)) { await gpuWaitReady(2000); deliver(); } deliver(); } catch (err) {}
+  } catch (err) {
+    if (!stopped) self.postMessage({ error: String((err && err.message) || err) });
   }
   self.postMessage({ ended: true, n, seen, dropped });
 };
