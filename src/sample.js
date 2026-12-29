@@ -80,11 +80,29 @@
       var down = annulus.crossing === "down";
       var bestIdx = -1, bestSlope = 0;
       var qPrev = norm(prof, 0, lo, hi);
+      // THE KNIFE-EDGE (2026-12-29): a blended look — the camera's exposure
+      // straddling a frame change — has a plateau at the midpoint grey, and on
+      // 8-bit frames that plateau normalizes to EXACTLY 0.5. A bare `>= 0.5`
+      // then hangs on the last bit: float64 lands on 0.5 and takes the first
+      // ramp, the GPU sampler's float32 (gpusample.js, the same arithmetic)
+      // lands a hair under and takes the second ramp, two edges apart — the
+      // field beacon's lost chunk passes. The threshold carries a margin of
+      // 1e-5 on both sides: the first ramp that reaches the midpoint counts,
+      // as it always did here, and a rounding of 1e-7 cannot change the pick.
+      // The refinement below still interpolates to 0.5 itself.
+      var EPS = 1e-5;
       for (var s2 = 1; s2 < S; s2++) {
         var q = norm(prof, s2, lo, hi);
-        if (down ? (qPrev >= 0.5 && q < 0.5) : (qPrev < 0.5 && q >= 0.5)) {
+        if (down ? (qPrev >= 0.5 + EPS && q < 0.5 + EPS) : (qPrev < 0.5 - EPS && q >= 0.5 - EPS)) {
           var slope = down ? qPrev - q : q - qPrev;
-          if (slope > bestSlope) { bestSlope = slope; bestIdx = s2; }
+          // the FIRST of two crossings whose slopes are within 1e-6 of each
+          // other wins (2026-12-29): the GPU sampler (gpusample.js) computes
+          // the same profile in float32, and a bare > let its rounding pick
+          // the later crossing on a camera's quantized, noisy rays — a few
+          // rays per million 0.06 units off, enough to cost the beacon chunk
+          // passes. For float64 alone the tolerance changes nothing: two
+          // continuous slopes do not land within 1e-6 of each other.
+          if (slope > bestSlope + 1e-6) { bestSlope = slope; bestIdx = s2; }
         }
         qPrev = q;
       }

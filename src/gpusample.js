@@ -14,24 +14,32 @@
    the step, the homography and the radial window, and a fragment per ray
    walks the ray exactly as sampleBoundary does — the same per-angle constants
    (the homography is linear-over-linear along a fixed-angle ray), the same
-   taps (the texture unit's bilinear filter at the CPU's pixel convention: the
-   centre of pixel i is at x = i, so u = (x + 0.5) / W), the same min/max,
-   the same 3-tap-smoothed, normalised crossing with the strongest slope, the
-   same subpixel refinement — and writes (radius, contrast, image row, found).
+   taps (geom.bilinear itself: the clamp, the four texels by texelFetch, the
+   weights in float — NOT the texture unit's filter, whose 8-bit weights moved
+   the sample values by up to a third of a grey level and, on a camera's
+   quantized, noisy profiles, flipped the choice between two crossings of
+   near-equal slope on a few rays per million; that was the field's beacon
+   degradation of 2026-12-29 and the 8-bit twin's max |Δr| 0.06), the same
+   min/max, the same 3-tap-smoothed, normalised crossing with the strongest
+   slope (both sides take the FIRST of two slopes within 1e-6 of each other,
+   and both detect a crossing with a margin of 1e-5 on the 0.5 threshold — a
+   blended look's midpoint plateau normalizes to exactly 0.5 on 8-bit frames,
+   and a bare >= 0.5 let float64 and float32 part on the last bit and pick
+   different edges), the same subpixel refinement — and writes (radius,
+   contrast, image row, found).
    One readback per job (RGBA32F); get(gi, ci, annulus) assembles the result
    sampleBoundary would have returned: r (NaN where no edge), found, N, the
    mean contrast, rowMin/rowMax.
 
    What differs from the CPU: float32 arithmetic (the contours agree to a few
-   1e-5 units; the camera's noise is a thousand times that) and the GPU's
-   8-bit bilinear weights (a ray position jitter under 1/256 px). With
+   1e-5 units; the camera's noise is a thousand times that). With
    opts.gpuVerify the pipeline runs the CPU sampler beside this on every look
-   and records the disagreement; the bench twin asserts it.
+   and records the disagreement; the bench twin asserts it on float frames
+   and, with ?u8=1, on 8-bit frames.
 
-   Without WebGL2, EXT_color_buffer_float, or (for float frames)
-   OES_texture_float_linear, create() returns { ok: false, why } and the
-   pipeline samples on the CPU as before — the suites in-page and the file://
-   standalone never see this module. */
+   Without WebGL2 or EXT_color_buffer_float, create() returns { ok: false,
+   why } and the pipeline samples on the CPU as before — the suites in-page
+   and the file:// standalone never see this module. */
 (function (global) {
   "use strict";
 
@@ -46,7 +54,15 @@
     "uniform sampler2D u_job;",           // RGBA32F, 4 texels a row: (layer, N, S, dr) (H0..H3) (H4..H7) (H8, lo, down, 0)
     "uniform vec2 u_size;",               // the frame's W, H
     "out vec4 o;",
-    "float tap(float layer, float x, float y) { return textureLod(u_frames, vec3((x + 0.5) / u_size.x, (y + 0.5) / u_size.y, layer), 0.0).r; }",
+    // geom.bilinear, exactly: the clamp, the four texels, float weights (never the texture unit's 8-bit filter)
+    "float tap(float layer, float x, float y) {",
+    "  x = clamp(x, 0.0, u_size.x - 1.001); y = clamp(y, 0.0, u_size.y - 1.001);",
+    "  float x0f = floor(x), y0f = floor(y), fx = x - x0f, fy = y - y0f;",
+    "  int x0 = int(x0f), y0 = int(y0f), L = int(layer + 0.5);",
+    "  float v00 = texelFetch(u_frames, ivec3(x0, y0, L), 0).r, v10 = texelFetch(u_frames, ivec3(x0 + 1, y0, L), 0).r;",
+    "  float v01 = texelFetch(u_frames, ivec3(x0, y0 + 1, L), 0).r, v11 = texelFetch(u_frames, ivec3(x0 + 1, y0 + 1, L), 0).r;",
+    "  return v00 * (1.0 - fx) * (1.0 - fy) + v10 * fx * (1.0 - fy) + v01 * (1.0 - fx) * fy + v11 * fx * fy;",
+    "}",
     "void main() {",
     "  int i = int(gl_FragCoord.x), row = int(gl_FragCoord.y);",
     "  vec4 t0 = texelFetch(u_job, ivec2(0, row), 0), t1 = texelFetch(u_job, ivec2(1, row), 0);",
@@ -77,8 +93,9 @@
     "    pPrev = pCur; pCur = pNext;",
     "    if (s2 + 1 < S) { px += dnx; py += dny; pw += dw; pNext = tap(layer, px / pw, py / pw); } else pNext = pCur;",
     "    float q = ((pPrev + 2.0 * pCur + pNext) * 0.25 - lo) * inv;",
-    "    bool cross = down ? (qPrev >= 0.5 && q < 0.5) : (qPrev < 0.5 && q >= 0.5);",
-    "    if (cross) { float slope = down ? qPrev - q : q - qPrev; if (slope > bestSlope) { bestSlope = slope; best = s2; q0 = qPrev; q1 = q; } }",
+    // the threshold's margin: a blend's midpoint plateau normalizes to exactly 0.5 on 8-bit frames (sample.js, the knife-edge)
+    "    bool cross = down ? (qPrev >= 0.5 + 1e-5 && q < 0.5 + 1e-5) : (qPrev < 0.5 - 1e-5 && q >= 0.5 - 1e-5);",
+    "    if (cross) { float slope = down ? qPrev - q : q - qPrev; if (slope > bestSlope + 1e-6) { bestSlope = slope; best = s2; q0 = qPrev; q1 = q; } }",
     "    qPrev = q;",
     "  }",
     "  if (best < 0) { o = vec4(-1e30, contrast, 0.0, 0.0); return; }",
@@ -101,7 +118,7 @@
     try { canvas = new OffscreenCanvas(4, 4); gl = canvas.getContext("webgl2", { antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false }); } catch (e) { gl = null; }
     if (!gl) return { ok: false, why: "no WebGL2" };
     if (!gl.getExtension("EXT_color_buffer_float")) return { ok: false, why: "no EXT_color_buffer_float" };
-    var floatLinear = !!gl.getExtension("OES_texture_float_linear");
+    var floatLinear = !!gl.getExtension("OES_texture_float_linear");   // not needed since the taps went to texelFetch; reported for the record
     var sh = function (type, src) {
       var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error("gpusample shader: " + gl.getShaderInfoLog(s));
@@ -148,7 +165,6 @@
         looks.push({ gi: gi, ci: ci, img: img });
       }
       if (!looks.length) throw new Error("no looks");
-      if (isFloat && !floatLinear) throw new Error("float frames need OES_texture_float_linear");
       if (looks.length > maxLayers) throw new Error("more looks than array layers (" + looks.length + " > " + maxLayers + ")");
       var fmt = isFloat ? gl.R32F : gl.R8, type = isFloat ? gl.FLOAT : gl.UNSIGNED_BYTE;
       gl.activeTexture(gl.TEXTURE0);
@@ -158,7 +174,7 @@
         gl.bindTexture(gl.TEXTURE_2D_ARRAY, frames.tex);
         var layers = Math.min(maxLayers, Math.max(looks.length, Math.ceil(looks.length / 64) * 64));
         gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, fmt, W, H, layers);
-        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);   // texelFetch: the filter is never used
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         frames.W = W; frames.H = H; frames.fmt = fmt; frames.layers = layers;
         glErr("texStorage3D");

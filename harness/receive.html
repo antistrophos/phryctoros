@@ -185,6 +185,7 @@ window.ocCam = (() => {
 window.ocClockOff = new URLSearchParams(location.search).get("clock") === "0";
 window.ocGpuSample = new URLSearchParams(location.search).get("gpu") !== "0";    // ?gpu=0: the decode worker samples the rings on the CPU (stage 2 of the GPU pipeline, 2026-12-29)
 window.ocGpuVerify = new URLSearchParams(location.search).get("gpuverify") === "1";   // ?gpuverify=1: the CPU sampler runs beside the GPU on every look; the disagreement rides into the log
+window.ocSynthU8 = new URLSearchParams(location.search).get("u8") === "1";   // ?u8=1: the synthetic twin's frames quantized to 8 bits (norm 255), as a camera's are — the GPU sampler's R8 path under the oracle (2026-12-29)
 // THE MIRROR FLAG (C9 as ruled 2026-12-26): left unset, a keyed plate decides
 // its own handedness in the pipeline — the frames are flipped before
 // registration when it reads MIRRORED, and the result says so. Once a harvest
@@ -1408,6 +1409,8 @@ async function harvestDecode(v, geo, file) {
    verdict posts to results/synth-harvest.json for the runner's reporter.
    Params: synth=<dring code> · loop=<s> · msg=<payload text> · prof
    (default v3) · quad=0 to drop quadrant corners · return=runner. */
+// the twin's frame as a camera would hand it: 8-bit luma, norm 255 (?u8=1); else the float render
+const synthImg = (img) => !window.ocSynthU8 ? img : { w: img.w, h: img.h, norm: 255, data: Uint8Array.from(img.data, v => Math.max(0, Math.min(255, Math.round(v * 255)))) };
 async function synthWindow(S, tA, tB, emitFps, onStep) {
   // ?cam=<fps>&exp=<ms>&phase=<ms>: THE CAMERA TWIN — looks at a camera's own
   // cadence over the display's frame changes, the changes falling `phase` ms
@@ -1420,7 +1423,7 @@ async function synthWindow(S, tA, tB, emitFps, onStep) {
   const f1 = Math.min(Math.round(tB * emitFps), Math.floor((S.duration - 0.05) * emitFps));
   const frames = []; let seeks = 0;
   for (let f = fBase; f < f1; f++) {
-    frames.push({ f: f - fBase, t: f / emitFps, img: S.frame(f) });
+    frames.push({ f: f - fBase, t: f / emitFps, img: synthImg(S.frame(f)) });
     seeks++;
     if (seeks % 30 === 0) {
       if (onStep && onStep(f / emitFps) === false) break;
@@ -1452,7 +1455,7 @@ async function camWindow(S, tA, tB, emitFps, onStep, cam) {
     const idx = Math.floor(t * emitFps) - fBase;   // the source's own grouping, exactly as sourceLive's
     if ((perIdx[idx] || 0) >= Math.ceil(cam.fps / emitFps) + 1) continue;   // as the live source caps: one more than the looks per frame
     perIdx[idx] = (perIdx[idx] || 0) + 1;
-    frames.push({ f: idx, t, img }); seeks++;
+    frames.push({ f: idx, t, img: synthImg(img) }); seeks++;
     if (seeks % 30 === 0) {
       if (onStep && onStep(t) === false) break;
       await new Promise(r => setTimeout(r, 0));
