@@ -107,6 +107,14 @@ focused, and battery saver off: a throttled browser freezes the pattern, and
 the page then paints a red **RENDERING STALLED** banner. Do not film while the
 banner shows. Stop the emission before changing any setting.
 
+Run the emitting display at 100% operating-system scaling with the browser at
+zoom 1: the owner's setting since 2026-08-15, when the first walks turned out
+to have been filmed at 150%. Under the bench the plate size (`plate_px`) is in
+CSS pixels, which is its size on the panel only at a device-pixel ratio of 1;
+the plate window reports its ratio (`dpr`) beside its zoom with every state
+record and heartbeat, and a value other than 1 means the display is scaled or
+the browser zoomed. The bench stops on a pinch-zoomed window, not on `dpr`.
+
 **Export loop video** renders the whole loop to a `.webm` file. Any screen that
 plays video becomes an emitter, and ingesting the export directly is a
 camera-free check of the video path (the registry lists it as an export
@@ -121,6 +129,13 @@ capture).
   lost the beacon.
 - Frame every plate with margin. Hold still or use a tripod, and record the
   mount honestly on the card.
+- Light the background behind the screen, not the screen. The screen is its
+  own light: a lamp on the camera's side of it comes back off the panel as
+  glare, while a lit background gives the camera's exposure, white balance and
+  focus something steady to hold and adds no glare to the plate. The owner's
+  practice since 2026-08-15; the first take under it, with the phone's
+  stabilisation off as well, passed 91% of the inner ring's droplets against
+  59% on the take that had carried the first full payload.
 - Keep only the screen in frame when the framing allows: the laptop's body
   competes for focus, and its bezel edges look like marks to the corner search
   (the owner's practice since August 2026; the detector's bezel fix of

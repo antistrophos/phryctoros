@@ -13,22 +13,29 @@ logs they came from are not in the repository: footage stays on the owner's
 machine, and the bench's logs are working files. Design questions are ruled by
 the project's owner; an entry says when a reading or a remedy was theirs.
 
-The record starts where the design froze its first contract. Profiles v1 and
-v2 (the first half of August 2026) came before it: v1 emitted at 15 fps for a
-30 fps camera as a defence against rolling-shutter tears, and v2 moved the base
-ring to the outermost edge and brought the first harmonic back as a
-registration guide. v2 is kept as the suites' test substrate, and its archived
-clips still decode; v1 and the v2 rate variants (20 and 30 fps) were removed on
-2026-08-21 (the prune).
+The record starts with the three days of field work before the design froze
+its first contract. Profiles v1 and v2 (the first half of August 2026) came
+before it: v1 emitted at 15 fps for a 30 fps camera as a defence against
+rolling-shutter tears, and v2 moved the base ring to the outermost edge and
+brought the first harmonic back as a registration guide. v2 is kept as the
+suites' test substrate, and its archived clips still decode; v1 and the v2
+rate variants (20 and 30 fps) were removed on 2026-08-21 (the prune).
 
 ## Contents
 
 
+**Before the contract (13 to 15 August 2026)**
+
+- [Registration marks carry contrast, not brightness (2026-08-13)](#registration-marks-carry-contrast-not-brightness-2026-08-13)
+- [The floor and the kit (2026-08-15)](#the-floor-and-the-kit-2026-08-15)
+- [The trough packing (2026-08-15)](#the-trough-packing-2026-08-15)
+- [Rate negotiation is point-to-point only (2026-08-15)](#rate-negotiation-is-point-to-point-only-2026-08-15)
+
 **The v3 plate (15 to 23 August 2026)**
 
 - [Three bands (2026-08-15)](#three-bands-2026-08-15)
-- [v3 ruling 1 (2026-08-16)](#v3-ruling-1-2026-08-16)
-- [v3 ruling 2 (2026-08-16)](#v3-ruling-2-2026-08-16)
+- [v3 ruling 1 (2026-08-15)](#v3-ruling-1-2026-08-15)
+- [v3 ruling 2 (2026-08-15)](#v3-ruling-2-2026-08-15)
 - [The fill-shade plate (2026-08-16)](#the-fill-shade-plate-2026-08-16)
 - [The layer model (2026-08-16)](#the-layer-model-2026-08-16)
 - [v3.1 amendment 2 (2026-08-17)](#v31-amendment-2-2026-08-17)
@@ -87,6 +94,92 @@ clips still decode; v1 and the v2 rate variants (20 and 30 fps) were removed on
 
 [Open questions](#open-questions) · [Paths not taken](#paths-not-taken)
 
+## Before the contract (13 to 15 August 2026)
+
+### Registration marks carry contrast, not brightness (2026-08-13)
+
+**Nothing on the plate may be brighter than its field.** The first plates'
+registration mark was a QR code whose light modules were white (0.95 of full
+scale) on a mid-grey field (0.62): the brightest thing on the screen. A
+phone's auto exposure metered on it and crushed the low-contrast rings, worst
+of all under the advice then given to lock focus and exposure on the mark.
+The owner saw it while watching the phone lock focus: "I think the brightness
+of the white in the QR is throwing off the contrast." The mark became dark
+modules on the field's own grey, so the finder scan reads contrast and the
+exposure reads the field, and the profile validator has warned ever since
+when the mark's light shade out-brights the field. Evidence: at about a metre
+through the 1× lens, the base ring's symbol error rate was 0.85 on the day's
+second set of takes and 0.034 on the third, filmed that evening after the
+change; the collapse had been filed under lens geometry. The white had been
+doing a second job, lifting the scan threshold above the rings, so removing
+it exposed ring chords as false finder candidates and brought the decoy rule
+forward (see Paths not taken, the autofocus collar). Landed: `ee2f707`. The
+QR itself left the plate with v3 and v4; the rule outlived it, and no plate
+since has carried an element brighter than its field.
+
+### The floor and the kit (2026-08-15)
+
+**A bare phone and a screen must complete the link, handheld.** Accessories
+that improve the odds under a given capture — a tripod, a brace, a polarizer
+on the phone, a lamp behind the screen — are welcome and never required, and
+no protocol step, rate or claim may assume them. The owner's ruling on the
+day of the first full carriage, which was filmed braced, handheld and
+deliberately angled: a tripod "would be nice but ideally you shouldn't need
+to carry a tripod around for this to work", and of the polarizer, "not
+necessary for function but improves your odds under varying capture
+conditions. That class of accessory gets the thumbs-up". The same morning the
+owner asked whether filming should have to be square to the screen; it does
+not: the decoder is to tolerate the angles a hand gives it, including the
+deliberate tilt that steps out of a glare. The perspective correction of that
+afternoon (`e506f98`) and the corner marks that followed (v3.1 amendment 2)
+are the consequences. Floor-first development (2026-08-17) extends the floor
+to the camera and the computation. Every range and reliability figure on the
+progress page is read against this floor: a tripod, a brace or a telephoto
+zoom in the setup is a lift, and is named as one.
+
+### The trough packing (2026-08-15)
+
+**Four modulated edges in three bands' footprint.** The plate's three bands
+modulate four edges between them: the innermost band its outer edge only, the
+outermost its inner edge only, and the middle band both, so that each gap
+between bands becomes a trough with a modulated edge on either side, and a
+fourth ring's worth of bandwidth fits where three rings stood. The outermost
+circle stays flat and takes three jobs: the unit of length (F4), the crop
+guard, and a tilt gauge, an unmodulated conic the pose can be read from. The
+owner's geometry, "the same footprint as our existing rings but with one
+extra ring's worth of bandwidth and a free guard"; the sketch it replaced had
+modulated both edges of every ring and grown the plate by a tenth or two of a
+unit to make room. Two rulings of the same afternoon rode on it, v3 rulings 3
+and 4: the constellation ladder — sixteen, sixteen, eight and four phase
+steps across the four edges, the coarsest on the base edge, and thirty-two,
+thirty-two, sixteen and four in the high-rate preset — and an amplitude
+budget of 0.090 per edge, which the trough guards fix exactly, with a
+first-harmonic pilot of 0.030 on every edge, because the one v2 ring whose
+pilot was 0.020 had been the first to fall to the pose trap. The amplitude
+ruling was accepted provisionally ("We can tweak values later if needed.")
+and still stands in the v3.1 profile. Landed with the v3 emitter: `9ac001a`.
+The ring table on the architecture page is this geometry with its ladder
+inverted (2026-08-21); the fourth band the packing made unnecessary is the
+subject of Three bands, below.
+
+### Rate negotiation is point-to-point only (2026-08-15)
+
+**A link between two devices may negotiate its rate; a broadcast never does.**
+A receiver may feed its pass rates back to an emitter, so that a clean link
+speeds up and a lossy one slows down in the manner of a transport's window —
+but only between two devices. A screen facing many watchers runs at its
+profile's rate, and the fountain is its rate adaptation: every watcher
+collects at its own quality and merely finishes at a different time. The
+owner's design: "If you have two phones in a box facing each other, that's a
+different game than thousands of phones in a stadium filming a screen." The
+envelope's capability byte (byte 12 on the architecture page) was reserved
+for it as the hello of a link that can negotiate; today it carries one bit,
+60 fps capture, and nothing negotiates on it. A rate-report message was
+sketched for the return path and is not built. The return path itself, when
+built, is the audio lane for a phone filming a screen (see 2026-09-07) and
+the facing screen's own light when two screens face each other. The two
+beacon trims under Paths not taken followed from this ruling.
+
 ## The v3 plate (15 to 23 August 2026)
 
 ### Three bands (2026-08-15)
@@ -102,15 +195,16 @@ between bands prove over-conservative in the field, or, the owner's clause, if
 4K-class displays supply the pixels for it. Ruled the afternoon the v3
 contract froze; landed with the v3 emitter: `9ac001a`.
 
-### v3 ruling 1 (2026-08-16)
+### v3 ruling 1 (2026-08-15)
 
 **Two presets, one droplet size each.** v3 has a resilient preset with 24-bit
 droplets and a high-rate preset with 48-bit droplets, and within a preset every
 ring carries the same droplet size, so every ring's droplets are views of the
-same blocks and all of them pool into one peel. Landed with the v3 emitter and
-decoder: `9ac001a`, `fcf1d7c`, `3d64b94`.
+same blocks and all of them pool into one peel. Ruled on the afternoon of
+2026-08-15, the contract frozen that evening. Landed the next day with the v3
+emitter and decoder: `9ac001a`, `fcf1d7c`, `3d64b94`.
 
-### v3 ruling 2 (2026-08-16)
+### v3 ruling 2 (2026-08-15)
 
 **The steady state is QR-free.** The plate carries no QR while it runs; the
 envelope rode a countdown QR at each loop boundary instead. v4 clause 1 later
@@ -717,7 +811,7 @@ had zoomed five times. Landed: `d448966`, `5e4cfc3`, `be13e3b`, `7d2b817`,
 
 ### The attic (2026-12-28)
 
-Three pages, eight beacon configurations, four legacy presets and five
+Three pages, eight beacon configurations, three legacy presets and five
 tickets left the harness; v2 stays, as does the array experiment rig; nothing
 left history, and the tag `attic-2026-12-28` holds it all. The list and the
 reasons are in [the attic](attic.md). Landed: `f66be71`.
@@ -908,3 +1002,16 @@ Landed: `eca169f`; the ticket, and the oracle as a capture setting,
   took the time to payload lower still, so the trial was not rerun; its
   alternative, a darker ring fill (0.32 to about 0.26) for more contrast,
   which touches the flicker budget, was never brought to a ruling.
+- **An autofocus collar around the registration mark** (2026-08-13): a static
+  ring of twelve thin spokes, then of four fat arcs, in the dead band between
+  the finder and the inner ring, to give a phone's autofocus something to hold
+  at range. Both shapes scanned as finder candidates of their own and
+  assembled a plausible wrong pose (the mark read 96 px where the truth was
+  124), caught by the suite twice before any filming. Withdrawn; the
+  renderer's support is kept and the option left off. The rule since, which
+  the registration code still cites: any high-contrast static texture near a
+  registration mark is a decoy until a candidate is verified against the
+  mark's own structure — the timing pattern along its implied grid, and its
+  finder centres dark against their light quiet zones. Landed: `0f748e3`; the
+  verification itself, `ee2f707`. The v3 plate's centre target later gave
+  autofocus a static shape to hold, in a form the decoy rule can verify.
