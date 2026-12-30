@@ -905,7 +905,8 @@ async function harvestDecode(v, geo, file) {
     return (wrun - bs.freshW) <= (bs.have >= 4 ? HOLD_BANK_CAP : HOLD_BANK_N);
   });
   let curePoses = null;
-  let beatPrior = null;   // the look triage's beat from the previous window (the display's frame grid in camera time): the operating condition for the next window's shadow run
+  let beatPrior = null;   // the look triage's beat carried into the next window (the display's frame grid in camera time): the last locked window's end phase with the trial's period
+  let beatPs = [];        // the locked windows' periods so far (the last eight): the carried period is their median — one window's fit can tilt, the trial's cannot
   while (true) {
     // THE HARNESS STOP (the bench's trial cap, with teeth): a hook that says
     // stop ends the harvest at the next window boundary. A source that has
@@ -1128,8 +1129,16 @@ async function harvestDecode(v, geo, file) {
       const tr = tris[0];
       wRec.triage = tris.length === 1 ? tr : tris;
       const lockedTri = tris.find(t => t.beat_self && t.beat_self.locked);
-      if (lockedTri) beatPrior = lockedTri.beat_self;
-      line += " — <span class='dim'>triage " + tr.mode + (tr.agree_cand_pct != null ? ": pick clean " + tr.agree_cand_pct + "% (= anchor " + tr.agree_anchor_pct + "%) of " + tr.frames_judged + " frames, " + tr.beat_source + " beat" : tr.beat_source === "none" ? ": no beat lock" + (tr.beat_self && tr.beat_self.why ? " (" + tr.beat_self.why + ")" : "") : "") +
+      if (lockedTri) {
+        const bs = lockedTri.beat_self;
+        beatPs.push(bs.P); if (beatPs.length > 8) beatPs.shift();
+        const Ps = beatPs.slice().sort((a, b) => a - b), Pm = Ps[Ps.length >> 1];
+        beatPrior = { locked: true, P: Pm, P_ms: Math.round(Pm * 1e5) / 100, t0: bs.t0, phi: ((bs.t0 % Pm) + Pm) % Pm, from_w: wrun, n_P: beatPs.length };
+      }
+      const bsj = tr.beat_self && tr.beat_self.jumps ? tr.beat_self.jumps : [];
+      line += " — <span class='dim'>triage " + tr.mode + (tr.agree_cand_pct != null ? ": pick clean " + tr.agree_cand_pct + "% (= anchor " + tr.agree_anchor_pct + "%" + (tr.beat_source === "prior" && tr.agree_self_pct != null ? ", self " + tr.agree_self_pct + "%" : "") + ") of " + tr.frames_judged + " frames, " + tr.beat_source + " beat" + (typeof tr.prior_err_ms === "number" ? " off " + (tr.prior_err_ms > 0 ? "+" : "") + tr.prior_err_ms + " ms" : "") : tr.beat_source === "none" ? ": no beat lock" + (tr.beat_self && tr.beat_self.why ? " (" + tr.beat_self.why + ")" : "") : "") +
+        (bsj.length ? " · " + bsj.length + " jump" + (bsj.length > 1 ? "s" : "") + " (" + bsj.map(j => (j.ms > 0 ? "+" : "") + j.ms + " ms").join(", ") + ")" : "") +
+        (tr.beat_labels && typeof tr.beat_labels.vs_self_ms === "number" ? " · labels Δ " + tr.beat_labels.vs_self_ms + " ms" : "") +
         (tr.labels ? " · " + tr.labels.dup + " dup / " + tr.labels.new + " new / " + tr.labels.straddle + " straddle" : tr.why ? " · " + tr.why : "") + "</span>";
     }
     if (res.error) { line += " — <span class='bad'>" + res.error + "</span>"; wRec.error = stripHtml(res.error); }
@@ -2792,15 +2801,28 @@ window.ocIntakeReady = (async function () {
     const twp = tws.filter(t => t.beat_source === "prior" && t.agree_anchor_pct != null);
     const sumHist = (k) => tws.reduce((acc, t) => { ((t.u_hist && t.u_hist[k]) || []).forEach((v, i) => { acc[i] += v; }); return acc; }, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     const sumKeys = (field) => tws.reduce((a, t) => { const o = t[field] || {}; for (const k in o) a[k] = (a[k] || 0) + o[k]; return a; }, {});
-    const lockedTri = tws.find(t => t.beat_self && t.beat_self.locked);
+    const twl = tws.filter(t => t.beat_self && t.beat_self.locked), tws2 = tws.filter(t => t.agree_self_pct != null);
+    const med = (arr) => { if (!arr.length) return null; const o = arr.slice().sort((a, b) => a - b); return o[o.length >> 1]; };
+    const p90 = (arr) => { if (!arr.length) return null; const o = arr.slice().sort((a, b) => a - b); return o[Math.min(o.length - 1, Math.floor(0.9 * o.length))]; };
+    const absErr = twp.map(t => t.prior_err_ms).filter(v => typeof v === "number").map(Math.abs);   // the carried phase against each window's first change
+    const labD = tws.map(t => t.beat_labels && t.beat_labels.vs_self_ms).filter(v => typeof v === "number").map(Math.abs);   // the labels' beat against the clock's
+    const Ps = twl.map(t => t.beat_self.P_ms);
+    const sh = sumHist("straddle"); let scx = 0, scy = 0;
+    sh.forEach((v, i) => { const a = 2 * Math.PI * (i + 0.5) / 10; scx += v * Math.cos(a); scy += v * Math.sin(a); });
     const triageRow = tws.length ? {
-      mode: tws[0].mode, windows: tws.length, prior_windows: twp.length, locked_windows: tws.filter(t => t.beat_self && t.beat_self.locked).length,
+      mode: tws[0].mode, windows: tws.length, prior_windows: twp.length, locked_windows: twl.length,
+      broke_windows: twl.filter(t => (t.beat_self.jumps || []).length).length, jumps: twl.reduce((s, t) => s + (t.beat_self.jumps || []).length, 0),
       agree_anchor_pct: twp.length ? +(twp.reduce((s, t) => s + t.agree_anchor_pct, 0) / twp.length).toFixed(1) : null,
       agree_cand_pct: twp.length ? +(twp.reduce((s, t) => s + (t.agree_cand_pct || 0), 0) / twp.length).toFixed(1) : null,
+      agree_self_pct: tws2.length ? +(tws2.reduce((s, t) => s + t.agree_self_pct, 0) / tws2.length).toFixed(1) : null,   // the ceiling: judged by each window's own runs
+      prior_err_ms: absErr.length ? { med: med(absErr), p90: p90(absErr), n: absErr.length } : undefined,
+      labels_locked: tws.filter(t => t.beat_labels && t.beat_labels.locked).length,
+      labels_vs_self_ms: labD.length ? { med: med(labD), p90: p90(labD), n: labD.length } : undefined,
+      straddle_u: (scx || scy) ? +((((Math.atan2(scy, scx) / (2 * Math.PI)) % 1) + 1) % 1).toFixed(2) : null,   // where the straddlers sit in the hold, over the trial
       frames_judged: twp.reduce((s, t) => s + (t.frames_judged || 0), 0), picks_straddle: twp.reduce((s, t) => s + (t.picks_straddle || 0), 0),
       labels: sumKeys("labels"), confusion: sumKeys("confusion"),
-      u_hist: { straddle: sumHist("straddle"), clean: sumHist("clean") },
-      P_ms: lockedTri ? lockedTri.beat_self.P_ms : undefined, mask_px: tws[0].mask_px,
+      u_hist: { straddle: sh, clean: sumHist("clean") },
+      P_ms: Ps.length ? med(Ps) : undefined, P_spread_ms: Ps.length ? +(Math.max.apply(null, Ps) - Math.min.apply(null, Ps)).toFixed(2) : undefined, mask_px: tws[0].mask_px,
       ms: +tws.reduce((s, t) => s + (t.ms || 0), 0).toFixed(0)
     } : undefined;
     // the beacon by the bank: the seal's window and time, else the indices in
@@ -3195,8 +3217,8 @@ window.ocIntakeReady = (async function () {
           detail: row.gpu ? JSON.stringify(row.gpu) : "no gpu receipt" });
         else if (window.ocGpuSample !== false) asserts.push({ name: "the rings were sampled on the GPU in the decode worker (or the receipt says why not)", ok: !!(row.gpu && (row.gpu.used || row.gpu.why || row.gpu.error)), detail: row.gpu ? JSON.stringify(row.gpu) : "no gpu receipt" });
         // THE LOOK TRIAGE, shadow mode (2026-12-30): computed on every window and steering nothing — the receipt must ride the row, with a beat lock on at least one window
-        if (window.ocTriage) asserts.push({ name: "the look triage ran in shadow mode: labels on every window, the beat locked on at least one, its agreement with the clock in the row",
-          ok: !!(row.triage && row.triage.windows >= 1 && row.triage.locked_windows >= 1 && row.triage.labels), detail: row.triage ? JSON.stringify(row.triage) : "no triage receipt" });
+        if (window.ocTriage) asserts.push({ name: "the look triage ran in shadow mode: labels on every window, the beat locked on at least one, and where the carried beat was used nine picks in ten were clean looks of the clock's frame",
+          ok: !!(row.triage && row.triage.windows >= 1 && row.triage.locked_windows >= 1 && row.triage.labels && (!row.triage.prior_windows || row.triage.agree_cand_pct >= 90)), detail: row.triage ? JSON.stringify(row.triage) : "no triage receipt" });
         const fails = asserts.filter(a => !a.ok).length;
         verdict = { selftest: true, bench: true, synth: synthCode, passes: asserts.length - fails, fails, asserts, row, want, got };
       } catch (e) {

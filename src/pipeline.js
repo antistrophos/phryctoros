@@ -1307,62 +1307,187 @@
      fitted to the frame CHANGES, each bracketed by the last look of one frame
      and the first of the next; and a noise floor read from bit-identical
      duplicate looks was zero, so every pair read as a change — the floor has
-     a minimum relative to the step. */
+     a minimum relative to the step.
+     The first bench read (2026-12-30, the plate in Chrome stalling ten to
+     fifteen times a trial) added the SEGMENTS: a plate whose pacer never skips
+     moves its frame grid by a refresh at every stall, so a window's changes
+     fall in runs with phases a third of a period apart; a single-phase fit
+     tilted its period through them and the carried beat missed the next
+     window by a third of a hold. beatFit now finds the runs and the jumps,
+     carries the LAST run's phase, and fits the labels' own changes beside the
+     clock's — what steer mode could anchor on before the sampler. */
   var triNow = (typeof performance !== "undefined" && performance.now) ? function () { return performance.now(); } : function () { return Date.now(); };
   var CLEAN_CENTRE = 0.65;   // the default centre of the hold's clean band, in u (0 = the change, 1 = the next); shadow mode's histogram is what replaces it
 
-  // the beat from the frame changes: each change into frame f lies in (a, b),
-  // between the last look of the frame before and the first look of f. Shift
-  // every bracket by f·P and the true phase is where the most brackets
-  // overlap; P is scanned finely around nominal (a 59.9 Hz panel's 50.08 ms is
-  // not 50.00, and 0.2% of a period over 160 frames is a third of a look)
-  function beatFit(frames, fpsNominal) {
+  // a phase difference on the period's circle, in (-P/2, P/2]
+  function wrapHalf(x, P) { return x - Math.round(x / P) * P; }
+
+  /* The beat from the frame changes, with the display's STEPS. Each change
+     into frame f lies in a bracket (a, b): between the last look of the frame
+     before and the first look of f. Slide every bracket to the slot nearest a
+     reference and the brackets of one steady stretch of the display all
+     contain one phase. A plate whose pacer never skips moves that phase by a
+     whole refresh at every stall (a third of the period at 20 fps on 60 Hz),
+     so a window's brackets fall in stretches a refresh apart. Fitted as one
+     phase, a period tilted by a tenth of a millisecond passed a sloped line
+     through two stretches (the brackets are as wide as the step), covered nine
+     brackets in ten, and the carried beat missed the next window by a third
+     of a hold. Here the model is the display's: one lattice, shifted by whole
+     refreshes at a few break points. A chain walk in time order finds the
+     stretches — a stretch continues while the running overlap of its brackets
+     stays non-empty, one miss between fits is an outlier, two in a row end
+     it — and a stretch of three or more that sits a whole refresh from the
+     last such stretch shifts the lattice from there on; a drift under a
+     tilted period is no whole refresh and shifts nothing.
+     The period is scanned finely around nominal and scored by the cover, then
+     by the intersection's width — a tilt covers less than the true period
+     with its steps, and among equal covers the true period keeps the widest
+     overlap. The result carries the runs in time order, the jumps between
+     them, t0 at the END of the last run long enough to trust (the phase to
+     carry), and t0_start at the first run's start (what a carried phase is
+     checked against). opts.refreshHz (60) sets the refresh. */
+  function beatFit(frames, fpsNominal, opts) {
     var fr = (frames || []).map(function (g) {
       if (!g || typeof g.f !== "number" || !g.ts) return null;
       var ts = g.ts.filter(function (t) { return typeof t === "number" && !isNaN(t); });
       return ts.length ? { f: g.f, lo: Math.min.apply(null, ts), hi: Math.max.apply(null, ts) } : null;
     }).filter(Boolean).sort(function (x, y) { return x.f - y.f; });
     var br = [];
-    for (var i = 1; i < fr.length; i++) if (fr[i].lo > fr[i - 1].hi) br.push({ f: fr[i].f, a: fr[i - 1].hi, b: fr[i].lo });
-    if (br.length < 2 || !(fpsNominal > 0)) return { locked: false, n: br.length, why: "too few frame changes" };
-    var Pn = 1 / fpsNominal, best = null;
-    var evalP = function (P) {
-      var ref = (br[0].a + br[0].b) / 2 - br[0].f * P, ev = [];
-      for (var j = 0; j < br.length; j++) {
-        var a = br[j].a - br[j].f * P, b = br[j].b - br[j].f * P, sh = Math.round(((a + b) / 2 - ref) / P) * P;
-        ev.push([a - sh, 1]); ev.push([b - sh, -1]);
+    for (var i = 1; i < fr.length; i++) if (fr[i].lo > fr[i - 1].hi) br.push({ f: fr[i].f, a: fr[i - 1].hi, b: fr[i].lo, t: (fr[i - 1].hi + fr[i].lo) / 2 });
+    var N = br.length;
+    if (N < 2 || !(fpsNominal > 0)) return { locked: false, n: N, segments: [], jumps: [], why: "too few frame changes" };
+    var Pn = 1 / fpsNominal, hold = Math.max(1, Math.round(((opts && opts.refreshHz) || 60) * Pn));
+    var MIN_SEG = Math.max(5, Math.ceil(0.05 * N)), MIN_RUN = 3, best = null;
+    var mids = new Float64Array(N), lo = new Float64Array(N), hi = new Float64Array(N), sh = new Float64Array(N), hw = new Float64Array(N);
+    var cum = new Float64Array(N), cov = new Uint8Array(N);
+    for (var h0 = 0; h0 < N; h0++) hw[h0] = (br[h0].b - br[h0].a) / 2;
+    var pos = new Float64Array(2 * N), sgn = new Int8Array(2 * N), who = new Int32Array(2 * N), order = new Int32Array(2 * N);
+    var cmp = function (x, y) { return pos[x] - pos[y] || sgn[y] - sgn[x]; };   // at a tie the opening comes first: touching brackets overlap
+    // every bracket, less its shift, to the slot nearest `ref` on the lattice of period P; its ends as sorted events
+    var wrapAll = function (P, ref, shift) {
+      for (var q = 0; q < N; q++) {
+        var m = mids[q] - shift[q]; sh[q] = Math.round((m - ref) / P) * P; var c = m - sh[q]; lo[q] = c - hw[q]; hi[q] = c + hw[q];
+        pos[2 * q] = lo[q]; sgn[2 * q] = 1; who[2 * q] = q; pos[2 * q + 1] = hi[q]; sgn[2 * q + 1] = -1; who[2 * q + 1] = q;
       }
-      ev.sort(function (x, y) { return x[0] - y[0] || y[1] - x[1]; });   // at a tie the opening comes first: touching brackets overlap
+      for (var e = 0; e < 2 * N; e++) order[e] = e;
+      order.sort(cmp);
+    };
+    // the phase most brackets contain: a walk over the sorted ends
+    var sweep = function () {
       var cur = 0, bn = 0, ba = 0, bb = 0;
-      for (var k = 0; k < ev.length; k++) {
-        cur += ev[k][1];
-        if (cur > bn) { bn = cur; ba = ev[k][0]; bb = k + 1 < ev.length ? ev[k + 1][0] : ev[k][0]; }
+      for (var e = 0; e < 2 * N; e++) {
+        var ev = order[e];
+        cur += sgn[ev];
+        if (cur > bn) { bn = cur; ba = pos[ev]; bb = e + 1 < 2 * N ? pos[order[e + 1]] : pos[ev]; }
       }
-      return { P: P, n: bn, a: ba, b: bb };
+      return { n: bn, a: ba, b: bb };
+    };
+    var coverSet = function (phi) { var n = 0; for (var q = 0; q < N; q++) { cov[q] = (lo[q] <= phi && phi <= hi[q]) ? 1 : 0; n += cov[q]; } return n; };
+    var evalP = function (P) {
+      var R = P / hold, j, q;
+      for (j = 0; j < N; j++) mids[j] = br[j].t - br[j].f * P;
+      // the chain, in time order: a stretch continues while the running overlap of its brackets stays non-empty; one
+      // bracket that misses is an outlier when the next one fits again; two in a row close the stretch. Positions are
+      // wrapped to the previous bracket's period copy, so a stall's step reads as +R, and a frame held two holds as 0
+      var stretches = [], cur = null, prev = mids[0], pj, l, h;
+      var posj = new Float64Array(N), outl = new Uint8Array(N);
+      for (j = 0; j < N; j++) {
+        pj = mids[j] - Math.round((mids[j] - prev) / P) * P; prev = pj; posj[j] = pj; l = pj - hw[j]; h = pj + hw[j];
+        if (cur && Math.max(cur.A, l) <= Math.min(cur.B, h)) { cur.A = Math.max(cur.A, l); cur.B = Math.min(cur.B, h); cur.i1 = j; cur.n++; continue; }
+        if (cur && j + 1 < N) {
+          var pn = mids[j + 1] - Math.round((mids[j + 1] - pj) / P) * P;
+          if (Math.max(cur.A, pn - hw[j + 1]) <= Math.min(cur.B, pn + hw[j + 1])) { outl[j] = 1; continue; }   // one miss between two fits: an outlier
+        }
+        cur = { A: l, B: h, i0: j, i1: j, n: 1 }; stretches.push(cur);
+      }
+      // the shifts: a stretch long enough to trust that sits a whole refresh (mod P) from the last such stretch moves the
+      // lattice by that much for every bracket from it on; a short stretch, an outlier, or a step that is no whole
+      // refresh (drift under a tilted period) leaves the shift as it was
+      var cumVal = 0, lastPhi = null, breaks = 0;
+      for (var si = 0; si < stretches.length; si++) {
+        var st = stretches[si], phiS = (st.A + st.B) / 2;
+        if (st.n >= MIN_RUN) {
+          if (lastPhi !== null) {
+            var step = wrapHalf(phiS - lastPhi, P), m = Math.round(step / R);
+            if (m !== 0 && Math.abs(step - m * R) <= 0.25 * R) { cumVal += m * R; breaks++; }
+          }
+          lastPhi = phiS;
+        }
+        for (q = st.i0; q <= st.i1; q++) cum[q] = cumVal;
+      }
+      for (q = 0; q < N; q++) if (outl[q]) cum[q] = q > 0 ? cum[q - 1] : cumVal;
+      // the lattice over the whole window with the shifts taken out
+      wrapAll(P, mids[0] - cum[0], cum);
+      var s = sweep(), phi = (s.a + s.b) / 2;
+      wrapAll(P, phi, cum); s = sweep(); phi = (s.a + s.b) / 2;   // cut the circle opposite the phase
+      var cover = coverSet(phi);
+      return { P: P, cover: cover, width: Math.max(0, s.b - s.a), phi: phi, breaks: breaks, cum: Float64Array.from(cum), sh: Float64Array.from(sh), cov: Uint8Array.from(cov) };
     };
     var scan = function (c, span, steps) {
       for (var q = 0; q <= steps; q++) {
         var r = evalP(c - span + 2 * span * q / steps);
-        if (!best || r.n > best.n || (r.n === best.n && (r.b - r.a) > (best.b - best.a))) best = r;   // equal cover: the WIDEST intersection — the true period keeps every bracket consistent, a wrong one shrinks the overlap (the first shadow run picked the narrowest and landed a coarse step off)
+        if (opts && opts.trace) (opts.trace.push ? opts.trace : (opts.trace = [])).push([Math.round(r.P * 1e6) / 1000, r.cover, r.breaks, Math.round(r.width * 1e4) / 10]);
+        if (!best || r.cover > best.cover || (r.cover === best.cover && r.width > best.width)) best = r;   // the most brackets covered, then the WIDEST overlap — the true period keeps every bracket consistent, a tilt shrinks the overlap
       }
     };
     scan(Pn, 0.006 * Pn, 60);
-    scan(best.P, 0.0003 * Pn, 30);
-    var cover = best.n / br.length, width = Math.max(0, best.b - best.a), P = best.P;
-    // t0: an actual change instant near the END of the window (the intersection's centre carried to the last bracket's frame, then wrapped to within half a
-    // period of it). The grid is t0 + k·P; anchoring it here keeps a period error of a few microseconds from levering into milliseconds of phase at the
-    // next window — the first shadow run anchored at the trial's start, 900 periods away, and read its own straddlers a quarter of a hold off
-    var last = br[br.length - 1], t0 = (best.a + best.b) / 2 + last.f * P;
-    t0 -= Math.round((t0 - (last.a + last.b) / 2) / P) * P;
-    var phi = ((t0 % P) + P) % P;
-    var locked = br.length >= 20 && cover >= 0.9 && width <= 0.008 && Math.abs(P - Pn) <= 0.01 * Pn;
-    return { locked: locked, t0: t0, phi: phi, P: P, P_ms: Math.round(P * 1e5) / 100, cover: Math.round(cover * 1000) / 1000, width_ms: Math.round(width * 1e4) / 10, n: br.length,
-             why: locked ? undefined : (br.length < 20 ? "fewer than 20 frame changes" : cover < 0.9 ? "the brackets disagree" : width > 0.008 ? "the phase is loose" : "period off nominal") };
+    scan(best.P, 0.0002 * Pn, 20);
+    scan(best.P, 0.00002 * Pn, 20);
+    var P = best.P, width = best.width, z;
+    for (z = 0; z < N; z++) { mids[z] = br[z].t - br[z].f * P; var c0 = mids[z] - best.cum[z] - best.sh[z]; lo[z] = c0 - hw[z]; hi[z] = c0 + hw[z]; }
+    // the runs: maximal stretches of one shift, in time order; each with the overlap of its own covered brackets
+    var runs = [], run = null;
+    for (z = 0; z < N; z++) {
+      if (!run || Math.abs(best.cum[z] - run.cum) > 1e-9) { run = { cum: best.cum[z], idx: [], A: -Infinity, B: Infinity, nc: 0 }; runs.push(run); }
+      run.idx.push(z);
+      if (best.cov[z]) { run.nc++; if (lo[z] > run.A) run.A = lo[z]; if (hi[z] < run.B) run.B = hi[z]; }
+    }
+    var segments = runs.map(function (rr) {
+      var first = rr.idx[0], lst = rr.idx[rr.idx.length - 1];
+      var ph = (rr.nc && rr.A <= rr.B) ? (rr.A + rr.B) / 2 : best.phi;   // the run's own phase, so the period's error levers only across the run, not the window
+      return { n: rr.idx.length, cum: rr.cum, from: br[first].a, to: br[lst].b,
+               t0: ph + br[lst].f * P + best.sh[lst] + rr.cum,            // the change into the run's last frame
+               t_first: ph + br[first].f * P + best.sh[first] + rr.cum,   // the change into its first
+               dphi_ms: Math.round(wrapHalf(ph - best.phi, P) * 1e4) / 10 };
+    });
+    var jumps = [];
+    for (var ji = 1; ji < segments.length; ji++)
+      jumps.push({ t: Math.round((segments[ji - 1].to + segments[ji].from) / 2 * 1000) / 1000, ms: Math.round((segments[ji].cum - segments[ji - 1].cum) * 1e4) / 10 });
+    var main = null;   // the phase to carry: the last run long enough to trust
+    for (var ri = segments.length - 1; ri >= 0; ri--) if (segments[ri].n >= MIN_SEG) { main = segments[ri]; break; }
+    if (!main) main = segments[segments.length - 1];
+    var cover = best.cover / N, t0 = main.t0, phi = ((t0 % P) + P) % P;
+    var locked = N >= 20 && cover >= 0.9 && main.n >= MIN_SEG && width <= 0.4 * P && Math.abs(P - Pn) <= 0.01 * Pn;
+    return { locked: locked, t0: t0, t0_start: segments[0].t_first, phi: phi, P: P, P_ms: Math.round(P * 1e5) / 100,
+             cover: Math.round(cover * 1000) / 1000, width_ms: Math.round(width * 1e4) / 10, n: N, hold: hold,
+             segments: segments.map(function (g) { return { n: g.n, from: round3(g.from), to: round3(g.to), t0: g.t0, dphi_ms: g.dphi_ms }; }),
+             jumps: jumps,
+             why: locked ? undefined : (N < 20 ? "fewer than 20 frame changes" : cover < 0.9 ? "the brackets disagree" : main.n < MIN_SEG ? "the last run is too short" : width > 0.4 * P ? "the phase is loose" : "period off nominal") };
   }
-  // a look at time t against the beat: its slot k and its position u in the hold (0 = the change, 1 = the next change)
+  // a look at time t against the beat: its slot k and its position u in the hold (0 = the change, 1 = the next). A beat
+  // with several runs reads u against the run the look falls in (by the jump instants), and keeps the runs' slots apart
   function beatSlot(beat, t) {
-    var x = (t - (typeof beat.t0 === "number" ? beat.t0 : beat.phi)) / beat.P, k = Math.floor(x);
-    return { k: k, u: x - k };
+    var P = beat.P, ref = typeof beat.t0 === "number" ? beat.t0 : beat.phi, si = 0;
+    if (beat.segments && beat.segments.length > 1 && beat.jumps) {
+      for (var i = 0; i < beat.jumps.length; i++) if (t >= beat.jumps[i].t) si = i + 1; else break;
+      if (beat.segments[si] && typeof beat.segments[si].t0 === "number") ref = beat.segments[si].t0;
+    }
+    var x = (t - ref) / P, k = Math.floor(x);
+    return { k: k + si * 100000, u: x - k };
+  }
+  // the labels' own displayed frames: a run of looks from one 'new' mark to the next, a straddler in neither run (the
+  // bracket then spans it) — the frame-change brackets the triage would have before the sampler
+  function labelFrames(looks, labels) {
+    var out = [], run = null, f = 0;
+    for (var i = 0; i < looks.length; i++) {
+      var t = looks[i] && looks[i].t;
+      if (typeof t !== "number" || isNaN(t)) continue;
+      if (labels[i] === "straddle") { if (run) out.push(run); run = null; continue; }
+      if (labels[i] === "new" || !run) { if (run) out.push(run); run = { f: f++, ts: [t] }; }
+      else run.ts.push(t);
+    }
+    if (run) out.push(run);
+    return out;
   }
   // the ring band as pixel indices: one mask per window, from one homography
   // (a tripod's plate barely moves inside a window); the rings' sampling
@@ -1442,52 +1567,65 @@
     var lab = triageLabels(looks.map(function (l) { return { img: groups[l.gi].imgs[l.ci] }; }), mask);
     var tL = triNow();
     out.labels = lab.hist; out.floor = round4(lab.floor); out.step = isNaN(lab.step) ? null : round4(lab.step);
-    var self = beatFit(fc.groups, profile.frame_rate_hz);   // the frame changes of THIS window, bracketed by the clock's kept looks
+    var self = beatFit(fc.groups, profile.frame_rate_hz);   // the frame changes of THIS window, bracketed by the clock's kept looks, in runs
     out.beat_self = self;
-    out.ms_parts = { mask: Math.round(tM - tS), labels: Math.round(tL - tM), beat: Math.round(triNow() - tL) };   // where the shadow pass spends its time
+    var tB = triNow();
+    var labBeat = beatFit(labelFrames(looks, lab.labels), profile.frame_rate_hz);   // the same fit on the labels' changes alone: what steer mode could anchor on before the sampler
+    if (labBeat.locked && self.locked) labBeat.vs_self_ms = round1(1000 * wrapHalf(labBeat.t0 - self.t0, self.P));
+    out.beat_labels = labBeat;
+    out.ms_parts = { mask: Math.round(tM - tS), labels: Math.round(tL - tM), beat: Math.round(tB - tL), labels_beat: Math.round(triNow() - tB) };   // where the shadow pass spends its time
     var prior = (opts && opts.beat && opts.beat.locked) ? opts.beat : null;
-    var beat = prior || (self.locked ? self : null);
     out.beat_source = prior ? "prior" : self.locked ? "self" : "none";
+    if (prior && self.locked) out.prior_err_ms = round1(1000 * wrapHalf(self.t0_start - prior.t0, prior.P));   // the carried phase against this window's first change: how the boundary was crossed
     // the labels against the clock's verdicts (a straddler to the clock: a dropped straddling look, or a faint one)
-    var conf = { ss: 0, sc: 0, cs: 0, cc: 0 };   // predicted straddle / clean × actual straddle / clean
-    var uh = { straddle: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], clean: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
-    for (var i = 0; i < looks.length; i++) {
-      var l = looks[i], actual = !!(l.straddler || l.faint), pred = lab.labels[i] === "straddle";
+    var conf = { ss: 0, sc: 0, cs: 0, cc: 0 }, i, l, actual, pred;
+    for (i = 0; i < looks.length; i++) {
+      l = looks[i]; actual = !!(l.straddler || l.faint); pred = lab.labels[i] === "straddle";
       if (pred && actual) conf.ss++; else if (pred) conf.sc++; else if (actual) conf.cs++; else conf.cc++;
-      var rec = { label: lab.labels[i], D: lab.D[i] };
-      if (beat && typeof l.t === "number") {
-        var sl = beatSlot(beat, l.t); rec.u = sl.u; rec.k = sl.k;
-        (actual ? uh.straddle : uh.clean)[Math.min(9, Math.max(0, Math.floor(sl.u * 10)))]++;
-      }
-      by[l.gi + ":" + l.ci] = rec;
+      by[l.gi + ":" + l.ci] = { label: lab.labels[i], D: lab.D[i] };
     }
     out.confusion = conf;
-    if (!beat) { out.ms = Math.round(triNow() - tS); return { brief: out, by: by }; }
-    out.u_hist = uh;
-    // the pick per slot: the look nearest the clean band's centre; agreement with the clock's frame in that slot
-    var slots = {};
-    for (var j = 0; j < looks.length; j++) {
-      var lj = looks[j]; if (typeof lj.t !== "number") continue;
-      var s2 = beatSlot(beat, lj.t), S = slots[s2.k] || (slots[s2.k] = { pick: null, dist: Infinity, n: 0 });
-      S.n++;
-      var dist = Math.abs(s2.u - CLEAN_CENTRE);
-      if (dist < S.dist) { S.dist = dist; S.pick = lj; }
+    var ubeat = self.locked ? self : prior;   // the histogram and the per-look u read against the window's own runs when they locked, else the carried beat
+    if (!ubeat) { out.ms = Math.round(triNow() - tS); return { brief: out, by: by }; }
+    var uh = { straddle: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], clean: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }, cx = 0, cy = 0;
+    for (i = 0; i < looks.length; i++) {
+      l = looks[i]; if (typeof l.t !== "number") continue;
+      var sl = beatSlot(ubeat, l.t), rec = by[l.gi + ":" + l.ci]; rec.u = sl.u; rec.k = sl.k;
+      actual = !!(l.straddler || l.faint);
+      (actual ? uh.straddle : uh.clean)[Math.min(9, Math.max(0, Math.floor(sl.u * 10)))]++;
+      if (actual) { cx += Math.cos(2 * Math.PI * sl.u); cy += Math.sin(2 * Math.PI * sl.u); }
     }
-    var nA = 0, agreeA = 0, agreeC = 0, picksStraddle = 0, multi = 0;
-    for (var a = 0; a < clock.anchors.length; a++) {
-      var an = clock.anchors[a]; if (typeof an.t !== "number") continue;
-      var S2 = slots[beatSlot(beat, an.t).k];
-      if (!S2 || !S2.pick) continue;
-      nA++; if (S2.n > 1) multi++;
-      var pk = S2.pick;
-      if (pk.gi === an.gi && pk.ci === an.ci) agreeA++;
-      if (pk.fw === an.f && !pk.straddler && !pk.faint) agreeC++;
-      if (pk.straddler || pk.faint) picksStraddle++;
-    }
-    out.slots = Object.keys(slots).length; out.frames_judged = nA; out.slots_with_choice = multi;
-    out.agree_anchor_pct = nA ? Math.round(1000 * agreeA / nA) / 10 : null;   // the pick IS the clock's anchor (the anchor is the strongest look, one of several clean ones: a strict, noisy measure)
-    out.agree_cand_pct = nA ? Math.round(1000 * agreeC / nA) / 10 : null;     // the pick is one of the clock's clean looks of that frame: the gate
-    out.picks_straddle = picksStraddle;
+    out.u_hist = uh; out.u_beat = ubeat === self ? "self" : "prior";
+    if (cx || cy) { var ang = Math.atan2(cy, cx) / (2 * Math.PI); out.straddle_u = Math.round((((ang % 1) + 1) % 1) * 100) / 100; }   // where the straddlers sit in the hold (their circular mean): the clean band's centre is half a hold from it
+    // the pick per slot under a beat: the look nearest the clean band's centre; agreement with the clock's frame in that slot
+    var judge = function (beat) {
+      var slots = {}, j, lj, s2, S;
+      for (j = 0; j < looks.length; j++) {
+        lj = looks[j]; if (typeof lj.t !== "number") continue;
+        s2 = beatSlot(beat, lj.t); S = slots[s2.k] || (slots[s2.k] = { pick: null, dist: Infinity, n: 0 });
+        S.n++;
+        var dist = Math.abs(s2.u - CLEAN_CENTRE);
+        if (dist < S.dist) { S.dist = dist; S.pick = lj; }
+      }
+      var nA = 0, agreeA = 0, agreeC = 0, picksStraddle = 0, multi = 0;
+      for (var a = 0; a < clock.anchors.length; a++) {
+        var an = clock.anchors[a]; if (typeof an.t !== "number") continue;
+        var S2 = slots[beatSlot(beat, an.t).k];
+        if (!S2 || !S2.pick) continue;
+        nA++; if (S2.n > 1) multi++;
+        var pk = S2.pick;
+        if (pk.gi === an.gi && pk.ci === an.ci) agreeA++;
+        if (pk.fw === an.f && !pk.straddler && !pk.faint) agreeC++;
+        if (pk.straddler || pk.faint) picksStraddle++;
+      }
+      return { slots: Object.keys(slots).length, frames_judged: nA, slots_with_choice: multi,
+               agree_anchor_pct: nA ? Math.round(1000 * agreeA / nA) / 10 : null,   // the pick IS the clock's anchor (the strongest of several clean looks: strict, noisy)
+               agree_cand_pct: nA ? Math.round(1000 * agreeC / nA) / 10 : null,     // the pick is one of the clock's clean looks of that frame: the gate
+               picks_straddle: picksStraddle };
+    };
+    var gate = prior ? judge(prior) : null, ceil = self.locked ? judge(self) : null, J = gate || ceil;
+    if (J) { out.slots = J.slots; out.frames_judged = J.frames_judged; out.slots_with_choice = J.slots_with_choice; out.agree_anchor_pct = J.agree_anchor_pct; out.agree_cand_pct = J.agree_cand_pct; out.picks_straddle = J.picks_straddle; }
+    if (ceil) { out.agree_self_pct = ceil.agree_cand_pct; out.picks_straddle_self = ceil.picks_straddle; }   // the ceiling: judged by the window's own runs, every jump known
     out.ms = Math.round(triNow() - tS);
     return { brief: out, by: by };
   }
@@ -1528,7 +1666,7 @@
   function round1(x) { return Math.round(x * 10) / 10; }
 
   var API = { decodeSequence: decodeSequence, decodeV3Auto: decodeV3Auto, placeByHints: placeByHints, clockWalk: clockWalk,
-              beatFit: beatFit, beatSlot: beatSlot, ringMask: ringMask, triageLabels: triageLabels, triageShadow: triageShadow };   // the look triage's pieces, for the suite (2026-12-30)
+              beatFit: beatFit, beatSlot: beatSlot, wrapHalf: wrapHalf, labelFrames: labelFrames, ringMask: ringMask, triageLabels: triageLabels, triageShadow: triageShadow };   // the look triage's pieces, for the suite (2026-12-30)
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   global.OC = global.OC || {}; global.OC.pipeline = API;
 })(typeof window !== "undefined" ? window : globalThis);

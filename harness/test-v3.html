@@ -917,7 +917,8 @@ async function main() {
   }
 
   // T40 — THE LOOK TRIAGE, shadow mode (2026-12-30): the beat fitted from the
-  // clock's anchors, the labels from consecutive looks over the ring band, the
+  // frame changes (in runs, where a stalling plate stepped its phase), the
+  // labels from consecutive looks over the ring band, the
   // slot a look falls in — the pieces that would choose one look per displayed
   // frame before the sampler. Pure functions, exported for the suite; the
   // bench twin runs the whole shadow pass end to end.
@@ -940,9 +941,10 @@ async function main() {
       frames.push({ f, ts });
     }
     const b60 = TR.beatFit(frames, 20);
-    const phiWant = phase0 % P, dphi = Math.min(Math.abs(b60.phi - phiWant), P - Math.abs(b60.phi - phiWant));
-    record("T40a beat fit: 60 displayed frames of a 58.4 fps camera with 1.5 ms of jitter lock on the frame changes — the period within 0.3 ms of the panel's 50.08 ms, the change's phase within 4 ms, nine of ten brackets agreeing",
-      !!(b60.locked && Math.abs(b60.P - P) < 0.0003 && dphi < 0.004 && b60.cover >= 0.9), JSON.stringify(b60) + " phase want " + phiWant.toFixed(4));
+    const circ = (t, want) => Math.abs(TR.wrapHalf(t - want, P));   // a change instant against a true one, on the true period
+    const dphi = circ(b60.t0, phase0);
+    record("T40a beat fit: 60 displayed frames of a 58.4 fps camera with 1.5 ms of jitter lock on the frame changes — the period within 0.3 ms of the panel's 50.08 ms, the carried change instant within 4 ms of a true one, nine of ten brackets agreeing, one run",
+      !!(b60.locked && Math.abs(b60.P - P) < 0.0003 && dphi < 0.004 && b60.cover >= 0.9 && b60.segments.length === 1), JSON.stringify(b60) + " t0 err ms " + (1000 * dphi).toFixed(2));
     const b12 = TR.beatFit(frames.slice(0, 12), 20);
     const sparse = frames.map(g => ({ f: g.f, ts: g.ts.slice(0, 1) }));   // one look a frame: the brackets are a whole period wide, the phase cannot be pinned
     const bS = TR.beatFit(sparse, 20);
@@ -952,6 +954,28 @@ async function main() {
     const s0 = TR.beatSlot(b60, tA), s1 = TR.beatSlot(b60, tB), s2 = TR.beatSlot(b60, tC);
     record("T40c beat slot: a look 4 ms after a change reads u ≈ 0.08 in its slot, one 30 ms after reads u ≈ 0.6 in the SAME slot, and a look after the next change is the next slot",
       Math.abs(s0.u - 0.08) < 0.1 && s1.k === s0.k && Math.abs(s1.u - 0.6) < 0.1 && s2.k === s0.k + 1, JSON.stringify({ s0, s1, s2 }));
+    // a plate whose pacer never skips moves its phase by a refresh at a stall: the fit must find the runs, not tilt its period through them
+    const mk = (jumpAt) => {   // the frames above, the change phase shifted by jumpAt(f) seconds
+      const out = []; let tl2 = phase0 + 0.004;
+      for (let f = 0; f < 60; f++) {
+        const T0 = phase0 + f * P + jumpAt(f), T1 = phase0 + (f + 1) * P + jumpAt(f + 1), ts = [];
+        while (tl2 < T1 - 0.002) { if (tl2 > T0 + 0.003) ts.push(tl2 + gauss(0.0015)); tl2 += camP; }
+        out.push({ f, ts });
+      }
+      return out;
+    };
+    const bJ = TR.beatFit(mk(f => f >= 35 ? P / 3 : 0), 20), dEnd = circ(bJ.t0, phase0 + P / 3);
+    record("T40f beat fit with one step: the display's phase moves a refresh (16.7 ms) at frame 35 — two runs, the jump read within 3 ms, the period NOT tilted (within 0.12 ms), the carried change instant the second run's within 4 ms",
+      !!(bJ.locked && bJ.segments.length === 2 && bJ.jumps.length === 1 && Math.abs(bJ.jumps[0].ms - 1000 * P / 3) < 3 && Math.abs(bJ.P - P) < 0.00012 && dEnd < 0.004), JSON.stringify(bJ) + " P err ms " + (1000 * (bJ.P - P)).toFixed(3) + " t0 err ms " + (1000 * dEnd).toFixed(2));
+    const bJ2 = TR.beatFit(mk(f => (f >= 20 && f < 45) ? P / 3 : 0), 20), dBack = circ(bJ2.t0, phase0);
+    record("T40g beat fit with a step and back: a refresh forward at frame 20 and back at 45 — three runs, two jumps of opposite sign, the period within 0.12 ms, the carried change instant back on the original lattice within 4 ms",
+      !!(bJ2.locked && bJ2.segments.length === 3 && bJ2.jumps.length === 2 && bJ2.jumps[0].ms > 10 && bJ2.jumps[1].ms < -10 && Math.abs(bJ2.P - P) < 0.00012 && dBack < 0.004), JSON.stringify(bJ2) + " P err ms " + (1000 * (bJ2.P - P)).toFixed(3) + " t0 err ms " + (1000 * dBack).toFixed(2));
+    // the labels' own frames: 'new' at each frame's first look, 'dup' after, one straddling exposure at a change — the same brackets without the sampler
+    const lk = [], lb = [];
+    frames.forEach((g, fi) => { g.ts.forEach((t, ci) => { lk.push({ t }); lb.push(ci === 0 ? "new" : "dup"); }); if (fi === 10) { lk.push({ t: phase0 + 11 * P }); lb.push("straddle"); } });
+    const lf = TR.labelFrames(lk, lb), bL = TR.beatFit(lf, 20), dL = circ(bL.t0, phase0);
+    record("T40h the labels' frames: runs from 'new' to 'new' with the straddler in neither, 60 frames, and the beat fitted on them locks on the same period and phase",
+      !!(lf.length === 60 && bL.locked && Math.abs(bL.P - P) < 0.0003 && dL < 0.004), JSON.stringify({ n: lf.length, bL }));
     // labels: a ring edge that steps a pixel between displayed frames, three looks a frame, camera noise of one grey level, one exposure blended across a change
     const W = 64, Hh = 64, cx = 32, cy = 32;
     const frame = (r) => { const d = new Uint8Array(W * Hh); for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) { const rr = Math.hypot(x - cx, y - cy); d[y * W + x] = Math.max(0, Math.min(255, Math.round((rr < r ? 60 : 200) + gauss(1.0)))); } return { w: W, h: Hh, data: d, norm: 255 }; };
