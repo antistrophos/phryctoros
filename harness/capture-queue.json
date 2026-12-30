@@ -87,6 +87,51 @@
    }
   },
   {
+   "id": "plate-in-edge-20fps-a6700",
+   "title": "The plate in another browser: a42qx at 20 fps emitted from Edge while Chrome receives — does the receiver's GPU job still stall it?",
+   "why": "Since the knife-edge fix (eca169f) the receiver's per-window GPU sampler job runs about 178 ms (77 before it) and reads back synchronously. In bench-20261230032111 the plate window held one frame 9+ refreshes once per receiver window (251 such holds in 18 trials, against 2 in the 49 trials of bench-20261229071323); the pacer never skips an index, so the emission fell 26–63 frames behind the wall clock per trial; the receiver's wall-clock frame axis reset the phase every 2–4 windows by 5–9 frames; the bank sealed in 9 trials of 18, at windows 11–17, where the baseline sealed 47 of 49 at a median of 8. This ticket moves the plate to a second browser — Edge, the same engine with a GPU process of its own — on the same GPU. If the long holds, the lag and the resets vanish, the choke is Chrome's GPU process and the receive-side fix (a chunked sampler job with an asynchronous readback) is sufficient; if they persist at one per window, the GPU itself is held by the 178 ms dispatch and only a shorter job or a second device escapes it. Everything else as in the knife-edge run: the oracle on, diag on, 1/250 s, the aperture as that run's last trials left it and unchanged throughout. Five Edge trials, then two or three with the plate back in Chrome as the control, same optics. What to read: each row's phase resets, the bank's sealing window, gaps and waits; and at the end the Edge plate's own pacer receipt — pacer.health() in the Edge plate's console — pasted into the chat. The plate column of these rows is the Chrome plate window's last heartbeat before it was closed, not the Edge plate's: ignore it. The Edge plate is armed from its console through the page's own bench arm (the intake this bench uses): ocBenchArm({type:\"arm\", id:\"edge\", settings:\"oc1 prof=v3 payload=1 tiling=1 quad=1 qrp=0 dring=a42qx loop=180 freeze=0 capfps=60\", msg:\"PHRYCTOROS CARRIES THE STORE\", overlay:{frame_rate_hz:20}, plate_px:850, surround:\"#000000\"}) — Edge's console wants the words allow pasting typed first; close DevTools before the run.",
+   "twin": false,
+   "count": 5,
+   "bench": true,
+   "match": {},
+   "shot": {
+    "plate": {
+     "dring": "a42qx",
+     "prof": "v3",
+     "tiling": "1",
+     "quad": true,
+     "overlay": {
+      "frame_rate_hz": 20
+     },
+     "surround": "#000000"
+    },
+    "camera": {
+     "dev": "ILCE-6700",
+     "res": "1920x1080",
+     "capfps": 60,
+     "body": "M mode · 1/250 s · AF off · AE locked (set on the body)"
+    },
+    "capture": {
+     "diag": true,
+     "gpuverify": true,
+     "cap": 240,
+     "trials": 0,
+     "loop": 180
+    }
+   },
+   "checklist": [
+    "Edge: emit.html?bench=1 from this server, its window where the plate stands for the camera; the arm line from this ticket pasted in its console, DevTools closed, the plate clicked once; its HUD reads hold 3, the plate 850 px on black",
+    "Chrome, this bench: plate size 850 px, surround black; Open plate window, drag it clear of the camera's view, click inside it — the 20 fps overlay needs a plate window that confirms the arm",
+    "Body: M mode, shutter 1/250 s, AF off, AE locked; ISO as it meters; the aperture as the knife-edge run left it, unchanged for the whole run",
+    "Camera on the tripod, the Edge plate centred; the sight shows the fiducial at 125–159 px, grade A",
+    "Ready to CLOSE the Chrome plate window the moment trial 1 reports running — from then on the Edge plate is the only emitter the camera sees"
+   ],
+   "needs_page_after": {
+    "receiver": "2026-12-29T16:59:00Z",
+    "plate": "2026-12-29T03:30:00Z"
+   }
+  },
+  {
    "id": "lease-coasting-2up-a6700",
    "title": "The lease on photons: a 2-up of keyed plates at 20 fps, each tile covered in turn \u2014 coasting, grace and the rebind",
    "why": "The lease's hold matrix (bound; coasting on data locks alone; grace when nothing locks; clipped when grace expires; a rebind on the next matching seal) has run only on the synthetic twin and in single-plate field clips; the occlusion and two-emitter takes planned on 2026-08-26 were never filmed, and the bench has since made a two-tile capture routine. Two keyed tiles, a42qx twice: the validator refuses a keyed tile beside an unkeyed one, since an array shares one plate. 20 fps, the look record on. From the second minute cover one tile fully for about fifteen seconds and uncover it; a minute later, the other. Want: in the beacon column each tile's context holds through its own occlusion as coasting (data locks only) and enters grace when nothing locks, and after the uncovering it rebinds on its next seal without disturbing the other tile's context; the payload completes for both tiles in every trial. Two trials; until Stop is welcome.",
