@@ -120,7 +120,7 @@
     }
    },
    "checklist": [
-    "The bench page hard-refreshed (Ctrl+F5) since the beat-in-runs commit of 2026-12-30 13:46 MST — the page check below shows its build date; the plate page is unchanged since the knife-edge fix",
+    "The bench page hard-refreshed (Ctrl+F5) since the beat-in-runs commit of 2026-12-30 13:46 MST — the page check below wants the receiver page built after 12:32 MST that day, its last change (the worker modules changed until 12:48 MST and load fresh with it); the plate page is unchanged since the knife-edge fix",
     "The plate in Chrome, as in the 40-trial run: Open plate window at 850 px, surround black, dragged clear of the camera's view, clicked once; its HUD reads hold 3",
     "Body: M mode, shutter 1/250 s, AF off, AE locked; the aperture at the lower f-number the plate-in-Edge run favoured, unchanged for the whole run; ISO as it meters",
     "Camera on the tripod, the plate centred; the sight shows the fiducial at 125–159 px, grade A",
@@ -128,7 +128,7 @@
     "Nothing else on the GPU during the run; a stall-heavy stretch you caused (a window dragged, a tab opened) goes in the chat with its trial number"
    ],
    "needs_page_after": {
-    "receiver": "2026-12-30T20:46:00Z",
+    "receiver": "2026-12-30T19:32:00Z",
     "plate": "2026-12-29T03:30:00Z"
    }
   },
