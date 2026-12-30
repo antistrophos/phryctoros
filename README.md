@@ -26,7 +26,7 @@ each plate is an emitter, and the receiver pools what it reads from all of them.
 [docs/architecture.md](docs/architecture.md) describes the wire and the
 receiver in full.
 
-## Status (September 2026)
+## Status (December 2026)
 
 Built and covered by the suites:
 
@@ -66,6 +66,10 @@ on the same machine, the frame clock and the frame pacer, emission at 20 fps
 so that a 60 Hz panel's pixel settling no longer blends the camera's looks,
 and the camera grab and the ring sampler on the GPU. With those, the beacon's
 envelope seals and the payload completes in about 14 s on the bench.
+The bench camera is an instrument, not the platform: the project is built for
+what a phone's camera and a phone's processor can do, and a phone filming
+handheld at range remains the test it answers to (floor-first development,
+2026-08-17, in the decisions).
 
 ## Quick start
 

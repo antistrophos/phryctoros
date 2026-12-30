@@ -35,8 +35,8 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
   pipeline, step 1)*
 - **block** — one fixed-size piece of the framed payload; the payload has K
   blocks. *(architecture: the wire)*
-- **carousel** — one ring's droplet sequence, repeated for the whole loop.
-  *(`src/fountain.js`)*
+- **carousel** — one ring's droplet sequence, sized to fill the loop (at least
+  2K+12 slots) and repeated with it. *(`src/fountain.js`)*
 - **checklist** — the manual steps a ticket lists, which no page can set: the
   camera body's mode and shutter, the tripod, the windows' arrangement. The
   bench waits for every box before Run. *(field-workflow: tickets and the
@@ -66,10 +66,10 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
   family, flags, session id, K, length, payload CRC16, capability, freeze,
   loop length, tiling, tile index, grid, and its own CRC16, the tag.
   *(architecture: beacon)*
-- **envelope cycle** — one pass of the beacon's chunk stream through the
-  rotor's four steps, 50 bytes: 13.3 s at 30 fps emission and 20 s at 20 fps
-  for the working configuration. Beacon-priced rules count in it.
-  *(architecture: time pricing)*
+- **envelope cycle** — one pass of the beacon's 50-byte chunk stream at one
+  rotor step: 13.3 s at 30 fps emission and 20 s at 20 fps for the working
+  configuration; the rotor's full period is four cycles, 200 bytes.
+  Beacon-priced rules count in it. *(architecture: time pricing)*
 - **epoch** — the window and registration hypothesis a droplet was read under;
   every banked droplet carries one. *(`src/track.js`)*
 - **erasure** — a symbol the decoder declines to guess. An erasure is worth
@@ -174,6 +174,10 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
 - **profile** — the complete description of an emission: rings, rates,
   alphabets, frames per symbol, plate geometry, beacon configuration. The
   profiles are v2 and v3.1 with its presets. *(`src/profile.js`)*
+- **qrp** — `qrp=1` in a settings string: the persistent centre QR, a
+  registration diagnostic of August 2026 that the emitter no longer offers and
+  the receiver still honours for clips filmed with it. *(decisions: paths not
+  taken)*
 - **registration** — finding the plate's pose in a frame: the homography from
   plate coordinates to image pixels. *(`src/register.js`)*
 - **registry** — the capture registry page: harvest logs with their physical

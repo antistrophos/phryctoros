@@ -7,7 +7,7 @@ brings any of it back.
 
 ## 2026-12-28 — tag `attic-2026-12-28`
 
-Retired on the practitioner's word ("if they're baggage then I'm OK with
+Retired on the owner's word ("if they're baggage then I'm OK with
 archiving them"), with v2 kept for now.
 
 **Pages**
@@ -50,7 +50,8 @@ geometry refusal rides `a42`.
 
 **Presets**: the receiver's and emitter's options `v3f` (flat F), `v3hrf`
 (high-rate flat) and `v3c` (the classic ladder), kept only to re-decode clips
-from before the pacing ruling of 2026-08-21. Nothing left to learn from those
+from before the inverted ladder and pacing became the standard (the rulings of
+21 and 23 August 2026). Nothing left to learn from those
 clips; a settings string naming them now arms the paced standard, whose
 decoder falls back to the old carriage on a validated mismatch. The presets
 themselves stay in `profile.js` as the v3 suite's contrast fixtures (T22k,
@@ -59,8 +60,10 @@ T22Q, T22P).
 **Tickets** (`harness/capture-queue.json`): `arrayab-close-1`,
 `arrayab-close-2-swap`, `arrayab-range` (satisfied in September),
 `stream-handheld-range` and `live-first-take` (open, but written for `a42q`
-and `a42k`). The queue's one ticket is now the 20 fps settle trial; tickets
-carry a shot and a checklist and run from the bench.
+and `a42k`). The queue's tickets are now the 20 fps settle trial and, since
+2026-12-29, the knife-edge re-run of that shot on the fixed GPU sampler with
+the parity oracle beside it; tickets carry a shot and a checklist and run from
+the bench.
 
 **Twin references** (`docs/testing.md`): the trajectory-parity rows for
 `a42k`, `a42c` and `a42q,a42k` (2026-09-03), to be re-baselined on `a42qx`.

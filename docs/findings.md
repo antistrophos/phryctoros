@@ -17,15 +17,18 @@ laptop screen.
 
 ## The display
 
-- **A wall-clock emitter puts short frames on the glass** (2026-12-27). An
-  emitter that drew the frame due by the wall clock, from two drivers at once
-  (a requestAnimationFrame chain and a 33 ms timer), put one frame in six on
-  screen for one refresh or less and one in forty not at all, measured from
-  the plate's own record of frames by refreshes. After the emitter advanced by
-  counted refreshes instead, every frame held its two refreshes and no frame
-  was short. About one frame in fourteen still presents as three refreshes
-  followed by one, the compositor's doing, which the receiver's clock
-  tolerates.
+- **The emitter's timing was suspected and cleared** (2026-12-27). Frame
+  durations measured from the camera's kept looks suggested that an emitter
+  drawing the frame due by the wall clock, from two drivers at once (a
+  requestAnimationFrame chain and a 33 ms timer), put one frame in six on
+  screen for one refresh or less. The emitter was rebuilt to advance by
+  counted refreshes, and its new record of frames by refreshes showed every
+  frame holding its two, with no frame short, while the beacon's erasures did
+  not move: the short frames had been an artefact of the dropped first looks,
+  not the emitter's doing (the old emitter kept only a skip count, which sees
+  none of this), and the pacer stays for its determinism. About one frame in
+  fourteen still presents as three refreshes followed by one, the
+  compositor's doing, which the receiver's clock tolerates.
 - **The panel's pixel settling blends a camera's first look of every frame**
   (F11, 2026-12-28). With the plate at 30 fps on the 60 Hz panel, two
   refreshes a frame, and every camera look recorded over 58 windows: each
@@ -56,8 +59,14 @@ laptop screen.
 - **The shutter does not change the blends** (2026-12-27). Over the first 77
   trials at a 1/250 s shutter 19.2% of looks were dropped as blends, against
   18.6% at 1/60 s over 135 trials: exposure-independent, so the blends are
-  the display's, not the camera's. The shorter shutter cost light: the median
-  time to lock rose from 20.6 s to 26.9 s.
+  the display's, not the camera's. The shorter shutter did not cost signal:
+  ring signal-to-noise rose from 30.5 to 34.5 dB on median and the share of
+  windows with a beacon lock from 2.7% to 20.7%, so 1/250 s stayed the
+  bench's shutter. Over those 77 trials the median time to lock was 22.9 s
+  against 20.6 s overnight, and the payload came about one window later at
+  the same decode speed in both runs (1.37 times real time), which was read
+  as the cost of the visible tab and the full look record, not of the
+  shutter; over the full run of 291 trials the median time to lock was 26.9 s.
 - **The camera sees every frame** (2026-12-28). Classified by the phase span
   across each, the clock's gaps were frames the camera had caught only
   blended, not frames it had missed; an earlier reading that most gaps were
@@ -71,11 +80,36 @@ laptop screen.
 - **Saddles survive tilt where bullseyes do not** (2026-08-17 to 22). Quadrant
   swap-target corners, whose crossing points map exactly under perspective,
   passed the suite's referees at 30° and 45° the day they were built and
-  carried a field take at 45° on 2026-08-22; the circle-centre method had
-  failed every tilted clip before them.
+  carried a field take at 45° on 2026-08-22. The circle-centre method before
+  them had held to 30° and failed every clip at 45°: on the angle ladder of
+  2026-08-16 the bullseye solve held 541 of 601 frames at 0° and 20° and 535
+  at 30°, with 15, 12 and 12 droplet CRC passes, and no 45° clip decoded.
 - **A handheld v3 capture registered 254 of 254 frames at 0.2 px**
   (2026-08-21), a phone at about half a metre, with the chained tracker
   re-solving each frame from the last.
+- **The corner detector had a small-mark floor** (2026-08-21 to 22). On a 1 to
+  5 ft ladder at 1×, a 0.30 m plate on a laptop screen, braced, the quadrant
+  corners were found at 1 and 2 ft (fiducials 361 and 179 px) and not at 3 to
+  5 ft, and not monotonically: a fixed 5 px probe on a pyramid that only
+  coarsens, not the optics. The same frames upsampled 2× gave all four corners
+  at every range; with the 2× rung every range registers (5 ft at 76 px), the
+  floor moving from about 180 px to about 75 px of fiducial, at about four
+  times the detect cost when the rung fires. The rung never fired on the angle
+  clips (plates of 210 to 220 px), so it is a range finding, not the reason
+  45° carried.
+- **A filmed plate has a working scale band that depends on its angle**
+  (2026-08-22): 30° registered at analysis widths of 1280 to 1920 pixels and
+  45° at 1024 to 1600, bands that do not nest, so the pre-scan ladder's rungs
+  must cover their overlap on purpose; the 45° take had decoded because the
+  old ladder's 1600 rung sat in the band by coincidence. The old 1024-pixel
+  crop cap had scaled every near plate's fiducial to 122 px, a ceiling nobody
+  chose; sway between probe instants measured zero on braced footage, so the
+  flat crop margin was all margin; and the band-contrast decoy gate had
+  compared a 0 to 255 camera value against a 0 to 1 threshold and had never
+  been live on a camera frame. At 1792 and 1920 pixels the registration's
+  ratio gates were right to refuse: a junk candidate tripped the spread
+  prefilter at 1792, and at 1920 the two most foreshortened corners' radii
+  over-measured by 21% and 33%.
 - **The keyed corner steadies the lock** (2026-12-26). On the first bench with
   the keyed plate, 37 trials, the fiducial read 143.09 ± 0.11 px; the unkeyed
   baseline on the same rig had wandered by ± 21.8 px, the quarter-turn tie
@@ -94,21 +128,36 @@ laptop screen.
 
 - **The first field seals** (August 2026). The envelope first sealed in the
   field on 2026-08-26, from a tripod with the plate full screen; on
-  2026-08-28 it sealed inside one window at 13 ft (4 m) through a 10× tele
-  lens with zero erasures, once the harvest's windows were raised to 16 to 24
-  s, longer than the 13.3 s envelope cycle. A beacon at four frames per symbol
-  locked more cleanly but bound three times slower close up and banked
-  nothing at range.
+  2026-08-28 it sealed inside one window at 13 ft (4 m) through the phone's
+  5× telephoto zoomed digitally to 10×, with zero erasures, once the harvest's
+  windows were raised to 16 to 24 s, longer than the 13.3 s envelope cycle. A
+  beacon at four frames per symbol locked more cleanly but bound three times
+  slower close up and banked nothing at range.
+- **The beacon's relative excursion has a ceiling on camera** (2026-08-29).
+  A plate whose beacon modulated 9.5% of its ring radius (the v4 dividend's
+  0.090 class at radius 0.95) carried a 163-block payload to completion while
+  its beacon passed 2 chunks in 80 s at 28 to 35 dB: harmonic magnitudes
+  intact, symbols dead, which is phase corruption. The same emission exported
+  as video and ingested without a camera locked and sealed, so the fault was
+  the camera path's. The same plate at the working class, 7.9%, passed about
+  five times as many chunks a second at 1.5 to 3 dB less signal, so the depth
+  of modulation, not the pattern's speed, was convicted; the ring's new
+  position stayed a lesser suspect for the gap that remained, and the data
+  edges modulate 4 to 6% and decode. The owner's observation that the inner
+  ring looked lumpier than the outer rings opened the question. A phone
+  filming a laptop screen, the evening of 2026-08-29.
 - **Marginal on photons since August, for the receiver's reasons**
   (2026-12-24 to 26). On the bench the envelope sealed in 2 to 3% of windows
   at a 36 dB signal with registration steady to 0.1 px, while the synthetic
-  twin sealed in about 70%: the difference was the receiver's assignment of
-  looks to frames (F10), not the channel.
+  twin had sealed in 66 of 81 windows (81%) across its logs: the difference
+  was the receiver's assignment of looks to frames (F10), not the channel.
 - **After the frame clock** (2026-12-27): 135 of 135 overnight trials
   completed, time to payload fell from 52.2 s to 39.1 s on median, and nine
   envelopes sealed across windows where one window in 747 had sealed before;
   85 banks had quit by the old staleness bound just before a missing index
-  came round. A chunk passed about one time in three.
+  came round. About one chunk in four passed: 1.43 passes per beacon window
+  on average over 676 windows (the first eight trials of the night had read
+  one in three).
 - **The frame pacer moved nothing on the beacon** (2026-12-28): with every
   frame held its two refreshes, erasures stayed at 21% and 4 of 59 trials
   sealed. The emitter's timing was not the cause.
@@ -153,6 +202,35 @@ laptop screen.
   tried passed its CRC (5 of 5, 7 of 7, 10 of 10, 10 of 10); the base ring at
   the innermost edge delivered 5 droplets to the fast outer rings' 10 each,
   the ratio the symbol arithmetic predicts.
+- **The first paced field result** (2026-08-21, late evening; the high-rate
+  paced preset, indoor dim light, a phone handheld at 0.5 m): the four rings'
+  alignment lags of 169, 113, 85 and 85 symbols, at 2, 3, 4 and 4 frames per
+  symbol, named one window start within two frames; the droplets read passed
+  20 of 20 CRCs, 252 of 252 frames solved at 0.13 px, and 41 droplets closed a
+  26-block payload at 23.5 s, about 0.8 × K seconds.
+- **A decode at 5 ft, and droplets pooled across poses** (2026-08-22). At
+  5 ft, 1× optics, braced, the high-rate preset: 13 of 13 blocks from 16.6 s
+  of a 33 s clip, 30% of seeks skipped, from a clip that had yielded nothing
+  before the 2× rung. The same day, three 20 s clips at 20°, 30° and 45°,
+  each shorter than the payload needs by design: the 45° clip alone gave 64 of
+  69 blocks (99 droplets, all four rings, no duplicates) and the 30° clip
+  closed the peel in one 10 s window, 69 of 69: droplets from two camera
+  poses pooled into one peel, since nothing about geometry enters a ledger's
+  key.
+- **No block depends on a single ring** (2026-08-22). Per-block coverage by
+  ring, computed against the real subset rule at K = 16, 32, 69, 73, 100 and
+  150: no block covered by one ring only under either subset rule; the
+  minimum droplets per block rose from 7 to 22 at K = 150 under rule 2, and
+  loop-sized carousels tripled the K = 16 slot count from 152 to 512. The
+  harvest's exit near a quarter of the loop (K = 69 closed on 129 droplets,
+  about 1.9 K, against about 8 K slots a loop; 25% and 27% in two field
+  clips) comes from fourfold slot redundancy, not from any droplet repeating
+  across rings: a droplet index is a different droplet on each ring.
+- **The largest payload decoded in the field** (2026-08-29): 163 blocks
+  peeled complete from one phone take of the v4 dividend plate at a fiducial
+  of 122 px, 222 droplets, ring SNR 22 to 35 dB, while the plate's
+  deeper-modulated beacon never locked (see the beacon's relative-excursion
+  ceiling under The beacon and the clock).
 - **A false registration banks poison that passes its CRC** (2026-09-01). In a
   range take at 13 ft, two windows fell to a registration at a third of the
   true scale and banked 127 droplets from the misregistered read (374 in the

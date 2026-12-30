@@ -17,17 +17,27 @@ The record starts where the design froze its first contract. Profiles v1 and
 v2 (the first half of August 2026) came before it: v1 emitted at 15 fps for a
 30 fps camera as a defence against rolling-shutter tears, and v2 moved the base
 ring to the outermost edge and brought the first harmonic back as a
-registration guide. Both are kept so that archived clips still decode.
+registration guide. v2 is kept as the suites' test substrate, and its archived
+clips still decode; v1 and the v2 rate variants (20 and 30 fps) were removed on
+2026-08-21 (the prune).
 
 ## Contents
 
 
-**The v3 plate (16 to 23 August 2026)**
+**The v3 plate (15 to 23 August 2026)**
 
+- [Three bands (2026-08-15)](#three-bands-2026-08-15)
 - [v3 ruling 1 (2026-08-16)](#v3-ruling-1-2026-08-16)
 - [v3 ruling 2 (2026-08-16)](#v3-ruling-2-2026-08-16)
+- [The fill-shade plate (2026-08-16)](#the-fill-shade-plate-2026-08-16)
+- [The layer model (2026-08-16)](#the-layer-model-2026-08-16)
 - [v3.1 amendment 2 (2026-08-17)](#v31-amendment-2-2026-08-17)
+- [Floor-first development (2026-08-17)](#floor-first-development-2026-08-17)
 - [The inverted ladder (2026-08-21)](#the-inverted-ladder-2026-08-21)
+- [Lags compare in frames (2026-08-21)](#lags-compare-in-frames-2026-08-21)
+- [Versioned carriage rules (2026-08-21)](#versioned-carriage-rules-2026-08-21)
+- [The prune (2026-08-21)](#the-prune-2026-08-21)
+- [The capture path (2026-08-22)](#the-capture-path-2026-08-22)
 - [D-ring ruling 3 (2026-08-23)](#d-ring-ruling-3-2026-08-23)
 - [D-ring ruling 1b (2026-08-23)](#d-ring-ruling-1b-2026-08-23)
 - [D-ring ruling 2 (2026-08-23)](#d-ring-ruling-2-2026-08-23)
@@ -40,11 +50,14 @@ registration guide. Both are kept so that archived clips still decode.
 
 - [Freeze 0 (2026-08-26)](#freeze-0-2026-08-26)
 - [The working configuration (2026-08-27)](#the-working-configuration-2026-08-27)
-- [v4 clause 1 (2026-08-28)](#v4-clause-1-2026-08-28)
-- [v4 clause 2′ (2026-08-28)](#v4-clause-2-2026-08-28)
+- [v4 clause 1 (2026-08-29)](#v4-clause-1-2026-08-29)
+- [v4 clause 2′ (2026-08-29)](#v4-clause-2-2026-08-29)
 - [v4 clause 3 (2026-08-29)](#v4-clause-3-2026-08-29)
 - [v4 clause 4 (2026-08-29)](#v4-clause-4-2026-08-29)
+- [The rotor (2026-08-29)](#the-rotor-2026-08-29)
 - [Frame type 1 (2026-08-30)](#frame-type-1-2026-08-30)
+- [The array as the A/B fixture (2026-08-30)](#the-array-as-the-ab-fixture-2026-08-30)
+- [The inner-ring rescue (2026-08-30)](#the-inner-ring-rescue-2026-08-30)
 
 **The continuous receiver (1 to 7 September 2026)**
 
@@ -59,7 +72,7 @@ registration guide. Both are kept so that archived clips still decode.
 - [The phase ledger (2026-12-24)](#the-phase-ledger-2026-12-24)
 - [The sight (2026-12-25)](#the-sight-2026-12-25)
 - [The detector registers a filmed screen (2026-12-25)](#the-detector-registers-a-filmed-screen-2026-12-25)
-- [The keyed corner (2026-12-25)](#the-keyed-corner-2026-12-25)
+- [The keyed corner (2026-12-26)](#the-keyed-corner-2026-12-26)
 - [Handedness from the keyed plate (2026-12-26)](#handedness-from-the-keyed-plate-2026-12-26)
 - [The frame clock (2026-12-26)](#the-frame-clock-2026-12-26)
 - [The bank hold (2026-12-27)](#the-bank-hold-2026-12-27)
@@ -74,7 +87,20 @@ registration guide. Both are kept so that archived clips still decode.
 
 [Open questions](#open-questions) · [Paths not taken](#paths-not-taken)
 
-## The v3 plate (16 to 23 August 2026)
+## The v3 plate (15 to 23 August 2026)
+
+### Three bands (2026-08-15)
+
+**Three ring bands, not four.** The data rings stay within three bands, four
+modulated edges (A outer, B inner, B outer, C inner). A fourth band is parked:
+the packing of the gaps between bands had already taken a fourth channel out
+of three bands' footprint without growing the plate; a fourth band would have
+pushed the flat circle outward and shrunk everything at a fixed render size;
+and cheaper capacity rungs (tiling, the high-rate preset, 32 phase steps) come
+first. It reopens on evidence only: if the validator's guards on the gaps
+between bands prove over-conservative in the field, or, the owner's clause, if
+4K-class displays supply the pixels for it. Ruled the afternoon the v3
+contract froze; landed with the v3 emitter: `9ac001a`.
 
 ### v3 ruling 1 (2026-08-16)
 
@@ -90,6 +116,37 @@ decoder: `9ac001a`, `fcf1d7c`, `3d64b94`.
 envelope rode a countdown QR at each loop boundary instead. v4 clause 1 later
 omitted the QR altogether. Landed: `9ac001a`.
 
+### The fill-shade plate (2026-08-16)
+
+**The plate's dark field is the fill shade, not black.** The bands, the corner
+marks and the centre target render at the plate's fill level, 0.32 against a
+background of 0.62 on a 0 to 1 scale, a contrast of 0.30; only the countdown QR
+of the v3 era kept a dark 0.05. A full-dark field would steer a camera's auto
+exposure and crush the rings' contrast, and it failed the matched-mean rule
+that holds the plate's centre at one mean luminance whether it shows the
+countdown face or the steady face: a mismatch of 0.17 against the 0.05 bound at
+full dark, 0.029 at the fill shade. Detection is self-normalised and the marks
+are large, so the low contrast the flicker bound already buys (F1) is the right
+spend here too. The owner's call, the day the v3 emitter landed: "fill shade
+should be fine over full dark so we don't blow out our contrast". Landed:
+`9ac001a`.
+
+### The layer model (2026-08-16)
+
+**Four layers say where a problem lives.** Physical: screens and cameras, with
+brightness, contrast, frame rate and exposure. Signal: the rings' modulation
+and registration, with the beacon as each plate's negotiator. Information:
+droplets and their ledgers, a rateless transport that rebuilds a payload from
+fragments gathered by any tile, camera or clip, without acknowledgments. Above
+them, the archive the recovered payload is filed into. The envelope carries
+fields of both the signal and the information layers, the one overlap, named
+rather than fought. At the information layer a droplet is one piece of a whole
+that any large enough set rebuilds: the design borrows the promise and the
+assembly of TCP and the erasure coding and parity of RAID, and none of TCP's
+conversation. The owner's frame, stated on the first v3 field day; the day's
+two field failures fall on different layers, the angled take's registration at
+the signal layer and the array's tile identity at the information layer.
+
 ### v3.1 amendment 2 (2026-08-17)
 
 **Quadrant swap-target corner marks.** The corner marks are quadrant
@@ -98,8 +155,29 @@ saddle-first registration. A bullseye's centre is biased under tilt, because a
 circle images as an ellipse whose centre is not the circle's; lines map to
 lines under a homography, so a crossing point does not move. Evidence: the
 saddle suite's tilt referees at 30° and 45°, and a field take at 45° that
-carried under saddle registration on 2026-08-22. Landed: `4791c7d`, `2d8f61b`;
-the finer rung and multi-plate registration, `a2ea16e`, `0e3caf7`.
+carried under saddle registration on 2026-08-22, on a pre-scan rung that sat
+inside the 45° scale band by coincidence; the ladder was widened to cover the
+band on purpose the same day. Landed: `4791c7d`, `2d8f61b`; the widened
+ladder, `d0cd348`; the finer rung for small marks and multi-plate
+registration, `a2ea16e`, `0e3caf7`.
+
+### Floor-first development (2026-08-17)
+
+**The phone is the platform.** The project optimises for the capture a phone's
+camera app can make: 1080p at 30 or 60 fps, an auto exposure that cannot be
+switched off, a rolling shutter, a frame rate that wanders under thermal
+throttling. Those quirks stay in the benchmark, and the recordings that count
+are phone recordings. A camera with manual controls, higher frame rates or raw
+output is welcome as an instrument that freezes one of the phone's confounds at
+a time, and nothing in the protocol may require one: a higher frame rate that
+helps is taken, nothing may depend on it. The same floor holds for computation:
+encoding and decoding should be doable on a phone alone, so a stage's cost is
+weighed against a phone's processor (2026-08-21; the decode and encode speedups
+`70efb4f` and `5df3d72` followed). Ruled by the owner during the search for a
+bench camera, as the candidates were escalating toward capabilities no phone
+has. The Sony α6700 of the December bench is such an instrument, not the
+platform; a phone filming handheld at range remains the test the project
+answers to.
 
 ### The inverted ladder (2026-08-21)
 
@@ -111,9 +189,94 @@ unchanged. Registration error is leveraged by radius, so the outermost edge
 takes the largest pixel displacement per unit of pose error, and the base's
 droplets are the longest exposure to a CRC failure on the plate; both push the
 base inward. The first complete v3 field carriage ran this way before the
-ruling made it the default. The "classic" preset keeps the original order for
-clips filmed before it. Landed: `8222f08`. The architecture page's ring table
+ruling made it the default. The trial preset that preceded the ruling
+(`70d2aee`, 2026-08-17) was the owner's proposal, made the evening of the
+first field decode under quadrant marks, in which the innermost fine ring
+out-delivered the outermost base ring at range; the owner also judged the
+inverted plate better to look at. The "classic" preset keeps the original
+order for clips filmed before it. Landed: `8222f08`. The architecture page's ring table
 was corrected to this order on 2026-12-29.
+
+### Lags compare in frames (2026-08-21)
+
+**A ring's alignment lag counts that ring's own symbols**, so the only
+quantity comparable across rings is lag × frames per symbol, the window's
+start frame. Every cross-ring comparison (the lag consensus, the quarantine
+of a ring that disagrees with it, and the admission of a ring on its siblings'
+consensus) normalises to frames, with a tolerance set by the coarsest ring in
+the comparison. This is what made a per-ring frames per symbol safe to vary,
+and what pacing rests on. The owner asked whether lags could be compared at a
+known ratio; this is the answer. The first paced field clip proved it on
+footage the same night: lags of 169, 113, 85 and 85 symbols at 2, 3, 4 and 4
+frames per symbol named one window start within two frames. Landed:
+`90658e0`.
+
+### Versioned carriage rules (2026-08-21)
+
+**The droplet subset rule and the carousel length are versioned contract
+items.** Both ride in the profile's carriage (`subset_version`,
+`carousel_version`); a profile that declares neither gets version 1, so every
+archived clip decodes unchanged. Subset rule 2 derives each ring's forced
+degree-1 seeds from the ring's own seed and scales the degree cap with K (8, or
+K/4 when that is larger), so four rings seed up to twelve distinct blocks
+instead of three; at K=73 in the high-rate preset, rule 1 had reached 71 of 73
+blocks at 120 droplets and never completed, and rule 2 completed at 112.
+Carousel rule 2 sizes each ring's carousel to the loop, never shorter than
+2K+12 slots, so a fast ring's surplus airtime carries new droplets instead of
+repeats: at K=16 and a 60 s loop the four carousels went from 44 slots each to
+44, 53, 71 and 71, and the slots that paid went from 44 to 70 of the 70 that
+fit. The peel falls back across subset versions, ranking a validated peel over
+an honest partial over a completed-but-invalid one, so a clip filmed under the
+old rule needs no setting; the decoder derives a droplet's slot from its
+position and needed no change. The owner approved each change before it was
+built. The hazard the carousel change was proposed on, a repeat read past the
+wrap entering the peel under the wrong subset, was not real: a droplet's CRC
+binds its slot, so a repeat read at a shifted slot fails its check, and the
+repeated airtime had been dead, not corrupt. Landed: `13a1603`, `37fb3c7` (the
+loop readout that made the carousel period legible), `c143741`.
+
+### The prune (2026-08-21)
+
+**A selectable standard that is more liability than benefit goes.** Profile v1,
+the v2 rate variants at 20 and 30 fps and the high-rate-classic preset were
+removed from the code and from the harness pages, with their tests, under the
+owner's rule that the old standards go when they are more liability by existing
+than the benefit they would likely give. Every selectable standard is a surface
+for a mismatch between what the emitter shows and what the receiver expects,
+and mismatch, not optics, had cost three field trials that month; these bought
+nothing against it. A clip filmed in a removed profile decodes only from the
+history that still holds its builder. The v2 profile at 15 fps stays as the
+suites' test substrate, and the classic ladder stays for clips filmed before
+the inverted ladder. One test's coverage left with the rate variants and has
+not been rebuilt at v3: the torn-frame regime with no clean duplicate frame to
+select, the hardest exercise of the row-time repair. Landed: `6f668c1`. The
+same rule retired more in December ([the attic](attic.md)).
+
+### The capture path (2026-08-22)
+
+**The receiver's capture is keyed to a target fiducial, not a crop width.**
+The frame handed to the decoder is scaled so that the plate's fiducial lands
+near 122 pixels, the value the old 1024-pixel cap on the crop's width had been
+producing for every near plate by accident (the crop was 8.4 fiducials wide,
+so the fiducial cancelled), which is why a closer camera had bought nothing;
+the crop box is the plate's projected extent plus slack scaled to the sway
+observed between probe instants (0.30 fiducials plus half the sway; zero sway
+on braced footage), and it reaches every tile of an array by the declared
+layout; the pre-scan ladder gained a 1280-pixel rung so that the 45° scale
+band is covered on purpose rather than by the coincidence that had carried
+the 45° take; and the corner-mark search takes a 2× upsampled rung when fewer
+than four marks are found. Two questions of the owner's shaped the day:
+whether the capture could be cropped to the plate, which found the ceiling,
+and whether the decoder's input could be scale-fixed, which set the order of
+the fixes. The order was load-bearing: the scale key had to land before the
+tighter margin, or the 45° take would have been pushed past its registration
+ceiling. The ladder was widened rather than the registration's ratio gates
+loosened, and the measurement then showed the gates right: at 45° and 1920
+pixels the two most foreshortened corner marks measured 21% and 33% too
+large. Capture area fell 7 to 10 times, memory per window from about 700 MB
+to under 100 MB, and the 45° decode's wall time from 160 s to 82 s, with
+byte-identical droplets. Landed: `a2ea16e`, `d0cd348`, `7a4df31`, `3d0707a`,
+`f2530a9`.
 
 ### D-ring ruling 3 (2026-08-23)
 
@@ -166,13 +329,26 @@ override, never an inference. Landed: `319a60e`.
 pools across sessions, restarts and clips; identity contexts are keyed by the
 envelope's tag. A context is bound while the tag is seen, coasting while only
 data locks hold, in grace when nothing locks, and clipped when grace expires.
-Before any seal the operator's declared profile stands in for the identity,
-and a resumption in grace banks provisionally until the next matching seal.
-The session id never enters the fountain code, so content and identity
-separate cleanly; a content switch within one session changes the tag and
-must split. Evidence: a field clip at 5 ft bound and peeled byte-identically
-to the runs before the lease, and a second clip decoded against the carried
-store answered in zero seeks. Landed: `366c459`.
+Before any seal the operator's declared profile stands in for the identity, and
+a resumption in grace banks provisionally until the next matching seal. The
+session id never enters the fountain code, so content and identity separate
+cleanly; a content switch within one session changes the tag and must split.
+Two of the owner's principles stand under it. A signal is identified by the
+information it carries, not by its place in the frame, and plates in an array
+coordinate nothing but their signals (2026-08-16, after the first six-plate
+capture banked nothing: the ledger knew emitters only by their order in each
+window and read every tile with the base tile's seeds, so its guards
+quarantined the other tiles' droplets as poison); droplets were keyed by tile
+seed first (`ca30eff`) and by content since the lease. And a receiver always
+wants content it does not hold and is always safe to ignore content it holds
+(2026-08-22), the rule the content key serves: the same content pools wherever
+it was seen, and a duplicate is dropped as a duplicate. The store's export
+format moved to a second version with no import path for the first; backward
+compatibility was ruled not required this early in development (2026-08-23),
+and a store in the old format is refused rather than converted. Evidence: a
+field clip at 5 ft bound and peeled byte-identically to the runs before the
+lease, and a second clip decoded against the carried store answered in zero
+seeks. Landed: `366c459`.
 
 ### The amplitude budget follows the tracker (2026-08-24)
 
@@ -203,20 +379,27 @@ the loop's start and gave the receiver nothing the beacon does not. Landed:
 
 The working beacon configuration is the beacon on band A's inner edge with
 four phase steps and two frames per symbol (a42q); a44q is the same at four
-frames per symbol, kept as the rate lever. Their keyed-corner editions a42qx
-and a44qx (2026-12-25) are the plates in use. Landed: `5aaa7a4`, `f819d0b`.
+frames per symbol, kept as the rate lever. The field comparison that followed
+refuted the lever at both ends: a44q locked more cleanly but bound three times
+slower close up and banked nothing at 13 ft (4 m), where a42q had sealed in
+one window. Slower symbols were not the remedy for the beacon's lock; a44q
+remains for unmagnified range or low light. Their keyed-corner editions a42qx
+and a44qx (2026-12-26) are the plates in use. Landed: `5aaa7a4`, `f819d0b`.
 
-### v4 clause 1 (2026-08-28)
+### v4 clause 1 (2026-08-29)
 
 **The envelope QR is omitted.** The beacon carries the envelope alone; freeze 0
-is the posture. Landed with `f8c7f01`.
+is the posture. Built ahead of the ruling, with freeze 0 on 2026-08-26, and
+ratified with the contract on 2026-08-29. Landed with `f8c7f01`.
 
-### v4 clause 2′ (2026-08-28)
+### v4 clause 2′ (2026-08-29)
 
-**Identity by shape: the three-section centre target.** The bullseye and the
+**Identity by shape: the three-section centre target.** The owner's proposal
+of 2026-08-27, built the same day and ratified with the contract on
+2026-08-29. The bullseye and the
 breaker retire into a three-section centre target, and on an array the
 designated tile carries the inverted variant, so tile identity reads from the
-shape alone. Landed: `5aaa7a4` (a42q, the centre revision). Since 2026-12-25
+shape alone. Landed: `5aaa7a4` (a42q, the centre revision). Since 2026-12-26
 the target is also the fifth registration point.
 
 ### v4 clause 3 (2026-08-29)
@@ -232,19 +415,82 @@ geometry; the trial codes went to the attic on 2026-12-28. Landed: `a274f43`,
 
 ### v4 clause 4 (2026-08-29)
 
-**The training window, refuted.** A known sequence at the loop's start, for the
-receiver to calibrate on, was ruled and then withdrawn before it was built: a
+**The training window, refuted by its own build.** A known sequence at the
+loop's start, for the receiver to calibrate on, was ruled, built and reverted
+the same day. With the window present, a lock from the loop's start banked no
+droplets where the same capture had banked 45 without it, and a window of
+repeated header droplets banked one of them, the one at its native slot: a
 droplet's CRC binds its slot to its position in the stream, so the receiver
-already knows where it is. Freeze 0 is the standing posture instead.
+already knows where it is, and any prefix shifts every droplet off its slot.
+Freeze 0 is the standing posture instead. In withdrawing the window the owner
+set the rule that an emitter carries only the data of its own transmission,
+so a calibration sequence does not belong on a data plate; an array could give
+one tile to it, since the tiles share a frame clock, and that training tile is
+banked for the array era, not built. Built and reverted without a commit of
+its own; `39dff21`, which points the code at the v4 contract, records the
+refutation and the banked training emitter in its message.
+
+### The rotor (2026-08-29)
+
+**The beacon's chunks are whitened by a rotor.** Chunk content is positional,
+so a single plate's envelope has near-constant chunks (zero tile and grid
+fields, freeze 0), the demodulator's weakest case, and one chunk index had
+never passed its CRC across about 45 s of held windows: every retry was the
+same experiment. The owner's remedy, after Enigma's rotor: a stream that never
+sits still on the air, read back by a receiver that knows the step. As built,
+the stream carries four envelope cycles, one rotor step each; a data chunk's
+bytes are XORed with a fixed mask per step and index, the chunk's first byte
+names the step in the clear, the CRC8 covers the clear bytes so that a
+corrupted step bit fails the check instead of banking garbage, and step 0 is
+the identity, so every earlier clip decodes through the same path. The
+accepted cost is that the receiver's filter on that first byte admits 21
+values instead of 6; the owner's word on the trade: "the whole project is a
+series of day-scale builds and we can always revert". Landed: `d6e7488`.
 
 ### Frame type 1 (2026-08-30)
 
-**The payload carries its own CRC16.** The self-frame's type 1 appends a CRC16
-of the payload outside the length field, so a type-0 reader parses it
-unchanged, and a completed peel validates by it, with the envelope's
+**The payload carries its own CRC16.** A standing rule of its own, outside the
+v4 contract, ruled on the night of the a42u take: the self-frame's type 1
+appends a CRC16 of the payload outside the length field, so a type-0 reader
+parses it unchanged, and a completed peel validates by it, with the envelope's
 fingerprint when the identity is known. A peel that completes on poisoned
 droplets must be caught by the payload itself, not only by the identity
 layer. Landed: `85ba087`.
+
+### The array as the A/B fixture (2026-08-30)
+
+**One capture, several beacon configurations: the array is the controlled
+experiment.** The owner's design: the tiles of a 2-up or a 6-up carry
+different beacon configurations inside one capture, so every condition of the
+capture is shared by construction; a 2-up is an A/B, a 6-up a six-point sweep.
+Phase 1 gives each tile its own beacon code while geometry, family and the
+symbol clock stay uniform across the array, which the validator enforces;
+per-tile data-ring ladders are banked as phase 2. The rig's first twin found
+that a 2-up's pre-bind chunk bank mixed the tiles' envelopes, which differ at
+the tile byte, so arrays ran with windows no shorter than the envelope cycle
+until the per-emitter beacon streams of the continuous receiver retired that
+rule on 2026-09-01. Landed: `e308e77`.
+
+### The inner-ring rescue (2026-08-30)
+
+**Rescue the beacon in place before any reallocation.** The owner asked
+whether the beacon could be rescued where it sits, on band A's inner edge,
+before a new plate moved it. Since the field verdict on the v4 geometry
+dividend had convicted the relative excursion, not the pattern's speed, the
+rescue spent the beacon's budget on higher harmonics instead of deeper ones:
+a42k, harmonics 2, 3 and 5 with no first harmonic, at the working
+configuration's amplitude budget of 0.075, and a42c, the same shape at two
+thirds of the excursion (0.050). Dropping the first harmonic showed it was
+load-bearing for the phase tracker at four phase steps and two frames per
+symbol, so the first-harmonic-free ladder got a pair anchor on the second and
+third harmonics, gated to the frames where the pair agrees with itself. On
+camera at 5 ft both codes peeled complete and the fifth harmonic survived at
+7 to 9 dB over the second, but neither cold-locked the beacon: both bound
+through the bank in windows 5 to 8 where the working configuration had bound
+in window 3, and the gated tracker was field-neutral on the same clips. The
+owner dropped the circularity lane (a42c, the beacon drawn nearer a true
+circle by its smaller excursion); a42c went to the attic on 2026-12-28, and
+a42k stays as the array rig's variant. Landed: `c3660b2`, `016b226`.
 
 ## The continuous receiver (1 to 7 September 2026)
 
@@ -319,8 +565,10 @@ peel's liar elimination searches by lock group first. The first photon
 session's 53 liars, droplets that passed their CRC8 and were wrong, were not
 corrupted droplets but false locks: a wrong lag with two chance passes exists
 in nearly every scan and wins whenever the true alignment scores less, and its
-two passers bank as garbage in pairs. Evidence: a brute force of the CRC over
-the droplet showed that one wrong symbol never passes and two neighbouring
+two passers bank as garbage in pairs. Of the six remedies laid out that
+night, the owner chose the phase ledger and elimination by lock group.
+Evidence: a brute force of the CRC over the droplet showed that one wrong
+symbol never passes and two neighbouring
 errors never pass; classifying every lock by loop phase separated 272 honest
 locks, within 13 frames of their trial's phase, from 39 false ones scattered
 at random; replaying the session's 22 trials under the ledger turned 53
@@ -333,8 +581,10 @@ grade, the plate's offset and the camera move that closes it, the plate's size
 against the band the harvests decode in, keystone, roll, sharpness at the
 corner marks, exposure. The size band is the plate's fiducial between 125 and
 159 pixels at the 360-pixel analysis height, with 150 the target; that is the
-content's radius in the frame, which only the framing changes. Landed:
-`9d235d4`, `36caa1d`, `285c625`.
+content's radius in the frame, which only the framing changes. The owner
+asked for a registration-only preview ahead of the full decoder, to see the
+lock's grade and the camera move that would better it; the sight is that
+preview. Landed: `9d235d4`, `36caa1d`, `285c625`.
 
 ### The detector registers a filmed screen (2026-12-25)
 
@@ -349,7 +599,7 @@ Three marks and the centre became a tracked lock in the receiver the same
 day, so a corner leaving the frame no longer drops it. Landed: `0d622d3`,
 `8bc2ac4`.
 
-### The keyed corner (2026-12-25)
+### The keyed corner (2026-12-26)
 
 On the keyed plates `a42qx` and `a44qx` the upper-left corner mark is turned
 an eighth, its dark lobes along the plate's horizontal, so the four marks are
@@ -359,7 +609,8 @@ A quarter turn would not do, because a plate with one quarter-turned mark is
 its own mirror image turned a quarter. The centre target joins every pose as a
 fifth point. Evidence: on the first bench with the keyed plate, 37 trials,
 registration held at a fiducial of 143.09 ± 0.11 pixels where the unkeyed
-baseline had wandered by ± 21.8. Landed: `afbe0ec`.
+baseline had wandered by ± 21.8. Landed: `afbe0ec` (its message dates the
+ruling 2026-12-25, a day early).
 
 ### Handedness from the keyed plate (2026-12-26)
 
@@ -393,9 +644,11 @@ before. Landed: `a323c7d`.
 A beacon bank is stale after 3 envelope cycles without a new chunk index (1.5
 before), a field of the receiver and `hold=` in its URL; the whole hold is
 capped at twice that, at least 4 cycles; the log says why a hold ended. On
-photons a chunk passed about one time in three, so a missing index needed
-about three cycles to come round, and the old bound quit just before it: 85 of
-the overnight run's banks had ended that way. Landed: `8f2c747`.
+photons a chunk passed about one time in four (1.43 passes per beacon window
+over the overnight run's 676 windows; the first eight trials had read one in
+three), so a missing index needed three to four cycles to come round, and the
+old bound quit before it: 85 of the overnight run's banks had ended that way.
+Landed: `8f2c747`.
 
 ### The shutter is not the cause (2026-12-27)
 
@@ -404,16 +657,20 @@ trials of a run at a 1/250 s shutter dropped 19.2% of their looks as blends,
 against 18.6% at 1/60 s. The blends do not depend on exposure, so they come from the
 display's transitions, not the camera's. The owner's question, "shouldn't we
 always get one good frame?", also overturned a reading of the clock's gaps as
-artefacts of its walk: classified by the phase span across each, the gaps were
-real.
+its own bookkeeping: classified by the phase span across each, the gaps stood
+at real displayed frames, which the next day's full look record showed the
+camera had caught only blended, not missed (the display's settling, below).
 
 ### The frame pacer (2026-12-27)
 
 The emitter advances its frame index by counted vsync callbacks: a frame holds
 for round(vsync Hz ÷ frame rate) callbacks, two on a 60 Hz panel at 30 fps.
 It replaces a wall-clock index read from two drivers, a requestAnimationFrame
-chain and a 33 ms timer, which had put one frame in six on the glass for one
-refresh or less and one in forty not at all. The timer now only watches for a
+chain and a 33 ms timer, which frame durations measured from the camera's kept
+looks had seemed to convict of putting one frame in six on the glass for one
+refresh or less; that reading was wrong, an artefact of dropped first looks,
+and was retracted on the pacer's own bench, so the pacer stays for its
+determinism rather than as a remedy. The timer now only watches for a
 stopped vsync. The plate's health record carries frames by refreshes on
 screen, the vsync rate and hold, short and long frames, and the lag behind the
 wall clock. In the frame clock's walk a look under half the window's median
@@ -530,10 +787,28 @@ Landed: `eca169f`; the ticket, and the oracle as a capture setting,
 - The GPU sampler's parity on camera frames: a bench ticket is queued.
 - Which parts of the decode the suites should certify, at what cost: three
   tiers were proposed on 2026-12-28 and are not built.
+- Carriage for a stream with no fixed end (a count-up frame serial with an
+  unbounded total), opened 2026-08-18 with the self-coordinatized plate sketch
+  under paths not taken, and open since.
+- A v5 plate, the owner's direction of 2026-08-29 and 30, never drafted: the
+  beacon's edge at band A's inner edge goes flat, the beacon moves to the flat
+  outer circle, the freed excursion goes to the outer data edge (about +2 dB,
+  within the relative-excursion ceiling) and to margins, the ladder slides
+  inward for clearance at the bezel, and each ring's harmonics are picked by
+  its radius so that the teeth stay one size (sparse ladders such as 2, 5, 13,
+  34, for more bandwidth close up). Set behind the inner-ring rescue, then the
+  continuous receiver, then the bench.
+- Camera control beside the stream, deferred 2026-12-24: the Sony α6700 over
+  USB is a pixel pipe with no controls, and its remote-control mode cannot run
+  alongside the stream, so the body is set by hand and the bench can neither
+  set nor read the shutter. A control path (the maker's SDK over Wi-Fi, with
+  an HDMI capture card for the pixels) waited on the bench proving out; it
+  has, and the path is not chosen.
 
 ## Paths not taken
 
-- **The training window** (v4 clause 4): refuted before it was built.
+- **The training window** (v4 clause 4): built, refuted by its own build,
+  reverted the same day.
 - **A beacon at four frames per symbol** as the remedy for blended looks
   (a44qx, 2026-12-28): 15 trials, no envelope sealed, erasures 36%. It stays
   available; it is not the remedy.
@@ -543,11 +818,93 @@ Landed: `eca169f`; the ticket, and the oracle as a capture setting,
 - **A time-aware walk** in the frame clock, numbering frames by the camera's
   timestamps (2026-12-27): withdrawn before it was built, because the gaps it
   would have closed were real frames the camera had caught only blended.
+- **A cleaning stage in front of the decoder** (the owner's question,
+  2026-12-27), pulling a clean 30 fps stream from the 60 fps capture before
+  the pipeline runs: the frame clock already is that stage, grouping the
+  camera's looks into the frames the display showed by the beacon's own
+  phases, and a front end can only regroup what the camera captured; a frame
+  of which every look is a blend has no clean look to be recovered from, so
+  the remedy belonged in the emitter's pacing, the one stage ahead of it.
 - **A lattice clock**, numbering frames by the camera's time lattice (proposed
   2026-12-28): not needed once 20 fps removed the blends from the looks that
   matter.
 - **A rotating indicator on the plate** to flag blended frames (2026-12-28):
   not built; the beacon's own phases already classify every look.
+- **Hard black and white ring boundaries** (the owner's proposal, 2026-12-28)
+  to beat the panel's settling: about 10 dB more edge signal, but the beacon
+  already read at 26 to 37 dB and failed on blends, not noise; whether a
+  black-to-white step settles faster on this panel was unmeasured; the plate's
+  flicker rule warns at an edge contrast above 0.35; and nothing on the plate
+  may be brighter than the surrounding field, since a phone's exposure once
+  metered a 0.95 white and crushed the rings (August 2026). Set aside when
+  emission at 20 fps removed the blends from the looks that matter.
 - **The amplitude split weighted toward the first harmonic** (2026-08-24):
   refuted; the tracker does not weigh it (F5b).
 - **The v4 geometry dividend** (a42v, a42u): see v4 clause 3.
+- **The self-coordinatized plate** (the owner's sketch of 2026-08-18, three
+  revisions, not built): a checkerboard surround with the registration marks
+  set against it, a binary frame counter in rings around the upper-left mark
+  with a static ring for the total (counting up: the frame's serial number),
+  and a clock ring around the centre target advancing one section per frame,
+  so that a receiver reads time from the plate and solves only for space,
+  buckets its camera frames by displayed frame and keeps the cleanest look of
+  each. The v4 contract kept the ring plate with a three-section centre target
+  and the beacon as the control ring; the keyed corner (2026-12-26) tells the
+  mirror and the roll, and the frame clock (2026-12-26) numbers the display's
+  frames from the beacon's own phases instead.
+- **Other modulation bases** (surveyed on the night of 2026-08-17 to 18):
+  counter-rotation, radial motion, independent phases per harmonic, a texture
+  channel keyed by spatial frequency, and a bidirectional rate scale, as
+  routes to higher rates, near-field use and angle robustness. None is built;
+  a symbol remains one phase step of a rotating edge.
+- **Receiver-side membership** (designed 2026-08-16, not built): once a
+  receiver holds what a plate offers, every further droplet from it costs
+  decode time for nothing, so the receiver would identify an emitter by its
+  beacon, subscribe to or exclude its region, and keep an excluded emitter
+  tracked, with an occasional read of its beacon, so that it can be
+  re-admitted. The state machine (discover, evaluate, subscribed, tracked) was
+  designed and not built: the receiver harvests everything in frame, and the
+  conviction and exclusion of registration hypotheses (2026-09-01) is a
+  different mechanism.
+- **Two trims for the beacon** (proposed 2026-08-16, not built): a simplex
+  broadcast trim (two phase steps, eight frames per symbol, about 2 bit/s,
+  identity only, legible some 4 to 6 dB farther) for a central screen that
+  negotiates nothing, and a negotiated trim (four phase steps, two or four
+  frames per symbol, 15 to 30 bit/s) whose envelope also announces the
+  capacity available for control traffic. The far trim was named simplex, not
+  half-duplex, since a screen facing a crowd has no return path. The working
+  configuration and its rate lever (2026-08-27) run at the negotiated trim's
+  rates; the simplex trim and the capacity announcement were not built.
+- **The marginal-candidate buffer** (designed 2026-08-22, not built): one
+  buffer of recent frames, held for the best emitter in frame that registers
+  but cannot frame, first come first served and ranked by fiducial size, sized
+  to the intermittency rather than to the tag, released when its oldest frame
+  ages past the horizon within which a late lock could still be applied
+  backwards, with a receipt when nothing recovers (move closer, steady the
+  camera, or add light). The per-emitter beacon streams of September carry
+  framing across windows for emitters that register; an emitter too marginal
+  to be tagged still has no banking path.
+- **The persistent centre QR** (2026-08-16 to 27): before saddle registration
+  existed, a labelled, default-off diagnostic kept the envelope QR at the
+  plate's centre on every frame (later `qrp=1` in a settings string), so that
+  its finder patterns registered tilted captures where the bullseye solve
+  could not; off the contract (v3 ruling 2) and explicitly temporary. On a
+  ladder of phone clips at 0°, 20°, 30° and 45° it registered at every angle,
+  but it displaced the centre mark the plate solve anchored on, and the
+  droplets followed the solve: 5, 2 and 4 passed their CRC at 0°, 20° and 30°
+  against 15, 12 and 12 without it; the corner bullseyes, about 22 px wide and
+  1.7 px from a dark bezel, could not be fitted at any reasonable floor. Saddle
+  registration replaced it the next day; the emitter's option was retired on
+  2026-08-27, and the receiver still decodes clips filmed with it. Landed:
+  `1f74c7f`, `7c0755d`; retired from the emitter: `6103bfe`.
+- **The fine rings at six frames per symbol**, as a bench overlay (approved
+  2026-12-24): the two 16-step rings had banked droplets at half the base
+  ring's rate at 28 to 36 dB, and slowing their symbols would test time per
+  symbol as the limiter. Proven on the synthetic twin; attempted once on
+  photons, where registration failed before the detector was fixed, so it was
+  never read against its baseline. The frame clock then found the time-axis
+  trouble in the receiver's grouping of looks rather than in the plate (135 of
+  135 overnight trials completed with no plate change), and emission at 20 fps
+  took the time to payload lower still, so the trial was not rerun; its
+  alternative, a darker ring fill (0.32 to about 0.26) for more contrast,
+  which touches the flicker budget, was never brought to a ruling.

@@ -16,22 +16,23 @@ carries the detail; [decisions.md](decisions.md) says why, and
 | 2026-08-14 | **Payload framing.** Fountain-coded droplets in carousels; any large enough set rebuilds the payload. | `e6f9420`. The first droplets came through the air the same week, recovery still incomplete. |
 | 2026-08-15 | **The first full carriage.** "PHRYCTOROS CARRIES THE STORE", 28 characters, recovered end to end. | v2 at 30 fps emission, filmed at 1080p60, about a metre, braced handheld: 6 of 6 blocks from 16 droplets, on the inner ring alone. The 15 fps takes of the same session passed no droplets (`2ebf5f6`). |
 | 2026-08-16 | **A 125-byte message from one phone clip**, and the harvest decoder that seeks only what it lacks. | 25 of 25 blocks from 41 droplets, the payload in hand after 20.1 s of a 124 s clip, 81% of seeks skipped (`6453b5b`, `e506f98`). |
-| 2026-08-16 | **The v3 contract frozen**; the v3 emitter, decoder and tiling built in a day. | Four rings on a self-anchored plate; suites at 70, 74 and 77 cases (`9ac001a`, `fcf1d7c`, `3d64b94`). |
+| 2026-08-15 to 16 | **The v3 contract frozen**; the v3 emitter, decoder and tiling built in the day after it. | Four rings on a self-anchored plate; suites at 70, 74 and 77 cases (`9ac001a`, `fcf1d7c`, `3d64b94`). |
 | 2026-08-17 | **Saddle registration.** Quadrant corner marks whose crossings are exact under perspective. | Tilt referees at 30° and 45° pass the same day (`4791c7d`). |
 | 2026-08-21 | **v3's first carriage**, handheld, with the ring ladder inverted. | A phone at half a metre: 16 of 16 blocks at 16.9 s of a 59 s clip; 254 of 254 frames registered at 0.2 px; every droplet tried passed (`8222f08`). |
-| 2026-08-22 | **45° carried** in the field under saddle registration. | The angle the earlier registration could not hold (`a2ea16e`, `0e3caf7`). |
+| 2026-08-22 | **45° carried** in the field under saddle registration. | The angle the earlier registration could not hold: a 20 s phone clip at 45° gave 99 droplets off all four rings and 64 of 69 blocks, and the 30° clip closed the peel. The take rested on a pre-scan rung that sat inside the 45° scale band by coincidence, made deliberate the same day (`4791c7d`, `d0cd348`). |
 | 2026-08-23 | **The beacon.** Chunked framing, the identity tag, the lease, the envelope's tile fields, built to four rulings in one day. | `43d35ee`, `f6bff71`, `319a60e`, `366c459`. |
 | 2026-08-24 | **Two plates in one capture.** The first 2-up field contact. | `18675c2`. |
 | 2026-08-26 | **The envelope's first field seal.** | From a tripod with the plate full screen (`26835be`). |
-| 2026-08-28 | **Sealed in one window at 13 ft (4 m).** The longest range to date; the payload with it. | A 10× tele lens on a tripod, windows raised to 16 to 24 s, zero erasures; the payload 59 of 59 in 48.6 s with 48% skipped (`5aaa7a4`). |
+| 2026-08-28 | **Sealed in one window at 13 ft (4 m).** The longest range to date; the payload with it. | The phone's 5× telephoto zoomed digitally to 10×, on a tripod, windows raised to 16 to 24 s, zero erasures; the payload 59 of 59 in 48.6 s with 48% skipped (`5aaa7a4`). |
+| 2026-08-29 | **The largest field payload to date.** 163 blocks from one phone take, while the plate's deeper-modulated beacon never locked. | The v4 dividend plate at a fiducial of 122 px, 222 droplets, ring SNR 22 to 35 dB; the plate `a274f43`, the verdict `be22888`; the plate went to the attic on 2026-12-28. |
 | 2026-08-30 | **The field kit.** The take console, the capture registry, the order window, the synthetic harvest. | `f971227`, `96c0538`, `e308e77`, `3864c21`. |
 | 2026-09-01 to 03 | **The continuous receiver.** State that survives window boundaries, convicts false registrations, and frames an envelope across seams; one source for recordings and a live camera; the live twin. | Built in three phases after a 13 ft range take banked 127 poisoned droplets (`c4d5aa5`, `31d534d`, `7635c4e`, `b51c4ab`). |
 | 2026-12-24 | **The first payload on photons through a live camera.** The bench: a plate window, the camera, the receiver decoding live. | The Sony α6700 over USB; the phase ledger convicts the liar the same day: 53 wrong droplets become 2 (`50515ae`, `84551aa`). |
 | 2026-12-25 to 26 | **Registration for a filmed screen.** The sight, the keyed corner, handedness from the plate. | The fiducial steady to ± 0.11 px where it had wandered ± 21.8 (`9d235d4`, `0d622d3`, `afbe0ec`, `60b3959`). |
 | 2026-12-26 | **The frame clock.** The camera's looks regrouped into the frames the display showed. | Overnight: 135 of 135 trials, time to payload 52 to 39 s, nine envelopes sealed where one window in 747 had (`a323c7d`). |
-| 2026-12-27 | **The frame pacer.** No frame reaches the screen for less than its hold. | One frame in six had been short; none after (`dfead31`). |
+| 2026-12-27 | **The frame pacer.** No frame reaches the screen for less than its hold. | Built on a reading of short frames that its own record then refuted; the emitter's timing cleared as a cause, the pacer kept for its determinism (`dfead31`). |
 | 2026-12-28 | **The display's settling found**, and 20 fps as the remedy. | Each frame's first look a blend (0.62 settled), the second settled (`5b00617`, `e4b573b`). |
-| 2026-12-29 | **The beacon seals at 20 fps.** | 30 of 31 steady trials; time to payload 16 s on median from 47 s that morning. |
+| 2026-12-29 | **The beacon seals at 20 fps.** | 30 of 31 steady trials; time to payload 18.4 s on median over them, from 47 s that morning; 16.2 s over the whole 84-trial run (the payload clock below). |
 | 2026-12-28 to 29 | **The GPU pipeline.** The grab, then the ring sampler, on the GPU. | Grab 13.9 to 4.3 ms a frame; decode 10.6 to 2.2 ms a look; every envelope sealed, time to payload 14.1 s (`5dc46b4`, `bce7cdc`). |
 | 2026-12-29 | **The knife-edge found and fixed.** The 8-bit case the GPU sampler's oracle had missed. | Seals back from window 9 to the morning's 4, pending the field's parity run (`eca169f`). |
 
@@ -54,9 +55,13 @@ cap. Before the phase ledger the payload took about 90 s.
 | 2026-12-29 | a42qx at 20 fps | the camera grab on the GPU | 10.9 s | 14.1 s | 35 of 35 |
 | 2026-12-29 | a42qx at 20 fps | the ring sampler on the GPU | 9.8 s | 13.9 s | 48 of 49 |
 
-The incomplete trials of the 20 fps run were capture dips with the bench
-window hidden, not the display's; the last row's data rings were unharmed by
-the knife-edge, which cost the beacon's seal, not the payload.
+The 20 fps run's sixteen incomplete trials were not the display's: four fell
+among the first six, run before the plate window's pinch zoom was cleared;
+eleven fell in the nineteen trials run with the bench window hidden, which
+throttles the receiver; the last was cut off by the stop. The one steady
+trial whose beacon did not seal had its capture dip to 51 fps, most likely
+under a test suite run on the same machine. The last row's data rings were
+unharmed by the knife-edge, which cost the beacon's seal, not the payload.
 
 ## Throughput
 
@@ -71,7 +76,7 @@ the rings lock, the test payload closes within one window. In message bits
 over the time to payload, the bench went from 3.7 bit/s on 24 December to
 16 bit/s on 29 December, 4.3 times better in five days with a third less raw
 rate, because the gains were in reliability per symbol: the receiver's
-assignment of frames, the emitter's timing, and the display's settling. The
+assignment of frames and the display's settling. The
 125-byte August message, decoded from a phone clip, came to 50 bit/s of air
 time, because a larger payload amortises the lock.
 
@@ -81,7 +86,7 @@ time, because a larger payload amortises the lock.
 |---|---|---|---|
 | 2026-08-26 | first field seal | | |
 | 2026-08-28 | sealed in one window at 13 ft | | |
-| 2026-12-24 | 2 to 3% of windows at 36 dB (the twin: about 70%) | 53 in 727 | |
+| 2026-12-24 | 2 to 3% of windows at 36 dB (the twin: 66 of 81 windows, 81%) | 53 in 727 | |
 | 2026-12-24 | | 2 in 392, under the phase ledger | |
 | 2026-12-26 | | | ± 21.8 px to ± 0.11 px |
 | 2026-12-27 | 9 of 135 trials, across windows | | |
@@ -93,10 +98,11 @@ time, because a larger payload amortises the lock.
 Arm's length, the base ring only (v1, August). About a metre, braced
 handheld and deliberately angled, the full payload (v2 at 30 fps, 15
 August). Half a metre handheld (v3, 21 August). A tilt of 45° carried (22
-August). Two plates in one capture at 5 ft (24 August). 13 ft (4 m) through a
-10× tele lens on a tripod, payload and envelope both (28 August). Then the
-bench: a laptop screen filmed by a tripod camera on the same machine, every
-day since 24 December. Handheld captures at range remain untested.
+August). Five feet braced at 1× (22 August). Two plates in one capture at
+5 ft (24 August). 13 ft (4 m) through the phone's 5× telephoto zoomed
+digitally to 10×, on a tripod, payload and envelope both (28 August). Then
+the bench: a laptop screen filmed by a tripod camera on the same machine,
+every day since 24 December. Handheld captures at range remain untested.
 
 ## What each month added
 

@@ -18,7 +18,7 @@ dates and evidence in [decisions.md](decisions.md), and the vocabulary is in
 | ring (annulus) | one modulated ring edge; each ring carries its own droplet carousel |
 | symbol | one phase step of a ring's rotation |
 | droplet | one CRC8-checked unit of the fountain code, carried by one ring |
-| carousel | a ring's droplet sequence, repeated for the whole loop |
+| carousel | a ring's droplet sequence, sized to fill the loop and repeated with it |
 | block | one fixed-size piece of the framed payload; a payload has K blocks |
 | peel | rebuilding the K blocks from droplets |
 | envelope | the beacon's 20-byte description of the emission |
@@ -38,8 +38,10 @@ the geometry is independent of the camera's scale.
   streams, the Phase 0 measurement profile. Archived clips still decode.
 - **v3.1** (`profileV3`): four data rings at 30 fps emission, filmed at 60 fps,
   in payload mode. The presets are resilient (24-bit droplets) and high-rate
-  (48-bit droplets). The legacy variants `flat` and `classic` decode clips
-  filmed before the pacing and ladder rulings.
+  (48-bit droplets). The legacy variants `flat`, `high-rate-flat` and
+  `classic`, for clips filmed before the pacing and ladder rulings, left the
+  pages' selects on 2026-12-28 and stay in `profile.js` only as the v3 suite's
+  fixtures ([the attic](attic.md)).
 
 The v3.1 data rings:
 
@@ -55,7 +57,8 @@ constellation, and the carrier gate for the emission. The ladder was inverted
 on 2026-08-21 so that the base sits where registration error is smallest and
 the fine constellations move outward
 ([decisions.md](decisions.md#the-inverted-ladder-2026-08-21)); the "classic"
-preset keeps the original order for clips filmed before it. **Pacing** sets each ring's symbol length so that every
+preset, which keeps the original order, survives since 2026-12-28 only as a
+suite fixture ([the attic](attic.md)). **Pacing** sets each ring's symbol length so that every
 ring's droplets last the same time — 24 frames (0.8 s) in the resilient preset.
 
 **Symbols.** Each ring's edge is a sum of harmonics that rotates at a nominal
@@ -99,11 +102,13 @@ it will start.
    position fails its check. Every 8th slot is a header droplet:
    `[magic, K, len, pcrc]` as far as the data size allows (a resilient header
    holds only `[magic, K]`).
-4. **Carousels.** Each ring cycles its own droplet sequence for the whole loop
-   (about 2K+12 slots), after a short preamble. Each ring, and each tile of an
-   array, uses a different seed (`tileSeed(seed, t) = seed + 7919·t`), so its
-   droplets are a different view of the same blocks, and all of them pool into
-   one peel.
+4. **Carousels.** Each ring runs its own droplet sequence for the whole loop,
+   after a short preamble. Since carousel version 2 (2026-08-21) the sequence
+   is sized to fill the loop, at least 2K+12 slots, so a fast ring's surplus
+   airtime carries new droplets instead of repeats; the classic preset keeps
+   the fixed 2K+12. Each ring, and each tile of an array, uses a different
+   seed (`tileSeed(seed, t) = seed + 7919·t`), so its droplets are a different
+   view of the same blocks, and all of them pool into one peel.
 5. **Peel** (`fountain.assemble`). Iterative peeling over every held droplet. A
    completed peel must validate: the frame's CRC16, and the envelope's
    fingerprint when the emission's identity is known.
@@ -125,7 +130,7 @@ The envelope (`plate.parseEnvelope`; written by `emission.envelopeBytes`):
 | 10–11 | payload CRC16 (the fingerprint) |
 | 12 | capability; bit 0 = 60 fps capture |
 | 13 | freeze, in tenths of a second |
-| 14 | loop length, in seconds |
+| 14 | loop length, in seconds (one byte: a loop past 255 s wraps; the take console's default is 180 s) |
 | 15 | tiling |
 | 16 | index of the tile carrying this copy |
 | 17 | grid, cols·16 + rows (0 = single plate) |
@@ -148,11 +153,15 @@ restarts, and clips, and the key's fingerprint arms the peel's full validation.
 
 **Beacon configurations.** `dring=<code>` selects the beacon's placement,
 modulation, and plate revision (`profile.applyDring`; the codes are
-`profile.DRING_CHUNKED`). `a42q` is the working configuration: the beacon on
-band A's inner edge at M=4 and 2 frames per symbol, with the three-section
-center. The others are the trials that led to it. A comma list, such as
-`dring=a42q,a42k`, gives each tile of an array its own code: geometry and symbol
-clock stay shared, and the validator enforces that.
+`profile.DRING_CHUNKED`). `a42qx` is the plate in use: the beacon on band A's
+inner edge at M=4 and 2 frames per symbol, with the three-section center and
+the keyed corner (2026-12-26). `a42q` is its unkeyed base, the working
+configuration since 2026-08-27; `a44qx` and `a44q` are the same at four frames
+per symbol, the rate lever; `a42k` is the array rig's variant; `a42` and `a82`
+are the chunked family's bases. The trials that led to them went to
+[the attic](attic.md) on 2026-12-28. A comma list, such as `dring=a42q,a42k`,
+gives each tile of an array its own code: geometry and symbol clock stay
+shared, and the validator enforces that.
 
 ## The decode pipeline (one window)
 
@@ -177,8 +186,10 @@ worker (`harness/worker.js`).
    so no frame reaches the screen for less than its hold.
 2. **Register** every plate in frame (`register.registerAll`: saddle
    constellations — four corner marks with the centre target as a fifth
-   point, or three marks and the centre when one is lost — then finder
-   patterns, then a ring fit), or take pose priors from the caller
+   point, or three marks and the centre when one is lost — then a ring fit,
+   then finder patterns; the finder leads, with the ring fit as its fallback,
+   only on a v2 clip or on one filmed with the persistent centre QR, a
+   diagnostic of August 2026), or take pose priors from the caller
    (`opts.regPrior`). On a keyed plate the constellation's labelling is the
    plate's own; on an unkeyed one it is the quarter turn nearest upright.
 3. **Track the pose** per frame: the saddle tracker re-solves each frame from
@@ -202,7 +213,7 @@ worker (`harness/worker.js`).
 
 ## The receiver
 
-The receiver runs the pipeline over time. It is the practitioner's staging:
+The receiver runs the pipeline over time. It is the owner's staging:
 **source → temporal scheduler → spatial slicer → processing**. Window
 boundaries are load-bearing for I/O and nothing else; the state lives across
 them.
@@ -359,7 +370,7 @@ The original spec's hard constraints on the deployment environment.
 | C10 | Front and rear cameras are different instruments: measure each separately. |
 | C11 | People can see the emission, so photosensitivity limits its parameters (see F1). |
 
-### Findings (F1–F10)
+### Findings (F1–F12)
 
 F1 to F9 are the findings of the spec's first review; F10 to F12 are the bench's
 ([findings.md](findings.md) holds the measurements behind them).

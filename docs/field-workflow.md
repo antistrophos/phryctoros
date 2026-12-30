@@ -121,6 +121,15 @@ capture).
   lost the beacon.
 - Frame every plate with margin. Hold still or use a tripod, and record the
   mount honestly on the card.
+- Keep only the screen in frame when the framing allows: the laptop's body
+  competes for focus, and its bezel edges look like marks to the corner search
+  (the owner's practice since August 2026; the detector's bezel fix of
+  2026-12-25).
+- Ingest the camera's original file. A clip trimmed or re-encoded in a gallery
+  editor will do for checking the plate's structure, never for a beacon
+  verdict: a trimmed copy of one August take read the beacon's second and
+  third harmonics 15 to 25 dB below the original and the data rings about
+  10 dB down, and the beacon alive in the original was unreadable in the copy.
 - Start at any point in the loop; the receiver joins mid-loop. Film for a minute
   or more at range. The harvest stops as soon as the payload validates, so a
   longer clip costs nothing.
@@ -191,8 +200,9 @@ emitter can run on another device: `python serve.py 8123 0.0.0.0` binds the
 server to every interface, so a phone or tablet on the same network can open
 `http://<the machine's address>:8123/harness/emit.html`. The result endpoint
 then accepts writes from that network, so do it on a network you trust. Live
-capture is certified on the synthetic live twin ([testing.md](testing.md)) but
-not yet on a camera.
+capture is certified on the synthetic live twin ([testing.md](testing.md)) and
+has run daily on the bench's camera since 2026-12-24
+([progress.md](progress.md)).
 
 ## The sight
 
@@ -402,8 +412,9 @@ not evidence.
 
 Changing the code resets the knobs to the new preset and drops the overlay keys
 they own; keys typed by hand for other fields stay. The bench is a harness
-mode, not a take: it writes no take card, and the order window does not count
-its logs.
+mode, not a take: it writes no take card, and the order window counts its logs
+only against the ticket they name (`bench.ticket`, since 2026-12-28); a ticket
+marked `bench` is satisfied by nothing else.
 
 ## The registry
 

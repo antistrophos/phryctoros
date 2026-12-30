@@ -84,5 +84,5 @@ On each phone, with the repo copied to local storage (USB/AirDrop/Files app):
 - One CSV per sweep, named `acuity-<device>-<camera>-<lighting>.csv`.
 - The receive page's plot is the live sketch; the committed curve comes from the
   CSVs (layer index vs range, per camera, per lighting).
-- File findings to Pharos (thread `out-of-band-carriage`) — especially the recorded-input
+- Record the findings with the session notes — especially the recorded-input
   results and any registration-death ranges.
