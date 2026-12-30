@@ -418,6 +418,9 @@
       var fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, opts, sample, transform, sampOptsFor, T, tnow, sampleLook);
       var fgroups = fc.groups;
       if (T) T.clock = (T.clock || 0) + (tnow() - tFc);
+      // THE LOOK TRIAGE, SHADOW MODE (2026-12-30): what the triage would pick, against what the clock decided — computed and reported, steering nothing (triageShadow below)
+      var tri = (opts.triage !== false && fc.clock) ? triageShadow(fc, groups, tracksH[emIdx].Hs, chans, profile, opts) : null;
+      if (T && tri) T.triage = (T.triage || 0) + (tri.brief.ms || 0);
       var annuliPairs = chans.map(function (a) {
         var kmax = Math.max.apply(null, a.boundary.harmonics) + 4;
         // ARC-PITCH SAMPLING. The sampler used a fixed 256 rays per ring
@@ -533,6 +536,7 @@
               if (l.isA) o.A = 1;
               if (l.why) o.why = l.why;
               if (typeof l.dA === "number") o.d = round3(l.dA);
+              if (tri && tri.by) { var tb = tri.by[l.gi + ":" + l.ci]; if (tb) { o.L = tb.label; if (typeof tb.u === "number") o.u = round3(tb.u); } }   // the triage's label and slot position (shadow)
               return o;
             });
           }
@@ -962,6 +966,7 @@
                tile: tileOf ? tileOf[emIdx] : undefined,
                tileHinted: tileHinted && tileHinted[emIdx] ? true : undefined,
                frameClock: fc.clock ? fc.clock.brief : { identity: fc.why },   // the camera's looks → displayed frames (frameClock), or why the clock stood aside
+               triage: tri ? tri.brief : undefined,   // the look triage's shadow receipt (triageShadow, 2026-12-30): beat, labels, picks against the clock
                annuli: annuli, payload: payload };
     });
 
@@ -1119,7 +1124,9 @@
                ts: fr.looks.map(function (l) { return l.t; }) };
     });
     var brief = { looks: looks.length, frames: fg.length, dropped: walk.dropped, gaps: walk.gaps, faint: walk.faint || undefined, invalid: nInvalid || undefined };
-    return { groups: fg, clock: { annulus: ca, cache: cache, brief: brief, looks: looks } };
+    return { groups: fg, clock: { annulus: ca, cache: cache, brief: brief, looks: looks,
+                                  // each displayed frame's anchor (its strongest look) with its camera time: the look triage's beat is fitted from these
+                                  anchors: walk.frames.map(function (fr) { return { gi: fr.anchor.gi, ci: fr.anchor.ci, t: fr.anchor.t, f: fr.f }; }) } };
   }
 
   /* The walk itself, pure: looks in camera order — { t, f (the source's
@@ -1280,6 +1287,211 @@
     return { frames: frames, dropped: dropped, gaps: gaps, faint: faint, same: SAME, tol: TOL };
   }
 
+  /* THE LOOK TRIAGE, SHADOW MODE (2026-12-30; the draft's items 1–4, 8 and
+     10). Today every look is sampled on every ring and the clock then keeps
+     one look per displayed frame — two thirds of the sampler's work. The
+     triage is the machinery that would choose that look BEFORE the sampler:
+     the BEAT (the display's frame grid in camera time), the LABELS (each look
+     against its predecessor over the ring band — a duplicate, a new frame, or
+     a straddling exposure between), and the PICK per slot (the look nearest
+     the centre of the hold's clean band). In shadow mode it steers nothing:
+     every look is still sampled, the clock still decides, and the triage
+     reports how often its pick was one of the clock's clean looks of that
+     frame — measured on the bench before anything is skipped. opts.beat is
+     the previous window's beat (the operating condition); without one the
+     window's own fit stands in and the receipt says so. opts.triage === false
+     switches it off. Pure, exported for the suite.
+     The first shadow run on the twin (2026-12-30) corrected two pieces: a
+     beat fitted to the ANCHORS never locked, because a frame's anchor is its
+     strongest look and that jitters by a whole look spacing — the beat is
+     fitted to the frame CHANGES, each bracketed by the last look of one frame
+     and the first of the next; and a noise floor read from bit-identical
+     duplicate looks was zero, so every pair read as a change — the floor has
+     a minimum relative to the step. */
+  var triNow = (typeof performance !== "undefined" && performance.now) ? function () { return performance.now(); } : function () { return Date.now(); };
+  var CLEAN_CENTRE = 0.65;   // the default centre of the hold's clean band, in u (0 = the change, 1 = the next); shadow mode's histogram is what replaces it
+
+  // the beat from the frame changes: each change into frame f lies in (a, b),
+  // between the last look of the frame before and the first look of f. Shift
+  // every bracket by f·P and the true phase is where the most brackets
+  // overlap; P is scanned finely around nominal (a 59.9 Hz panel's 50.08 ms is
+  // not 50.00, and 0.2% of a period over 160 frames is a third of a look)
+  function beatFit(frames, fpsNominal) {
+    var fr = (frames || []).map(function (g) {
+      if (!g || typeof g.f !== "number" || !g.ts) return null;
+      var ts = g.ts.filter(function (t) { return typeof t === "number" && !isNaN(t); });
+      return ts.length ? { f: g.f, lo: Math.min.apply(null, ts), hi: Math.max.apply(null, ts) } : null;
+    }).filter(Boolean).sort(function (x, y) { return x.f - y.f; });
+    var br = [];
+    for (var i = 1; i < fr.length; i++) if (fr[i].lo > fr[i - 1].hi) br.push({ f: fr[i].f, a: fr[i - 1].hi, b: fr[i].lo });
+    if (br.length < 2 || !(fpsNominal > 0)) return { locked: false, n: br.length, why: "too few frame changes" };
+    var Pn = 1 / fpsNominal, best = null;
+    var evalP = function (P) {
+      var ref = (br[0].a + br[0].b) / 2 - br[0].f * P, ev = [];
+      for (var j = 0; j < br.length; j++) {
+        var a = br[j].a - br[j].f * P, b = br[j].b - br[j].f * P, sh = Math.round(((a + b) / 2 - ref) / P) * P;
+        ev.push([a - sh, 1]); ev.push([b - sh, -1]);
+      }
+      ev.sort(function (x, y) { return x[0] - y[0] || y[1] - x[1]; });   // at a tie the opening comes first: touching brackets overlap
+      var cur = 0, bn = 0, ba = 0, bb = 0;
+      for (var k = 0; k < ev.length; k++) {
+        cur += ev[k][1];
+        if (cur > bn) { bn = cur; ba = ev[k][0]; bb = k + 1 < ev.length ? ev[k + 1][0] : ev[k][0]; }
+      }
+      return { P: P, n: bn, a: ba, b: bb };
+    };
+    var scan = function (c, span, steps) {
+      for (var q = 0; q <= steps; q++) {
+        var r = evalP(c - span + 2 * span * q / steps);
+        if (!best || r.n > best.n || (r.n === best.n && (r.b - r.a) > (best.b - best.a))) best = r;   // equal cover: the WIDEST intersection — the true period keeps every bracket consistent, a wrong one shrinks the overlap (the first shadow run picked the narrowest and landed a coarse step off)
+      }
+    };
+    scan(Pn, 0.006 * Pn, 60);
+    scan(best.P, 0.0003 * Pn, 30);
+    var cover = best.n / br.length, width = Math.max(0, best.b - best.a), P = best.P;
+    // t0: an actual change instant near the END of the window (the intersection's centre carried to the last bracket's frame, then wrapped to within half a
+    // period of it). The grid is t0 + k·P; anchoring it here keeps a period error of a few microseconds from levering into milliseconds of phase at the
+    // next window — the first shadow run anchored at the trial's start, 900 periods away, and read its own straddlers a quarter of a hold off
+    var last = br[br.length - 1], t0 = (best.a + best.b) / 2 + last.f * P;
+    t0 -= Math.round((t0 - (last.a + last.b) / 2) / P) * P;
+    var phi = ((t0 % P) + P) % P;
+    var locked = br.length >= 20 && cover >= 0.9 && width <= 0.008 && Math.abs(P - Pn) <= 0.01 * Pn;
+    return { locked: locked, t0: t0, phi: phi, P: P, P_ms: Math.round(P * 1e5) / 100, cover: Math.round(cover * 1000) / 1000, width_ms: Math.round(width * 1e4) / 10, n: br.length,
+             why: locked ? undefined : (br.length < 20 ? "fewer than 20 frame changes" : cover < 0.9 ? "the brackets disagree" : width > 0.008 ? "the phase is loose" : "period off nominal") };
+  }
+  // a look at time t against the beat: its slot k and its position u in the hold (0 = the change, 1 = the next change)
+  function beatSlot(beat, t) {
+    var x = (t - (typeof beat.t0 === "number" ? beat.t0 : beat.phi)) / beat.P, k = Math.floor(x);
+    return { k: k, u: x - k };
+  }
+  // the ring band as pixel indices: one mask per window, from one homography
+  // (a tripod's plate barely moves inside a window); the rings' sampling
+  // windows in canonical units, every pixel of the plate's box inverse-mapped,
+  // thinned to about 8k indices — a mean needs no more, and the gather over a frame is the cost
+  function ringMask(img, H, chans, profile) {
+    var g = dep("geom"), PRF = dep("profile"), Hi = g.invertH(H);
+    if (!Hi || !img || !img.w || !img.h) return null;
+    var bands = [], rmax = 0;
+    for (var b = 0; b < chans.length; b++) { var w = PRF.sampleWindow(chans[b]); bands.push([w.lo, w.hi]); if (w.hi > rmax) rmax = w.hi; }
+    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (var i = 0; i < 32; i++) {
+      var th = i * Math.PI / 16, p = g.applyH(H, rmax * Math.cos(th), rmax * Math.sin(th));
+      if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
+    }
+    x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(img.w - 1, Math.ceil(x1)); y1 = Math.min(img.h - 1, Math.ceil(y1));
+    if (!(x1 > x0 && y1 > y0)) return null;
+    var idx = [];
+    for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) {
+      var c = g.applyH(Hi, x, y), r = Math.hypot(c[0], c[1]);
+      for (var k = 0; k < bands.length; k++) if (r >= bands[k][0] && r <= bands[k][1]) { idx.push(y * img.w + x); break; }
+    }
+    if (!idx.length) return null;
+    var stride = Math.max(1, Math.ceil(idx.length / 8000)), out = new Int32Array(Math.ceil(idx.length / stride));
+    for (var m = 0, o = 0; m < idx.length; m += stride) out[o++] = idx[m];
+    return out;
+  }
+  // each look against its predecessor in camera order: the mean absolute
+  // difference over the ring band. The window's own distribution sets the
+  // thresholds — the floor from the lowest third (the duplicates, with a
+  // minimum of a tenth of the upper third so bit-identical duplicates do not
+  // zero it), the step from the median of what lies above the floor (the
+  // frame changes); a pair between the two is a straddle when the pair after
+  // it is between too
+  function triageLabels(looks, mask) {
+    var n = looks.length, D = new Float64Array(n); D[0] = NaN;
+    for (var i = 1; i < n; i++) {
+      var a = looks[i - 1].img, b = looks[i].img;
+      if (!a || !b || !a.data || !b.data || a.w !== b.w || a.h !== b.h) { D[i] = NaN; continue; }
+      var da = a.data, db = b.data, sum = 0;
+      for (var m = 0; m < mask.length; m++) { var q = mask[m]; sum += Math.abs(da[q] - db[q]); }
+      D[i] = sum / mask.length;
+    }
+    var vals = []; for (var v = 1; v < n; v++) if (!isNaN(D[v])) vals.push(D[v]);
+    vals.sort(function (x, y) { return x - y; });
+    var med = function (arr) { return arr.length ? arr[arr.length >> 1] : NaN; };
+    var floor = med(vals.slice(0, Math.max(1, Math.floor(vals.length / 3))));
+    var upper = med(vals.slice(Math.floor(vals.length * 2 / 3)));
+    var hi = Math.max(2.5 * floor, isNaN(upper) ? 0 : 0.1 * upper);
+    var above = vals.filter(function (d) { return d >= hi && d > 0; });
+    var step = med(above), lo2 = isNaN(step) ? Infinity : 0.6 * step;
+    var labels = new Array(n), hist = { dup: 0, new: 0, straddle: 0, unknown: 0 };
+    for (var j = 0; j < n; j++) {
+      var d = D[j];
+      if (isNaN(d)) labels[j] = "unknown";
+      else if (d < hi) labels[j] = "dup";
+      else if (d >= lo2) labels[j] = "new";
+      else { var dn = j + 1 < n ? D[j + 1] : NaN; labels[j] = (!isNaN(dn) && dn >= hi && dn < lo2) ? "straddle" : "new"; }
+      hist[labels[j]]++;
+    }
+    return { D: D, labels: labels, floor: floor, step: step, hi: hi, hist: hist };
+  }
+  // the shadow run over one window: { brief, by } — brief rides the result, by (per look) feeds the diag receipt
+  function triageShadow(fc, groups, Hs, chans, profile, opts) {
+    var clock = fc && fc.clock;
+    if (!clock || !clock.looks || !clock.anchors || !clock.looks.length) return null;
+    var tS = triNow(), looks = clock.looks;
+    var out = { mode: "shadow", looks: looks.length, frames: clock.anchors.length }, by = {};
+    var mask = null;
+    for (var gi = 0; gi < groups.length && !mask; gi++) {
+      var img0 = groups[gi].imgs[0];
+      if (Hs[gi] && img0 && img0.data) mask = ringMask(img0, Hs[gi], chans, profile);
+    }
+    var tM = triNow();
+    if (!mask) { out.why = "no ring mask"; out.ms = Math.round(tM - tS); return { brief: out, by: by }; }
+    out.mask_px = mask.length;
+    var lab = triageLabels(looks.map(function (l) { return { img: groups[l.gi].imgs[l.ci] }; }), mask);
+    var tL = triNow();
+    out.labels = lab.hist; out.floor = round4(lab.floor); out.step = isNaN(lab.step) ? null : round4(lab.step);
+    var self = beatFit(fc.groups, profile.frame_rate_hz);   // the frame changes of THIS window, bracketed by the clock's kept looks
+    out.beat_self = self;
+    out.ms_parts = { mask: Math.round(tM - tS), labels: Math.round(tL - tM), beat: Math.round(triNow() - tL) };   // where the shadow pass spends its time
+    var prior = (opts && opts.beat && opts.beat.locked) ? opts.beat : null;
+    var beat = prior || (self.locked ? self : null);
+    out.beat_source = prior ? "prior" : self.locked ? "self" : "none";
+    // the labels against the clock's verdicts (a straddler to the clock: a dropped straddling look, or a faint one)
+    var conf = { ss: 0, sc: 0, cs: 0, cc: 0 };   // predicted straddle / clean × actual straddle / clean
+    var uh = { straddle: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], clean: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+    for (var i = 0; i < looks.length; i++) {
+      var l = looks[i], actual = !!(l.straddler || l.faint), pred = lab.labels[i] === "straddle";
+      if (pred && actual) conf.ss++; else if (pred) conf.sc++; else if (actual) conf.cs++; else conf.cc++;
+      var rec = { label: lab.labels[i], D: lab.D[i] };
+      if (beat && typeof l.t === "number") {
+        var sl = beatSlot(beat, l.t); rec.u = sl.u; rec.k = sl.k;
+        (actual ? uh.straddle : uh.clean)[Math.min(9, Math.max(0, Math.floor(sl.u * 10)))]++;
+      }
+      by[l.gi + ":" + l.ci] = rec;
+    }
+    out.confusion = conf;
+    if (!beat) { out.ms = Math.round(triNow() - tS); return { brief: out, by: by }; }
+    out.u_hist = uh;
+    // the pick per slot: the look nearest the clean band's centre; agreement with the clock's frame in that slot
+    var slots = {};
+    for (var j = 0; j < looks.length; j++) {
+      var lj = looks[j]; if (typeof lj.t !== "number") continue;
+      var s2 = beatSlot(beat, lj.t), S = slots[s2.k] || (slots[s2.k] = { pick: null, dist: Infinity, n: 0 });
+      S.n++;
+      var dist = Math.abs(s2.u - CLEAN_CENTRE);
+      if (dist < S.dist) { S.dist = dist; S.pick = lj; }
+    }
+    var nA = 0, agreeA = 0, agreeC = 0, picksStraddle = 0, multi = 0;
+    for (var a = 0; a < clock.anchors.length; a++) {
+      var an = clock.anchors[a]; if (typeof an.t !== "number") continue;
+      var S2 = slots[beatSlot(beat, an.t).k];
+      if (!S2 || !S2.pick) continue;
+      nA++; if (S2.n > 1) multi++;
+      var pk = S2.pick;
+      if (pk.gi === an.gi && pk.ci === an.ci) agreeA++;
+      if (pk.fw === an.f && !pk.straddler && !pk.faint) agreeC++;
+      if (pk.straddler || pk.faint) picksStraddle++;
+    }
+    out.slots = Object.keys(slots).length; out.frames_judged = nA; out.slots_with_choice = multi;
+    out.agree_anchor_pct = nA ? Math.round(1000 * agreeA / nA) / 10 : null;   // the pick IS the clock's anchor (the anchor is the strongest look, one of several clean ones: a strict, noisy measure)
+    out.agree_cand_pct = nA ? Math.round(1000 * agreeC / nA) / 10 : null;     // the pick is one of the clock's clean looks of that frame: the gate
+    out.picks_straddle = picksStraddle;
+    out.ms = Math.round(triNow() - tS);
+    return { brief: out, by: by };
+  }
+
   function placeByHints(centers, fids, tileOf, hints) {
     var hinted = new Array(tileOf.length);
     for (var i = 0; i < tileOf.length; i++) {
@@ -1315,7 +1527,8 @@
   function round4(x) { return Math.round(x * 10000) / 10000; }
   function round1(x) { return Math.round(x * 10) / 10; }
 
-  var API = { decodeSequence: decodeSequence, decodeV3Auto: decodeV3Auto, placeByHints: placeByHints, clockWalk: clockWalk };
+  var API = { decodeSequence: decodeSequence, decodeV3Auto: decodeV3Auto, placeByHints: placeByHints, clockWalk: clockWalk,
+              beatFit: beatFit, beatSlot: beatSlot, ringMask: ringMask, triageLabels: triageLabels, triageShadow: triageShadow };   // the look triage's pieces, for the suite (2026-12-30)
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   global.OC = global.OC || {}; global.OC.pipeline = API;
 })(typeof window !== "undefined" ? window : globalThis);

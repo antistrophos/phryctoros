@@ -915,6 +915,58 @@ async function main() {
       " pooled " + JSON.stringify(pooled && { ok: pooled.ok, droplets: pooled.droplets, text: pooled.text }) +
       " absent-beacon rows flagged " + absentBeaconRows.length);
   }
+
+  // T40 — THE LOOK TRIAGE, shadow mode (2026-12-30): the beat fitted from the
+  // clock's anchors, the labels from consecutive looks over the ring band, the
+  // slot a look falls in — the pieces that would choose one look per displayed
+  // frame before the sampler. Pure functions, exported for the suite; the
+  // bench twin runs the whole shadow pass end to end.
+  await tick("T40: the look triage — beat fit, slots, labels…");
+  {
+    const TR = OC.pipeline;
+    let seed = 12345;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    const gauss = (sd) => { let u = 0, v = 0; while (u === 0) u = rnd(); while (v === 0) v = rnd(); return sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+    const P = 3 / 59.9;   // a 20 fps hold on a 59.9 Hz panel: 50.08 ms, not 50
+    // a 58.4 fps camera's looks across 60 displayed frames: each frame's
+    // looks fall between its change and the next, 4 ms after the change at
+    // the earliest, with 1.5 ms of timestamp jitter — the frame clock's
+    // groups shape, { f, ts }
+    const camP = 1 / 58.4, phase0 = 1.2345;
+    const frames = []; let tl = phase0 + 0.004;
+    for (let f = 0; f < 60; f++) {
+      const T0 = phase0 + f * P, T1 = T0 + P, ts = [];
+      while (tl < T1 - 0.002) { if (tl > T0 + 0.003) ts.push(tl + gauss(0.0015)); tl += camP; }
+      frames.push({ f, ts });
+    }
+    const b60 = TR.beatFit(frames, 20);
+    const phiWant = phase0 % P, dphi = Math.min(Math.abs(b60.phi - phiWant), P - Math.abs(b60.phi - phiWant));
+    record("T40a beat fit: 60 displayed frames of a 58.4 fps camera with 1.5 ms of jitter lock on the frame changes — the period within 0.3 ms of the panel's 50.08 ms, the change's phase within 4 ms, nine of ten brackets agreeing",
+      !!(b60.locked && Math.abs(b60.P - P) < 0.0003 && dphi < 0.004 && b60.cover >= 0.9), JSON.stringify(b60) + " phase want " + phiWant.toFixed(4));
+    const b12 = TR.beatFit(frames.slice(0, 12), 20);
+    const sparse = frames.map(g => ({ f: g.f, ts: g.ts.slice(0, 1) }));   // one look a frame: the brackets are a whole period wide, the phase cannot be pinned
+    const bS = TR.beatFit(sparse, 20);
+    record("T40b beat fit: 12 frames do not lock (too few changes), and one look a frame leaves the phase loose — brackets a period wide cannot pin it",
+      !!(!b12.locked && !bS.locked), JSON.stringify({ b12, bS }));
+    const tA = phase0 + 10 * P + 0.004, tB = phase0 + 10 * P + 0.030, tC = phase0 + 11 * P + 0.004;
+    const s0 = TR.beatSlot(b60, tA), s1 = TR.beatSlot(b60, tB), s2 = TR.beatSlot(b60, tC);
+    record("T40c beat slot: a look 4 ms after a change reads u ≈ 0.08 in its slot, one 30 ms after reads u ≈ 0.6 in the SAME slot, and a look after the next change is the next slot",
+      Math.abs(s0.u - 0.08) < 0.1 && s1.k === s0.k && Math.abs(s1.u - 0.6) < 0.1 && s2.k === s0.k + 1, JSON.stringify({ s0, s1, s2 }));
+    // labels: a ring edge that steps a pixel between displayed frames, three looks a frame, camera noise of one grey level, one exposure blended across a change
+    const W = 64, Hh = 64, cx = 32, cy = 32;
+    const frame = (r) => { const d = new Uint8Array(W * Hh); for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) { const rr = Math.hypot(x - cx, y - cy); d[y * W + x] = Math.max(0, Math.min(255, Math.round((rr < r ? 60 : 200) + gauss(1.0)))); } return { w: W, h: Hh, data: d, norm: 255 }; };
+    const blend = (A, B) => { const d = new Uint8Array(W * Hh); for (let i = 0; i < d.length; i++) d[i] = (A.data[i] + B.data[i]) >> 1; return { w: W, h: Hh, data: d, norm: 255 }; };
+    const fr = (r, n) => { const out = []; for (let i = 0; i < n; i++) out.push(frame(r)); return out; };
+    const A = fr(20, 3), B = fr(21, 3), C = fr(22, 3), D = fr(23, 3);
+    const seq = A.concat(B, C, [blend(C[2], D[0])], D).map(img => ({ img }));
+    const mask = []; for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) { const rr = Math.hypot(x - cx, y - cy); if (rr >= 16 && rr <= 27) mask.push(y * W + x); }
+    const lab = TR.triageLabels(seq, new Int32Array(mask));
+    const want = "dup,dup,new,dup,dup,new,dup,dup,straddle,new,dup,dup";
+    record("T40d labels: duplicates read as duplicates, the frame steps as new, and the one exposure blended across a change as a straddle — thresholds from the window's own distribution",
+      lab.labels.slice(1).join(",") === want, lab.labels.join(",") + "  floor " + lab.floor.toFixed(2) + " step " + lab.step.toFixed(2) + "  want " + want);
+    record("T40e labels: the floor (the duplicates' noise) sits well under the step (a frame change), so a straddle has room between them",
+      lab.floor > 0 && lab.step > 4 * lab.floor, "floor " + lab.floor.toFixed(2) + " step " + lab.step.toFixed(2) + " ratio " + (lab.step / lab.floor).toFixed(1));
+  }
 }
 
 // The stall watchdog now lives in suite-lib's suiteStart (shared by every
