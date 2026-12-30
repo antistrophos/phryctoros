@@ -12723,7 +12723,16 @@ window.ocIntakeReady = (async function () {
     "<div id='b_live' class='dim' style='font:12px monospace;white-space:pre-wrap'></div>" +
     "<div id='b_table'></div>";
   $("caps").after(panel);
-  if ($("m_dring")) { $("b_dring").innerHTML = $("m_dring").innerHTML; $("b_dring").value = q.get("dring") || synthCode || "a42q"; }
+  if ($("m_dring")) {
+    $("b_dring").innerHTML = $("m_dring").innerHTML;
+    // The array rig as a shot: a 2-up is one code per tile. The validator holds the
+    // array to ONE plate, so a keyed tile pairs only with a keyed tile; a42q + a42k is
+    // the August A/B pair, a42qx x 2 the keyed pair (the lease ticket, 2026-12-29).
+    [["a42qx,a42qx", "2-up: a42qx x 2 (keyed pair)"], ["a42q,a42k", "2-up: a42q + a42k (the array A/B)"]].forEach(([v, t]) => {
+      const o = document.createElement("option"); o.value = v; o.textContent = t; $("b_dring").appendChild(o);
+    });
+    $("b_dring").value = q.get("dring") || synthCode || "a42q";
+  }
   if (q.get("prof")) $("b_prof").value = q.get("prof");
   if (q.get("loop")) $("b_loop").value = q.get("loop");
   if (q.get("msg") != null) $("b_msg").value = q.get("msg");

@@ -1,6 +1,6 @@
 {
  "version": 1,
- "note": "The capture queue \u2014 the agent's tickets for the recording kitchen. Declarative: orders.html derives completion from the posted harvest logs; nothing is checked off by hand. Authored by Pharos; committed because the experiment plan is provenance. Phase C (2026-09-03): the continuous receiver's field referees \u2014 the handheld range take under the streams and the first live take. The third referee, a second false-solve, cannot be ordered: it is whatever the field produces next. 2026-12-28: the September tickets (arrayab-close-1, arrayab-close-2-swap, arrayab-range, stream-handheld-range, live-first-take) retired to docs/attic.md \u2014 three satisfied, two written for retired codes; a ticket now carries a shot and a checklist and runs from the bench. 2026-12-29: the knife-edge ticket re-runs the settle shot on the fixed GPU sampler with the parity oracle beside it; a ticket\u2019s capture may carry `gpuverify`, and `needs_page_after` may name a date per page ({receiver, plate}).",
+ "note": "The capture queue \u2014 the agent's tickets for the recording kitchen. Declarative: orders.html derives completion from the posted harvest logs; nothing is checked off by hand. Authored by Pharos; committed because the experiment plan is provenance. Phase C (2026-09-03): the continuous receiver's field referees \u2014 the handheld range take under the streams and the first live take. The third referee, a second false-solve, cannot be ordered: it is whatever the field produces next. 2026-12-28: the September tickets (arrayab-close-1, arrayab-close-2-swap, arrayab-range, stream-handheld-range, live-first-take) retired to docs/attic.md \u2014 three satisfied, two written for retired codes; a ticket now carries a shot and a checklist and runs from the bench. 2026-12-29: the knife-edge ticket re-runs the settle shot on the fixed GPU sampler with the parity oracle beside it; a ticket\u2019s capture may carry `gpuverify`, and `needs_page_after` may name a date per page ({receiver, plate}). 2026-12-29 evening: two tickets for promises the bench can settle \u2014 the lease's coasting and grace on photons (a 2-up of keyed plates, each tile covered in turn), and the fine rings at six frames per symbol at 20 fps against the settle shot's rows; the bench's plate select gained the 2-up pairs for it.",
  "orders": [
   {
    "id": "settle-20fps-a6700",
@@ -83,6 +83,95 @@
    ],
    "needs_page_after": {
     "receiver": "2026-12-29T16:59:00Z",
+    "plate": "2026-12-29T03:30:00Z"
+   }
+  },
+  {
+   "id": "lease-coasting-2up-a6700",
+   "title": "The lease on photons: a 2-up of keyed plates at 20 fps, each tile covered in turn \u2014 coasting, grace and the rebind",
+   "why": "The lease's hold matrix (bound; coasting on data locks alone; grace when nothing locks; clipped when grace expires; a rebind on the next matching seal) has run only on the synthetic twin and in single-plate field clips; the occlusion and two-emitter takes planned on 2026-08-26 were never filmed, and the bench has since made a two-tile capture routine. Two keyed tiles, a42qx twice: the validator refuses a keyed tile beside an unkeyed one, since an array shares one plate. 20 fps, the look record on. From the second minute cover one tile fully for about fifteen seconds and uncover it; a minute later, the other. Want: in the beacon column each tile's context holds through its own occlusion as coasting (data locks only) and enters grace when nothing locks, and after the uncovering it rebinds on its next seal without disturbing the other tile's context; the payload completes for both tiles in every trial. Two trials; until Stop is welcome.",
+   "twin": false,
+   "count": 2,
+   "bench": true,
+   "match": {},
+   "shot": {
+    "plate": {
+     "dring": "a42qx,a42qx",
+     "prof": "v3",
+     "tiling": "2",
+     "quad": true,
+     "overlay": {
+      "frame_rate_hz": 20
+     },
+     "surround": "#000000"
+    },
+    "camera": {
+     "dev": "ILCE-6700",
+     "res": "1920x1080",
+     "capfps": 60,
+     "body": "M mode \u00b7 1/250 s \u00b7 AF off \u00b7 AE locked (set on the body)"
+    },
+    "capture": {
+     "diag": true,
+     "cap": 300,
+     "trials": 0,
+     "loop": 180
+    }
+   },
+   "checklist": [
+    "Body: M mode, shutter 1/250 s, AF off, AE locked; ISO as it meters",
+    "The plate window fullscreen on the main panel (two tiles side by side); this window on the second display or beside it, visible for the whole run",
+    "The camera framed on the pair so that both tiles register: the beacon column shows two contexts before the first cover",
+    "From the second minute: cover the left tile fully for about 15 s, then uncover it; a minute later cover the right tile the same way",
+    "Both pages hard-refreshed (Ctrl+F5) since the 2-up option landed (the page checks below show both build dates)"
+   ],
+   "needs_page_after": {
+    "receiver": "2026-12-30T01:38:21Z",
+    "plate": "2026-12-29T03:30:00Z"
+   }
+  },
+  {
+   "id": "fine-rings-f6-20fps-a6700",
+   "title": "The fine rings at six frames per symbol, at 20 fps: time per symbol as the limiter on the two 16-step rings, against the settle shot's rows",
+   "why": "On 2026-12-24 the two 16-step rings banked droplets at about half the base ring's rate at 28 to 36 dB, and an overlay slowing their symbols from four frames to six was approved to test time per symbol as the limiter. It was proven on the synthetic twin, attempted once on photons before the detector was fixed, lost to registration, and never read against its baseline; the frame clock and 20 fps then took completion to every trial without a plate change, so the question went unanswered rather than answered. This is the settle shot with the overlay added, so the settle ticket's rows are the baseline. Want, per ring: banked droplets per window and the window the ring completes in, against the baseline's; and the time to payload (the fine rings' droplets last 36 frames instead of 24, so a longer payload time at the same completion says the symbol was never the limiter, and a shorter one says it was). Three trials.",
+   "twin": false,
+   "count": 3,
+   "bench": true,
+   "match": {},
+   "shot": {
+    "plate": {
+     "dring": "a42qx",
+     "prof": "v3",
+     "tiling": "1",
+     "quad": true,
+     "overlay": {
+      "frame_rate_hz": 20,
+      "annuli.2.rotation.frames_per_symbol": 6,
+      "annuli.3.rotation.frames_per_symbol": 6
+     },
+     "surround": "#000000"
+    },
+    "camera": {
+     "dev": "ILCE-6700",
+     "res": "1920x1080",
+     "capfps": 60,
+     "body": "M mode \u00b7 1/250 s \u00b7 AF off \u00b7 AE locked (set on the body)"
+    },
+    "capture": {
+     "diag": true,
+     "cap": 240,
+     "trials": 0,
+     "loop": 180
+    }
+   },
+   "checklist": [
+    "Body: M mode, shutter 1/250 s, AF off, AE locked; ISO as it meters",
+    "Camera on the tripod, the plate centred; the sight shows the fiducial at 125\u2013159 px, grade A",
+    "The plate's HUD shows the overlay applied (rings 2 and 3 at six frames per symbol) and 20 fps",
+    "Both pages reloaded since the last pull; the plate window at 850 px and not zoomed; this window visible beside it for the whole run"
+   ],
+   "needs_page_after": {
+    "receiver": "2026-12-30T01:38:21Z",
     "plate": "2026-12-29T03:30:00Z"
    }
   }
