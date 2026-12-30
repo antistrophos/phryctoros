@@ -87,6 +87,52 @@
    }
   },
   {
+   "id": "beat-in-runs-20fps-a6700",
+   "title": "The beat in runs on photons: a42qx at 20 fps with the plate in Chrome — does the carried beat survive the stalls?",
+   "why": "In bench-20261230185103 (40 trials, the plate in Chrome, 110 plate stalls in thirteen minutes, 59 of them nine refreshes or longer) the look triage's carried beat held for two or three windows of every trial and then its clean-pick rate bounced between 13 and 98 % (median 67.6 %, 12.8 % of picks on straddlers): a pacer that never skips moves the display's frame grid by a whole refresh at every stall, and a single-phase fit absorbed each step as a period tilted by a tenth of a millisecond, which is a third of a hold by the end of the next window. Since 153b9d5 the beat is fitted in runs — one lattice shifted by whole refreshes at the break points a chain walk finds — and the carried beat is the trial's median period with the last run's phase; the labels' own changes get the same fit beside the clock's. This ticket is that fit's first run on camera frames, with the same plate, optics and browser as the 40-trial run so its rows read against those. Shadow mode still steers nothing, so t_payload and the beacon's sealing window should match that run's. What to read in each row's triage: prior_err_ms — the carried phase against each window's first change, median and 90th percentile (the twin gives 0.2 ms; want the median under 3 ms, and the 90th percentile says what a stall inside the window's overlap costs); jumps and broke_windows against the row's plate stalls (a hold of 7, 8, 10 or 11 refreshes is a jump of a refresh, a hold of 9 is none — want the jumps to track the stalls that are not multiples of three); agree_self_pct, the ceiling with every jump known, against agree_cand_pct, the gate (want the ceiling near 100 and the gate within a few points of it; the gate's 95 % is the bar before steer mode); labels_locked and labels_vs_self_ms — whether the labels' own changes carry the phase, which steer mode needs before the sampler (want a lock on most windows and a median under 3 ms); straddle_u — where the straddlers sit in the hold (the twin says 0.99; the pick assumes the clean band's centre at 0.65, and this number sets it). The parity oracle is off this time: its question is answered (found_diff 0 over eleven million rays in that run). Twelve trials; until Stop is welcome. The plate-in-Edge ticket is this run's control — the same rows with almost no stalls should show jumps near zero and prior_err_ms at the twin's level.",
+   "twin": false,
+   "count": 12,
+   "bench": true,
+   "match": {},
+   "shot": {
+    "plate": {
+     "dring": "a42qx",
+     "prof": "v3",
+     "tiling": "1",
+     "quad": true,
+     "overlay": {
+      "frame_rate_hz": 20
+     },
+     "surround": "#000000"
+    },
+    "camera": {
+     "dev": "ILCE-6700",
+     "res": "1920x1080",
+     "capfps": 60,
+     "body": "M mode · 1/250 s · AF off · AE locked (set on the body)"
+    },
+    "capture": {
+     "diag": true,
+     "gpuverify": false,
+     "cap": 240,
+     "trials": 0,
+     "loop": 180
+    }
+   },
+   "checklist": [
+    "The bench page hard-refreshed (Ctrl+F5) since the beat-in-runs commit of 2026-12-30 13:46 MST — the page check below shows its build date; the plate page is unchanged since the knife-edge fix",
+    "The plate in Chrome, as in the 40-trial run: Open plate window at 850 px, surround black, dragged clear of the camera's view, clicked once; its HUD reads hold 3",
+    "Body: M mode, shutter 1/250 s, AF off, AE locked; the aperture at the lower f-number the plate-in-Edge run favoured, unchanged for the whole run; ISO as it meters",
+    "Camera on the tripod, the plate centred; the sight shows the fiducial at 125–159 px, grade A",
+    "Capture: diag on, the parity oracle off; twelve trials or until Stop",
+    "Nothing else on the GPU during the run; a stall-heavy stretch you caused (a window dragged, a tab opened) goes in the chat with its trial number"
+   ],
+   "needs_page_after": {
+    "receiver": "2026-12-30T20:46:00Z",
+    "plate": "2026-12-29T03:30:00Z"
+   }
+  },
+  {
    "id": "plate-in-edge-20fps-a6700",
    "title": "The plate in another browser: a42qx at 20 fps emitted from Edge while Chrome receives — does the receiver's GPU job still stall it?",
    "why": "Since the knife-edge fix (eca169f) the receiver's per-window GPU sampler job runs about 178 ms (77 before it) and reads back synchronously. In bench-20261230032111 the plate window held one frame 9+ refreshes once per receiver window (251 such holds in 18 trials, against 2 in the 49 trials of bench-20261229071323); the pacer never skips an index, so the emission fell 26–63 frames behind the wall clock per trial; the receiver's wall-clock frame axis reset the phase every 2–4 windows by 5–9 frames; the bank sealed in 9 trials of 18, at windows 11–17, where the baseline sealed 47 of 49 at a median of 8. This ticket moves the plate to a second browser — Edge, the same engine with a GPU process of its own — on the same GPU. If the long holds, the lag and the resets vanish, the choke is Chrome's GPU process and the receive-side fix (a chunked sampler job with an asynchronous readback) is sufficient; if they persist at one per window, the GPU itself is held by the 178 ms dispatch and only a shorter job or a second device escapes it. Everything else as in the knife-edge run: the oracle on, diag on, 1/250 s, the aperture as that run's last trials left it and unchanged throughout. Five Edge trials, then two or three with the plate back in Chrome as the control, same optics. What to read: each row's phase resets, the bank's sealing window, gaps and waits; and at the end the Edge plate's own pacer receipt — pacer.health() in the Edge plate's console — pasted into the chat. The plate column of these rows is the Chrome plate window's last heartbeat before it was closed, not the Edge plate's: ignore it. The Edge plate is armed from its console through the page's own bench arm (the intake this bench uses): ocBenchArm({type:\"arm\", id:\"edge\", settings:\"oc1 prof=v3 payload=1 tiling=1 quad=1 qrp=0 dring=a42qx loop=180 freeze=0 capfps=60\", msg:\"PHRYCTOROS CARRIES THE STORE\", overlay:{frame_rate_hz:20}, plate_px:850, surround:\"#000000\"}) — Edge's console wants the words allow pasting typed first; close DevTools before the run.",
