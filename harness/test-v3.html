@@ -988,8 +988,15 @@ async function main() {
     const want = "dup,dup,new,dup,dup,new,dup,dup,straddle,new,dup,dup";
     record("T40d labels: duplicates read as duplicates, the frame steps as new, and the one exposure blended across a change as a straddle — thresholds from the window's own distribution",
       lab.labels.slice(1).join(",") === want, lab.labels.join(",") + "  floor " + lab.floor.toFixed(2) + " step " + lab.step.toFixed(2) + "  want " + want);
-    record("T40e labels: the floor (the duplicates' noise) sits well under the step (a frame change), so a straddle has room between them",
-      lab.floor > 0 && lab.step > 4 * lab.floor, "floor " + lab.floor.toFixed(2) + " step " + lab.step.toFixed(2) + " ratio " + (lab.step / lab.floor).toFixed(1));
+    record("T40e labels: the floor (the duplicates' noise) sits well under the step (a frame change), and the threshold for a difference sits just above the floor",
+      lab.floor > 0 && lab.step > 4 * lab.floor && lab.hi > lab.floor && lab.hi < 0.5 * lab.step, "floor " + lab.floor.toFixed(2) + " hi " + lab.hi.toFixed(2) + " step " + lab.step.toFixed(2) + " ratio " + (lab.step / lab.floor).toFixed(1));
+    // a partial frame need not be an even blend: a quarter of the step then three quarters — a look that differs from both its neighbours is a straddle whatever the mix
+    const blendW = (X, Y, w) => { const d = new Uint8Array(W * Hh); for (let i = 0; i < d.length; i++) d[i] = Math.round(X.data[i] * (1 - w) + Y.data[i] * w); return { w: W, h: Hh, data: d, norm: 255 }; };
+    const seq2 = A.concat(B, [blendW(B[2], C[0], 0.25)], C, [blendW(C[2], D[0], 0.75)], D).map(img => ({ img }));
+    const lab2 = TR.triageLabels(seq2, new Int32Array(mask));
+    const want2 = "dup,dup,new,dup,dup,straddle,new,dup,dup,straddle,new,dup,dup";
+    record("T40i labels: a quarter blend and a three-quarter blend both read as straddles (each differs from both its neighbours), and the clean look after each as new",
+      lab2.labels.slice(1).join(",") === want2, lab2.labels.join(",") + "  hi " + lab2.hi.toFixed(2) + "  want " + want2);
   }
 }
 

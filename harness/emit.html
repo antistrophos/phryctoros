@@ -162,12 +162,28 @@ let drawn = 0, fpsWindow = [], ticker = null;
    callbacks stop (a hidden or throttled window). The emission runs one
    refresh behind the wall clock per missed vsync — the receiver reads
    frames, not time. The health receipt carries the frames by refreshes on
-   screen, so a short frame is visible at the source. */
+   screen, so a short frame is visible at the source.
+   THE LATTICE (2026-12-30). On the knife-edge and beat-in-runs benches the
+   plate in Chrome stalled ten to fifteen times a trial, and with every index
+   kept the emission ran a refresh late per missed vsync: the display's frame
+   grid moved by a refresh at every stall, the receiver's carried beat missed
+   the next window by a third of a hold, and its time axis reset the phase
+   every few windows. Now the pacer counts the refreshes that passed without
+   a callback and the index follows the refresh count: after a stall the
+   frames whose refreshes passed are SKIPPED, the next frame waits for a slot
+   boundary so none is short, and the grid keeps its phase on the panel's
+   refreshes. The receiver tolerates a skipped index (an erasure to the
+   fountain, a gap to the clock); it could not tolerate a moving grid.
+   ?pace=hold restores the old behaviour for comparison; the receipt carries
+   pace and skipped_frames. */
 const pacer = {
   cb: 0, f: -1, held: 0, hold: 2, hz: 60, lastCb: 0, frameT0: 0, ivals: [], spans: {}, stalls: 0, short: 0, lagF: 0, t0: 0,
+  v: 0, skipped: 0, mode: "lattice",   // the refresh count since the first frame (missed vsyncs included), the indices skipped to keep the grid, and the mode
   reset(fps) {
     this.cb = 0; this.f = -1; this.held = 0; this.hz = 60; this.hold = Math.max(1, Math.round(this.hz / fps));
     this.lastCb = 0; this.frameT0 = 0; this.ivals = []; this.spans = {}; this.stalls = 0; this.short = 0; this.lagF = 0;
+    this.v = 0; this.skipped = 0;
+    this.mode = new URLSearchParams(location.search).get("pace") === "hold" ? "hold" : "lattice";
     this.t0 = performance.now();
   },
   // one vsync callback at `now`: true when a new frame goes up on it
@@ -176,35 +192,47 @@ const pacer = {
     // load or a visibility change can carry a stale timestamp): counting both put a frame
     // up for a single refresh — the selftest's one short frame of 2026-12-28
     if (this.lastCb && now - this.lastCb < 0.4 * 1000 / this.hz) return false;
+    let missed = 0;
     if (this.lastCb) {
       const dt = now - this.lastCb;
       if (dt > 0) {
         this.ivals.push(dt); if (this.ivals.length > 120) this.ivals.shift();
         if (this.ivals.length >= 20) { const s = this.ivals.slice().sort((a, b) => a - b); this.hz = 1000 / s[s.length >> 1]; }
         if (dt > 1.5 * 1000 / this.hz) this.stalls++;          // a vsync the browser missed
+        missed = Math.max(0, Math.round(dt * this.hz / 1000) - 1);   // the refreshes that passed without a callback
       }
     }
     this.lastCb = now; this.cb++;
     this.hold = Math.max(1, Math.round(this.hz / fps));
     this.lagF = Math.floor((now - this.t0) / 1000 * fps) - Math.max(0, this.f);
-    if (this.f < 0) { this.f = 0; this.held = 1; this.frameT0 = now; return true; }
-    this.held++;
-    if (this.held <= this.hold) return false;                  // the frame on screen keeps its hold
+    if (this.f < 0) { this.f = 0; this.held = 1; this.frameT0 = now; this.v = 0; return true; }
+    this.v += 1 + missed;
+    this.held += 1 + missed;
+    let fNext;
+    if (this.mode === "lattice") {
+      fNext = Math.floor(this.v / this.hold);                  // the frame whose slot this refresh is in
+      if (fNext <= this.f) return false;                       // the frame on screen keeps its slot
+      if (this.v % this.hold !== 0) return false;              // a stall ended inside a slot: the frame on screen stays to the slot's end, so no frame is short
+    } else {
+      if (this.held <= this.hold) return false;                // the frame on screen keeps its hold
+      fNext = this.f + 1;
+    }
     const spanR = Math.round((now - this.frameT0) * this.hz / 1000);   // refreshes the outgoing frame was on screen
     if (spanR < this.hold) this.short++;
     const key = spanR >= 9 ? "9+" : String(Math.max(0, spanR));
     this.spans[key] = (this.spans[key] || 0) + 1;
-    this.f++; this.held = 1; this.frameT0 = now;
+    this.skipped += Math.max(0, fNext - this.f - 1);
+    this.f = fNext; this.held = 1; this.frameT0 = now;
     return true;
   },
   health() {
     const long = Object.keys(this.spans).reduce((s, k) => s + (k === "9+" || +k > this.hold ? this.spans[k] : 0), 0);
     return { vsync_hz: +this.hz.toFixed(1), hold: this.hold, frames_by_span: this.spans, stalls: this.stalls,
-             short_frames: this.short, long_frames: long, lag_frames: this.lagF };
+             short_frames: this.short, long_frames: long, lag_frames: this.lagF, pace: this.mode, skipped_frames: this.skipped, refreshes: this.v };
   },
   hud() {
     const h = this.health();
-    return "vsync " + h.vsync_hz.toFixed(1) + " Hz · hold " + h.hold + " · long " + h.long_frames + (h.short_frames ? " · SHORT " + h.short_frames : "") + " · lag " + h.lag_frames + " f";
+    return "vsync " + h.vsync_hz.toFixed(1) + " Hz · hold " + h.hold + " · long " + h.long_frames + (h.short_frames ? " · SHORT " + h.short_frames : "") + " · lag " + h.lag_frames + " f" + (h.skipped_frames ? " · skipped " + h.skipped_frames + " f" : "");
   }
 };
 /* The stall banner, painted INTO the canvas so it is visible on the emitting
@@ -1367,10 +1395,26 @@ function ocArmFromSettings(s, msg) {
     // vsync rate over the frame rate, no frame short of its hold.
     await new Promise(r => setTimeout(r, 1500));
     const ph = pacer.health(), nFr = Object.values(ph.frames_by_span).reduce((s, v) => s + v, 0);
-    asserts.push({ name: "the pacer advanced ≥ 20 frames in 1.5 s by counted vsyncs, hold = round(vsync Hz / fps), no frame short of its hold, lag within 3 frames of the wall clock",
-      ok: nFr >= 20 && ph.hold === Math.max(1, Math.round(ph.vsync_hz / profile.frame_rate_hz)) && ph.short_frames === 0 && Math.abs(ph.lag_frames) <= 3, detail: JSON.stringify(ph) });
+    asserts.push({ name: "the pacer advanced ≥ 20 frames in 1.5 s by counted vsyncs, hold = round(vsync Hz / fps), no frame short of its hold, lag within 3 frames of the wall clock, the lattice mode in its receipt",
+      ok: nFr >= 20 && ph.hold === Math.max(1, Math.round(ph.vsync_hz / profile.frame_rate_hz)) && ph.short_frames === 0 && Math.abs(ph.lag_frames) <= 3 && ph.pace === "lattice" && typeof ph.skipped_frames === "number", detail: JSON.stringify(ph) });
     $("stopBtn").onclick();
     asserts.push({ name: "stop ends the emission", ok: running === false });
+    // THE LATTICE PACER (2026-12-30), fed synthetic callbacks while nothing emits: twenty clean refreshes at 60 Hz
+    // and 20 fps, then a stall of nine — the next frame waits for the slot boundary, the frames whose refreshes
+    // passed are skipped and counted, the grid stays on the refresh count, and no frame is short
+    {
+      const P = pacer; P.reset(20); P.mode = "lattice"; const R = 1000 / 60; let t = 1000; const ups = [];
+      for (let i = 0; i <= 20; i++) { if (P.tick(t, 20)) ups.push([i, P.f]); t += R; }   // callbacks at refreshes 0..20: frames at 0, 3, 6, …, 18
+      const fBefore = P.f, vBefore = P.v;
+      t += 8 * R;                                                        // nine refreshes with no callback: the next arrives at refresh 29
+      const upAt29 = P.tick(t, 20), fAt29 = P.f;                         // 29 is inside frame 9's slot: the frame on screen stays
+      t += R; const upAt30 = P.tick(t, 20), fAt30 = P.f;                 // refresh 30 is a slot boundary: frame 10 goes up, 7, 8 and 9 skipped
+      const h = P.health();
+      asserts.push({ name: "the lattice pacer: after a nine-refresh stall the next frame waits for the slot boundary, the frames whose refreshes passed are skipped and counted, the grid keeps its phase on the refresh count, no frame is short",
+        ok: ups.length === 7 && fBefore === 6 && vBefore === 20 && upAt29 === false && fAt29 === 6 && upAt30 === true && fAt30 === 10 && h.skipped_frames === 3 && h.pace === "lattice" && h.frames_by_span["9+"] === 1 && h.short_frames === 0 && h.stalls === 1,
+        detail: JSON.stringify({ ups, fBefore, vBefore, upAt29, fAt29, upAt30, fAt30, h }) });
+      P.reset(profile.frame_rate_hz || 30);
+    }
     arm({ type: "arm", id: "st2", settings, msg: "BENCH SELFTEST", overlay: null, plate_px: 500, surround: "#000000" });
     asserts.push({ name: "a re-arm without an overlay restores the code's own preset", ok: running === true && profile.beacon.amplitudes.join(",") === "0.012,0.018,0.045" && profile.bands[0].lo.fixed === 1 && profile.render.background === 0.62 });
     $("stopBtn").onclick();

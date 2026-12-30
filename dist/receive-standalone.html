@@ -10611,7 +10611,7 @@
      carries the LAST run's phase, and fits the labels' own changes beside the
      clock's — what steer mode could anchor on before the sampler. */
   var triNow = (typeof performance !== "undefined" && performance.now) ? function () { return performance.now(); } : function () { return Date.now(); };
-  var CLEAN_CENTRE = 0.65;   // the default centre of the hold's clean band, in u (0 = the change, 1 = the next); shadow mode's histogram is what replaces it
+  var CLEAN_CENTRE = 0.5;    // the centre of the hold's clean band, in u (0 = the change, 1 = the next): the first bench run with the beat in runs put the straddlers at the change, within 0.15 of a hold either side, in every window — 0.65 was the assumption before it (ruled 0.5, 2026-12-30)
 
   // a phase difference on the period's circle, in (-P/2, P/2]
   function wrapHalf(x, P) { return x - Math.round(x / P) * P; }
@@ -10811,11 +10811,18 @@
   }
   // each look against its predecessor in camera order: the mean absolute
   // difference over the ring band. The window's own distribution sets the
-  // thresholds — the floor from the lowest third (the duplicates, with a
-  // minimum of a tenth of the upper third so bit-identical duplicates do not
-  // zero it), the step from the median of what lies above the floor (the
-  // frame changes); a pair between the two is a straddle when the pair after
-  // it is between too
+  // threshold for "differs": the floor is the median of the lowest third (the
+  // duplicates) and the threshold sits ten of their own spreads above it, at
+  // least 15% of the floor, and at least a tenth of the upper third (so
+  // bit-identical duplicates do not zero it) — a mean over thousands of pixels
+  // is that steady, and a partial frame a few percent updated must count. A
+  // look that differs from BOTH its neighbours is a straddle (a partial
+  // frame); one that differs only from its predecessor is the new frame's
+  // first clean look. The first bench run (2026-12-30) showed why not a band
+  // between floor and step: on real frames the step is only four floors, the
+  // partials pull the step's median down, and the band was empty — the labels
+  // called no straddler the clock had. The step (the median of the news) is
+  // for the receipt
   function triageLabels(looks, mask) {
     var n = looks.length, D = new Float64Array(n); D[0] = NaN;
     for (var i = 1; i < n; i++) {
@@ -10828,21 +10835,21 @@
     var vals = []; for (var v = 1; v < n; v++) if (!isNaN(D[v])) vals.push(D[v]);
     vals.sort(function (x, y) { return x - y; });
     var med = function (arr) { return arr.length ? arr[arr.length >> 1] : NaN; };
-    var floor = med(vals.slice(0, Math.max(1, Math.floor(vals.length / 3))));
+    var lows = vals.slice(0, Math.max(1, Math.floor(vals.length / 3))), floor = med(lows);
+    var devs = lows.map(function (x) { return Math.abs(x - floor); }).sort(function (x, y) { return x - y; }), mad = med(devs);
     var upper = med(vals.slice(Math.floor(vals.length * 2 / 3)));
-    var hi = Math.max(2.5 * floor, isNaN(upper) ? 0 : 0.1 * upper);
-    var above = vals.filter(function (d) { return d >= hi && d > 0; });
-    var step = med(above), lo2 = isNaN(step) ? Infinity : 0.6 * step;
-    var labels = new Array(n), hist = { dup: 0, new: 0, straddle: 0, unknown: 0 };
+    var hi = Math.max(floor + Math.max(10 * mad, 0.15 * floor), isNaN(upper) ? 0 : 0.1 * upper);
+    var labels = new Array(n), hist = { dup: 0, new: 0, straddle: 0, unknown: 0 }, news = [];
     for (var j = 0; j < n; j++) {
-      var d = D[j];
+      var d = D[j], dn = j + 1 < n ? D[j + 1] : NaN;
       if (isNaN(d)) labels[j] = "unknown";
       else if (d < hi) labels[j] = "dup";
-      else if (d >= lo2) labels[j] = "new";
-      else { var dn = j + 1 < n ? D[j + 1] : NaN; labels[j] = (!isNaN(dn) && dn >= hi && dn < lo2) ? "straddle" : "new"; }
+      else labels[j] = (!isNaN(dn) && dn >= hi) ? "straddle" : "new";
+      if (labels[j] === "new") news.push(d);
       hist[labels[j]]++;
     }
-    return { D: D, labels: labels, floor: floor, step: step, hi: hi, hist: hist };
+    news.sort(function (x, y) { return x - y; });
+    return { D: D, labels: labels, floor: floor, mad: mad, step: med(news), hi: hi, hist: hist };
   }
   // the shadow run over one window: { brief, by } — brief rides the result, by (per look) feeds the diag receipt
   function triageShadow(fc, groups, Hs, chans, profile, opts) {
@@ -11871,7 +11878,7 @@ async function harvestDecode(v, geo, file) {
   });
   let curePoses = null;
   let beatPrior = null;   // the look triage's beat carried into the next window (the display's frame grid in camera time): the last locked window's end phase with the trial's period
-  let beatPs = [];        // the locked windows' periods so far (the last eight): the carried period is their median — one window's fit can tilt, the trial's cannot
+  let beatPs = [], beatPsNarrow = [];   // the locked windows' periods so far (the last 24), and those from windows whose overlap was 4 ms or narrower: the carried period is the narrow ones' median — a narrow overlap (the camera's looks swept the hold) pins the period, a wide one lets a step at the window's edge tilt it by a tenth of a millisecond, 14 ms of phase by the end of the next window
   while (true) {
     // THE HARNESS STOP (the bench's trial cap, with teeth): a hook that says
     // stop ends the harvest at the next window boundary. A source that has
@@ -12096,9 +12103,12 @@ async function harvestDecode(v, geo, file) {
       const lockedTri = tris.find(t => t.beat_self && t.beat_self.locked);
       if (lockedTri) {
         const bs = lockedTri.beat_self;
-        beatPs.push(bs.P); if (beatPs.length > 8) beatPs.shift();
-        const Ps = beatPs.slice().sort((a, b) => a - b), Pm = Ps[Ps.length >> 1];
-        beatPrior = { locked: true, P: Pm, P_ms: Math.round(Pm * 1e5) / 100, t0: bs.t0, phi: ((bs.t0 % Pm) + Pm) % Pm, from_w: wrun, n_P: beatPs.length };
+        beatPs.push(bs.P); if (beatPs.length > 24) beatPs.shift();
+        if (bs.width_ms <= 4) { beatPsNarrow.push(bs.P); if (beatPsNarrow.length > 24) beatPsNarrow.shift(); }
+        const pool = beatPsNarrow.length >= 3 ? beatPsNarrow : beatPs;
+        const Ps = pool.slice().sort((a, b) => a - b), Pm = Ps[Ps.length >> 1];
+        beatPrior = { locked: true, P: Pm, P_ms: Math.round(Pm * 1e5) / 100, t0: bs.t0, phi: ((bs.t0 % Pm) + Pm) % Pm, from_w: wrun, n_P: pool.length, P_from: pool === beatPsNarrow ? "narrow" : "all" };
+        tr.prior_next = { P_ms: beatPrior.P_ms, from: beatPrior.P_from, n: beatPrior.n_P };   // what the next window will be judged against
       }
       const bsj = tr.beat_self && tr.beat_self.jumps ? tr.beat_self.jumps : [];
       line += " — <span class='dim'>triage " + tr.mode + (tr.agree_cand_pct != null ? ": pick clean " + tr.agree_cand_pct + "% (= anchor " + tr.agree_anchor_pct + "%" + (tr.beat_source === "prior" && tr.agree_self_pct != null ? ", self " + tr.agree_self_pct + "%" : "") + ") of " + tr.frames_judged + " frames, " + tr.beat_source + " beat" + (typeof tr.prior_err_ms === "number" ? " off " + (tr.prior_err_ms > 0 ? "+" : "") + tr.prior_err_ms + " ms" : "") : tr.beat_source === "none" ? ": no beat lock" + (tr.beat_self && tr.beat_self.why ? " (" + tr.beat_self.why + ")" : "") : "") +
@@ -13624,7 +13634,7 @@ window.ocIntakeReady = (async function () {
       if (T.active) { renderChecklist(); if (B.ticketRun) B.ticketRun.auto = ticketGate().auto; }
       const zoomNote = zoomTrouble(m.zoom);
       if (m.running) plateText("plate: " + m.fps + "/" + m.target_fps + " fps" +
-        (m.vsync_hz != null ? " · vsync " + m.vsync_hz + " Hz · hold " + m.hold + " · long " + m.long_frames + (m.short_frames ? " · SHORT " + m.short_frames : "") + " · lag " + m.lag_frames + " f" : " · skipped " + m.skipped_pct + "%") +
+        (m.vsync_hz != null ? " · vsync " + m.vsync_hz + " Hz · hold " + m.hold + " · long " + m.long_frames + (m.short_frames ? " · SHORT " + m.short_frames : "") + " · lag " + m.lag_frames + " f" + (m.skipped_frames != null ? " · skipped " + m.skipped_frames + " f" : "") : " · skipped " + m.skipped_pct + "%") +
         (m.stalled ? " — STALLED: do not trust this trial" : "") + (zoomNote ? " — " + zoomNote : ""));
       else if (zoomNote) plateText("plate: stopped — " + zoomNote);
     }
@@ -13787,7 +13797,9 @@ window.ocIntakeReady = (async function () {
       frames_judged: twp.reduce((s, t) => s + (t.frames_judged || 0), 0), picks_straddle: twp.reduce((s, t) => s + (t.picks_straddle || 0), 0),
       labels: sumKeys("labels"), confusion: sumKeys("confusion"),
       u_hist: { straddle: sh, clean: sumHist("clean") },
-      P_ms: Ps.length ? med(Ps) : undefined, P_spread_ms: Ps.length ? +(Math.max.apply(null, Ps) - Math.min.apply(null, Ps)).toFixed(2) : undefined, mask_px: tws[0].mask_px,
+      P_ms: Ps.length ? med(Ps) : undefined, P_spread_ms: Ps.length ? +(Math.max.apply(null, Ps) - Math.min.apply(null, Ps)).toFixed(2) : undefined,
+      P_carried: (() => { const l = tws.slice().reverse().find(t => t.prior_next); return l ? l.prior_next : undefined; })(),   // the period the last window handed on, and from which windows
+      mask_px: tws[0].mask_px,
       ms: +tws.reduce((s, t) => s + (t.ms || 0), 0).toFixed(0)
     } : undefined;
     // the beacon by the bank: the seal's window and time, else the indices in
@@ -13824,7 +13836,8 @@ window.ocIntakeReady = (async function () {
       // older than the pacer
       plate: B.lastHud ? { fps: B.lastHud.fps, stalled: B.lastHud.stalled, vsync_hz: B.lastHud.vsync_hz, hold: B.lastHud.hold,
                            frames_by_span: B.lastHud.frames_by_span, stalls: B.lastHud.stalls, short_frames: B.lastHud.short_frames,
-                           long_frames: B.lastHud.long_frames, lag_frames: B.lastHud.lag_frames, skipped_pct: B.lastHud.skipped_pct } : undefined,
+                           long_frames: B.lastHud.long_frames, lag_frames: B.lastHud.lag_frames, skipped_pct: B.lastHud.skipped_pct,
+                           pace: B.lastHud.pace, skipped_frames: B.lastHud.skipped_frames } : undefined,   // the lattice pacer's receipt (emit.html, 2026-12-30): the indices skipped to keep the grid
       text: peel.ok ? peel.text : undefined
     };
   }

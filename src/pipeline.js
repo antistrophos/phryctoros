@@ -1317,7 +1317,7 @@
      carries the LAST run's phase, and fits the labels' own changes beside the
      clock's — what steer mode could anchor on before the sampler. */
   var triNow = (typeof performance !== "undefined" && performance.now) ? function () { return performance.now(); } : function () { return Date.now(); };
-  var CLEAN_CENTRE = 0.65;   // the default centre of the hold's clean band, in u (0 = the change, 1 = the next); shadow mode's histogram is what replaces it
+  var CLEAN_CENTRE = 0.5;    // the centre of the hold's clean band, in u (0 = the change, 1 = the next): the first bench run with the beat in runs put the straddlers at the change, within 0.15 of a hold either side, in every window — 0.65 was the assumption before it (ruled 0.5, 2026-12-30)
 
   // a phase difference on the period's circle, in (-P/2, P/2]
   function wrapHalf(x, P) { return x - Math.round(x / P) * P; }
@@ -1517,11 +1517,18 @@
   }
   // each look against its predecessor in camera order: the mean absolute
   // difference over the ring band. The window's own distribution sets the
-  // thresholds — the floor from the lowest third (the duplicates, with a
-  // minimum of a tenth of the upper third so bit-identical duplicates do not
-  // zero it), the step from the median of what lies above the floor (the
-  // frame changes); a pair between the two is a straddle when the pair after
-  // it is between too
+  // threshold for "differs": the floor is the median of the lowest third (the
+  // duplicates) and the threshold sits ten of their own spreads above it, at
+  // least 15% of the floor, and at least a tenth of the upper third (so
+  // bit-identical duplicates do not zero it) — a mean over thousands of pixels
+  // is that steady, and a partial frame a few percent updated must count. A
+  // look that differs from BOTH its neighbours is a straddle (a partial
+  // frame); one that differs only from its predecessor is the new frame's
+  // first clean look. The first bench run (2026-12-30) showed why not a band
+  // between floor and step: on real frames the step is only four floors, the
+  // partials pull the step's median down, and the band was empty — the labels
+  // called no straddler the clock had. The step (the median of the news) is
+  // for the receipt
   function triageLabels(looks, mask) {
     var n = looks.length, D = new Float64Array(n); D[0] = NaN;
     for (var i = 1; i < n; i++) {
@@ -1534,21 +1541,21 @@
     var vals = []; for (var v = 1; v < n; v++) if (!isNaN(D[v])) vals.push(D[v]);
     vals.sort(function (x, y) { return x - y; });
     var med = function (arr) { return arr.length ? arr[arr.length >> 1] : NaN; };
-    var floor = med(vals.slice(0, Math.max(1, Math.floor(vals.length / 3))));
+    var lows = vals.slice(0, Math.max(1, Math.floor(vals.length / 3))), floor = med(lows);
+    var devs = lows.map(function (x) { return Math.abs(x - floor); }).sort(function (x, y) { return x - y; }), mad = med(devs);
     var upper = med(vals.slice(Math.floor(vals.length * 2 / 3)));
-    var hi = Math.max(2.5 * floor, isNaN(upper) ? 0 : 0.1 * upper);
-    var above = vals.filter(function (d) { return d >= hi && d > 0; });
-    var step = med(above), lo2 = isNaN(step) ? Infinity : 0.6 * step;
-    var labels = new Array(n), hist = { dup: 0, new: 0, straddle: 0, unknown: 0 };
+    var hi = Math.max(floor + Math.max(10 * mad, 0.15 * floor), isNaN(upper) ? 0 : 0.1 * upper);
+    var labels = new Array(n), hist = { dup: 0, new: 0, straddle: 0, unknown: 0 }, news = [];
     for (var j = 0; j < n; j++) {
-      var d = D[j];
+      var d = D[j], dn = j + 1 < n ? D[j + 1] : NaN;
       if (isNaN(d)) labels[j] = "unknown";
       else if (d < hi) labels[j] = "dup";
-      else if (d >= lo2) labels[j] = "new";
-      else { var dn = j + 1 < n ? D[j + 1] : NaN; labels[j] = (!isNaN(dn) && dn >= hi && dn < lo2) ? "straddle" : "new"; }
+      else labels[j] = (!isNaN(dn) && dn >= hi) ? "straddle" : "new";
+      if (labels[j] === "new") news.push(d);
       hist[labels[j]]++;
     }
-    return { D: D, labels: labels, floor: floor, step: step, hi: hi, hist: hist };
+    news.sort(function (x, y) { return x - y; });
+    return { D: D, labels: labels, floor: floor, mad: mad, step: med(news), hi: hi, hist: hist };
   }
   // the shadow run over one window: { brief, by } — brief rides the result, by (per look) feeds the diag receipt
   function triageShadow(fc, groups, Hs, chans, profile, opts) {
