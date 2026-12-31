@@ -667,7 +667,8 @@ async function main() {
     const hexRings = rings5.map((r, ri) => ({ annulus: ri, alignLag: [3, 3, 4, 6, 6][ri], alignOffset: 0, droplets: r.droplets.map(d => ({ c: d.c, hex: HVh.bytesToHex(d.bytes) })) }));
     const obsOf = (id, locked, withDroplets) => ({ emitters: [{ center: [120, 120], fiducialWidthPx: 100, tile: 0, identity: id,
       annuli: withDroplets ? hexRings : [{ annulus: 3, alignLag: locked ? 7 : undefined, alignOffset: locked ? 0 : undefined, droplets: [] }] }] });
-    const I = (K, pc, sess) => ({ K, pcrc: pc, session16: sess, n: { A: K == null ? 0 : 1, content: pc == null ? 0 : 1, session: sess == null ? 0 : 1 }, outvoted: { A: 0, content: 0, session: 0 } });
+    const I = (K, pc, sess, rings) => ({ K, pcrc: pc, session16: sess, n: { A: K == null ? 0 : 1, content: pc == null ? 0 : 1, session: sess == null ? 0 : 1 },
+      rings: Object.assign({ A: K == null ? 0 : 1, content: pc == null ? 0 : 1, session: sess == null ? 0 : 1 }, rings || {}), outvoted: { A: 0, content: 0, session: 0 } });
     const step = (w, id, locked, withDroplets) => HVh.leaseObserve(st, lease, obsOf(id, locked !== false, withDroplets), p5, w);
     step(1, I(enc5.K, pcrc, 0x5AA5));                 // one window: seen, nothing sealed
     const noSeal1 = Object.keys(st.contexts).length === 0;
@@ -700,6 +701,26 @@ async function main() {
     const sG = st.contexts[tag3].state;
     const o13 = step(13, I(enc5.K, pcrc2, 0x0BAD));
     const okC5 = sG === "grace" && st.contexts[tag3].state === "bound" && o13.events.some(e => e.ev === "id-confirm") && o13.events.some(e => e.ev === "adopt");
+    // three lockless windows clip the context; the operator rung banks droplets while nothing is live; one complete sighting
+    // of the known tag REBINDS and the rebind adopts the operator ledger as a bind does (the a5aa bench's capped trials)
+    step(14, null, false); step(15, null, false); step(16, null, false);
+    const sClip = st.contexts[tag3].state;
+    step(17, null, true, true);
+    const opHad = st.ledgers.operator ? HVh.counts(st.ledgers.operator).droplets : 0;
+    const o18 = step(18, I(enc5.K, pcrc2, 0x0BAD));
+    const key3 = st.contexts[tag3].contentKey;
+    const okC6 = sClip === "clipped" && opHad > 0 && o18.events.some(e => e.ev === "rebind") && o18.events.some(e => e.ev === "operator-merge" && e.key === key3) &&
+                 !st.ledgers.operator && st.contexts[tag3].state === "bound" && HVh.counts(st.ledgers[key3]).droplets === opHad;
+    // two rings reading a component in one window confirm it as two windows do: a window with every kind on two rings
+    // seals at once; a kind read on one ring waits for its second window
+    const stB = HVh.createStore(p5), lsB = HVh.leaseCreate({ operator: true });
+    const stepB = (w, id) => HVh.leaseObserve(stB, lsB, obsOf(id, true), p5, w);
+    const b1 = stepB(1, I(enc5.K, pcrc, 0x5AA5, { A: 2, content: 2, session: 1 }));
+    const b2 = stepB(2, I(null, null, 0x5AA5));
+    const stC = HVh.createStore(p5), lsC = HVh.leaseCreate({ operator: true });
+    const c1 = HVh.leaseObserve(stC, lsC, obsOf(I(enc5.K, pcrc, 0x5AA5, { A: 2, content: 3, session: 2 }), true), p5, 1);
+    const sealed = o => o.events.some(e => e.ev === "bank-seal");
+    const okC7 = !sealed(b1) && sealed(b2) && b1.events.some(e => e.ev === "id-bank" && e.have === 5) && sealed(c1) && Object.keys(stC.contexts)[0] === tagWant;
     // (d) the validator
     const vX = OC.profile.validate(pX);
     const pBad = JSON.parse(JSON.stringify(p5)); pBad.beacon = JSON.parse(JSON.stringify(pX.beacon));
@@ -730,9 +751,9 @@ async function main() {
                    em5.identity.K === em5.payload.K && em5.identity.pcrc != null && em5.frameClock && em5.frameClock.identity === "one look per index" &&
                    !(em5.annuli || []).some(a => a && a.beacon) &&
                    em5.annuli.length === 5 && em5.annuli[4] && em5.annuli[4].alignLag != null && em5.annuli[4].dropletsPassed > 0);   // the fifth ring locks and yields droplets
-    record("T22hb the beacon as a construct (a5aa): header B rides the data rings four slots after every header A — the wire's CRC16 and the 16-bit session alternating down the carousel and staggered across rings by seed parity, each B droplet's CRC8 twisted by its kind, so an a42qx receiver drops the B slots and an a5aa receiver drops a42qx's data at them (no false identity either way); the peel skips the B slots; the identity bank seals when every component is read in two windows and the store's peel validates by the content key's CRC16 over the frame's own length; one sighting confirms a known tag, a content switch and a session switch each split, nothing locking drops to grace and one complete sighting rebinds through a provisional; the validator takes a5aa with its fifth ring a4 at band A's inner edge (dqpsk M=4, two frames a symbol, 1.5 Hz, the a-inner class 0.075 priced by the quiet floor and ×1.1 refused), refuses a beacon beside header B or a plate without a clock ring, and a42qx applied after a5aa restores the beacon and the four-ring plate; the rendered a5aa plate decodes with no beacon row, five rings locked, the identity read and the payload byte-for-byte",
-      okA1 && okA2 && okA3 && okB && okC1 && okC2 && okC3 && okC4 && okC5 && okD && okE,
-      "(a) " + okA1 + "/" + okA2 + "/" + okA3 + " [" + c55.length + "/" + L3 + " B " + bSlots.length + "] · (b) " + okB + " · (c) " + [okC1, okC2, okC3, okC4, okC5].map(x => x ? 1 : 0).join("") +
+    record("T22hb the beacon as a construct (a5aa): header B rides the data rings four slots after every header A — the wire's CRC16 and the 16-bit session alternating down the carousel and staggered across rings by seed parity, each B droplet's CRC8 twisted by its kind, so an a42qx receiver drops the B slots and an a5aa receiver drops a42qx's data at them (no false identity either way); the peel skips the B slots; the identity bank seals when every component is read in two windows and the store's peel validates by the content key's CRC16 over the frame's own length; one sighting confirms a known tag, a content switch and a session switch each split, nothing locking drops to grace and one complete sighting rebinds through a provisional, a clipped context rebinds and the rebind adopts the operator ledger the rung banked meanwhile, and two rings reading a component in one window confirm it as two windows do; the validator takes a5aa with its fifth ring a4 at band A's inner edge (dqpsk M=4, two frames a symbol, 1.5 Hz, the a-inner class 0.075 priced by the quiet floor and ×1.1 refused), refuses a beacon beside header B or a plate without a clock ring, and a42qx applied after a5aa restores the beacon and the four-ring plate; the rendered a5aa plate decodes with no beacon row, five rings locked, the identity read and the payload byte-for-byte",
+      okA1 && okA2 && okA3 && okB && okC1 && okC2 && okC3 && okC4 && okC5 && okC6 && okC7 && okD && okE,
+      "(a) " + okA1 + "/" + okA2 + "/" + okA3 + " [" + c55.length + "/" + L3 + " B " + bSlots.length + "] · (b) " + okB + " · (c) " + [okC1, okC2, okC3, okC4, okC5, okC6, okC7].map(x => x ? 1 : 0).join("") + " clip " + sClip + " op " + opHad +
       " tags " + [tag1, tag2, tag3].join(",") + " key " + key1 + " states " + [s4, s5, s6, sG].join("/") + (peelS ? " peel " + peelS.ok + "/" + peelS.validatedBy : "") +
       " · (d) " + okD + (vBad.errors[0] ? " [" + vBad.errors[0].slice(0, 70) + "]" : "") + (v5.errors[0] ? " [a5aa: " + v5.errors[0].slice(0, 70) + "]" : "") +
       " · (e) " + okE + (em5 ? " rings " + em5.annuli.length + " a4 lag " + (em5.annuli[4] && em5.annuli[4].alignLag) + " droplets " + (em5.annuli[4] && em5.annuli[4].dropletsPassed) + " id " + JSON.stringify(em5.identity) + " clock " + JSON.stringify(em5.frameClock) + " payload " + (em5.payload && em5.payload.ok) : " " + (r5.error || "no emitter")));

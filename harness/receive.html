@@ -727,7 +727,11 @@ async function harvestDecode(v, geo, file) {
   const peelAll = () => {
     const ladder = OC.track.coalitionLadder(track);
     const out = { list: [], allOk: true, any: false, best: null };
+    // the operator rung is retired while an announced context lives: an operator ledger holding nothing is not a ledger
+    // the exit waits for (the lease drops it at a bind or rebind now; this stands behind that)
+    const liveCtx = Object.keys(st.contexts).some(t => st.contexts[t].state !== "clipped");
     for (const key in st.ledgers) {
+      if (key === "operator" && liveCtx && HV.counts(st.ledgers[key]).droplets === 0) continue;
       const p = HV.tryPeelStore(st, lease, key, profile, ladder ? { coalitions: ladder } : undefined);
       out.list.push({ key, p });
       if (p.ok === true) { out.any = true; if (!out.best) out.best = { key, p }; }

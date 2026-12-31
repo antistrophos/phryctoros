@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- single-file build 2026-12-30 — regenerate with build_standalone.py -->
+<!-- single-file build 2026-12-31 — regenerate with build_standalone.py -->
 
 <html lang="en">
 <head>
@@ -6948,9 +6948,11 @@
   /* A window's identity sightings per emitter (a5aa): the majority of each
      header kind over every ring's verified droplets — A (K; the magic byte
      checked by parseHeader), B-content (the wire's CRC16), B-session (the
-     emission's 16-bit session). A tie is no majority. The lease carries these
-     across windows (harvest.js, the identity bank); the peel never reads
-     them. null for a profile without header B. */
+     emission's 16-bit session). A tie is no majority. `rings` counts the
+     DISTINCT RINGS that carried each majority: two rings reading the same
+     value in one window are two independent droplets, and the lease counts
+     them as it counts two windows (harvest.js, the identity bank). The peel
+     never reads any of this. null for a profile without header B. */
   function identityOf(perRing, profile) {
     var g = geom(profile);
     if (!g.headerB) return null;
@@ -6964,17 +6966,22 @@
         if (kb) { var hb = parseHeaderB(d.bytes, kb); if (hb) { kind = kb; key = kb === "content" ? hb.pcrc : hb.session16; } }
         else if (isHeaderSlot(d.c, g)) { var ha = parseHeader(d.bytes, g); if (ha) { kind = "A"; key = ha.K; } }
         if (kind === null) continue;
-        tally[kind][key] = (tally[kind][key] || 0) + 1; n[kind]++;
+        var slot = tally[kind][key] || (tally[kind][key] = { n: 0, rings: {} });
+        slot.n++; slot.rings[r] = 1; n[kind]++;
       }
     }
     var maj = function (t) {
-      var best = null, bn = 0, tie = false;
-      for (var k in t) { if (t[k] > bn) { bn = t[k]; best = +k; tie = false; } else if (t[k] === bn) tie = true; }
-      return best === null || tie ? null : { v: best, n: bn };
+      var best = null, bn = 0, tie = false, br = 0;
+      for (var k in t) {
+        if (t[k].n > bn) { bn = t[k].n; best = +k; tie = false; br = Object.keys(t[k].rings).length; }
+        else if (t[k].n === bn) tie = true;
+      }
+      return best === null || tie ? null : { v: best, n: bn, rings: br };
     };
     var A = maj(tally.A), C = maj(tally.content), S = maj(tally.session);
     return { K: A ? A.v : null, pcrc: C ? C.v : null, session16: S ? S.v : null,
              n: { A: n.A, content: n.content, session: n.session },
+             rings: { A: A ? A.rings : 0, content: C ? C.rings : 0, session: S ? S.rings : 0 },
              outvoted: { A: A ? n.A - A.n : 0, content: C ? n.content - C.n : 0, session: S ? n.session - S.n : 0 } };
   }
 
@@ -7703,6 +7710,26 @@
     });
 
     // ——— route seals: create/refresh contexts ———
+    // The operator ledger predates a seal: by declaration it is this very
+    // emission, so its droplets adopt into the announced content ledger
+    // (first-seen kept, conflicts surfaced — and the peel's own validation
+    // stands behind the merge as everywhere else). A REBIND adopts it too
+    // (2026-12-31): after a clip the operator rung banks again, and a rebind
+    // that left that ledger standing held the harvest's early exit open with
+    // a ledger that could never peel (the a5aa bench, trials 28 and 70: a
+    // stall storm, two lockless windows, grace, clip, rebind). An operator
+    // ledger holding nothing is dropped the same way — the rung is retired
+    // while an announced context lives.
+    var adoptOperator = function (ctx2, tag2) {
+      var opL = lease.operatorKey && store.ledgers[lease.operatorKey];
+      if (!opL) return;
+      if (counts(opL).droplets > 0) {
+        if (!store.ledgers[ctx2.contentKey]) { store.ledgers[ctx2.contentKey] = bareLedger(store); store.ledgers[ctx2.contentKey].fields = ctx2.fields; }
+        var mg = mergeLedger(store.ledgers[ctx2.contentKey], opL);
+        events.push({ ev: "operator-merge", tag: tag2, key: ctx2.contentKey, moved: mg.moved, conflicts: mg.conflicts });
+      }
+      delete store.ledgers[lease.operatorKey];
+    };
     var routeSeal = function (o) {
       var tag = o.sealedTag;
       var ctx = store.contexts[tag];
@@ -7719,20 +7746,11 @@
           events.push({ ev: "ledger", key: ctx.contentKey });
         }
         events.push({ ev: "bind", tag: tag, session: o.fields.session32, key: ctx.contentKey, index: o.index });
-        // The operator ledger predates this seal: by declaration it is this
-        // very emission, so its droplets adopt into the announced content
-        // ledger (first-seen kept, conflicts surfaced — and the peel's own
-        // validation stands behind the merge as everywhere else).
-        if (lease.operatorKey && store.ledgers[lease.operatorKey] &&
-            counts(store.ledgers[lease.operatorKey]).droplets > 0) {
-          var mg = mergeLedger(store.ledgers[ctx.contentKey], store.ledgers[lease.operatorKey]);
-          delete store.ledgers[lease.operatorKey];
-          events.push({ ev: "operator-merge", tag: tag, key: ctx.contentKey,
-                        moved: mg.moved, conflicts: mg.conflicts });
-        }
+        adoptOperator(ctx, tag);
       } else if (ctx.state === "clipped") {
         ctx.state = "grace"; // the matrix below re-binds on this window's tag
         events.push({ ev: "rebind", tag: tag });
+        adoptOperator(ctx, tag);   // the rung banked while nothing was live; the rebind takes it as the bind did
       }
       // plate bookkeeping (announced tile; centre track)
       var plate = null;
@@ -7915,10 +7933,13 @@
     // and the emission's 16-bit session (fountain.js). The pipeline tallies a
     // window's sightings per emitter (em.identity: each kind's majority); the
     // bank on the routed target carries each component with the windows it
-    // was read in, and a component is CONFIRMED when two distinct windows
-    // read the same value — another value replaces it and starts the count
-    // again, so a chance-passed droplet (one window, one value) never seals
-    // anything. The identity SEALS when all three are confirmed: the tag —
+    // was read in, and a component is CONFIRMED by two independent reads of
+    // the same value — two distinct windows, or two distinct rings within
+    // one window (two droplets that both passed their CRC with the same
+    // bytes; the kinds are staggered across the rings, so a B slot gives
+    // each kind two or three rings) — another value replaces it and starts
+    // the count again, so a chance-passed droplet (one ring, one window)
+    // never seals anything. The identity SEALS when all three are confirmed: the tag —
     // CRC16 over (session16, K, pcrc16) — keys the context, and the
     // envelope's fields are synthesised from the headers and the operator's
     // declaration (tiling, loop, freeze), so routeSeal, the operator merge,
@@ -7956,19 +7977,23 @@
       } else return;
       var targetLabel = o.ctx ? o.ctx.tag : (o.provId || opKey);
       var seen = [];
-      var take = function (kind, v) {
+      var take = function (kind, v, ringsN) {
         if (v === null || v === undefined) return;
         seen.push(kind);
         var c = bank[kind];
         if (c && c.v === v) { if (c.ws.indexOf(w) < 0) c.ws.push(w); }
-        else bank[kind] = { v: v, ws: [w] };
+        else c = bank[kind] = { v: v, ws: [w], multi: false };
+        if (ringsN >= 2) c.multi = true;   // two rings read it this window: two independent droplets
       };
-      var haveOf = function () { var h = 0; ["A", "content", "session"].forEach(function (k) { if (bank[k]) h += Math.min(2, bank[k].ws.length); }); return h; };
+      var readsOf = function (c) { return c ? Math.min(2, c.ws.length + (c.multi ? 1 : 0)) : 0; };
+      var confirmedOf = function (c) { return !!c && (c.ws.length >= 2 || c.multi); };
+      var haveOf = function () { return readsOf(bank.A) + readsOf(bank.content) + readsOf(bank.session); };
       var before = haveOf();
-      take("A", idn.K); take("content", idn.pcrc); take("session", idn.session16);
+      var rn = idn.rings || {};
+      take("A", idn.K, rn.A); take("content", idn.pcrc, rn.content); take("session", idn.session16, rn.session);
       var complete = !!(bank.A && bank.content && bank.session);
       var tag = complete ? F().identityTag(bank.session.v, bank.A.v, bank.content.v) : null;
-      var confirmed = complete && bank.A.ws.length >= 2 && bank.content.ws.length >= 2 && bank.session.ws.length >= 2;
+      var confirmed = complete && confirmedOf(bank.A) && confirmedOf(bank.content) && confirmedOf(bank.session);
       var known = !!(tag && store.contexts[tag]);
       var have = haveOf();
       events.push({ ev: "id-bank", seen: seen.join("+"), tag: tag, have: have, of: 6, fresh: have - before,
@@ -12143,7 +12168,11 @@ async function harvestDecode(v, geo, file) {
   const peelAll = () => {
     const ladder = OC.track.coalitionLadder(track);
     const out = { list: [], allOk: true, any: false, best: null };
+    // the operator rung is retired while an announced context lives: an operator ledger holding nothing is not a ledger
+    // the exit waits for (the lease drops it at a bind or rebind now; this stands behind that)
+    const liveCtx = Object.keys(st.contexts).some(t => st.contexts[t].state !== "clipped");
     for (const key in st.ledgers) {
+      if (key === "operator" && liveCtx && HV.counts(st.ledgers[key]).droplets === 0) continue;
       const p = HV.tryPeelStore(st, lease, key, profile, ladder ? { coalitions: ladder } : undefined);
       out.list.push({ key, p });
       if (p.ok === true) { out.any = true; if (!out.best) out.best = { key, p }; }

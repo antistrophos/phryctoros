@@ -880,9 +880,11 @@
   /* A window's identity sightings per emitter (a5aa): the majority of each
      header kind over every ring's verified droplets — A (K; the magic byte
      checked by parseHeader), B-content (the wire's CRC16), B-session (the
-     emission's 16-bit session). A tie is no majority. The lease carries these
-     across windows (harvest.js, the identity bank); the peel never reads
-     them. null for a profile without header B. */
+     emission's 16-bit session). A tie is no majority. `rings` counts the
+     DISTINCT RINGS that carried each majority: two rings reading the same
+     value in one window are two independent droplets, and the lease counts
+     them as it counts two windows (harvest.js, the identity bank). The peel
+     never reads any of this. null for a profile without header B. */
   function identityOf(perRing, profile) {
     var g = geom(profile);
     if (!g.headerB) return null;
@@ -896,17 +898,22 @@
         if (kb) { var hb = parseHeaderB(d.bytes, kb); if (hb) { kind = kb; key = kb === "content" ? hb.pcrc : hb.session16; } }
         else if (isHeaderSlot(d.c, g)) { var ha = parseHeader(d.bytes, g); if (ha) { kind = "A"; key = ha.K; } }
         if (kind === null) continue;
-        tally[kind][key] = (tally[kind][key] || 0) + 1; n[kind]++;
+        var slot = tally[kind][key] || (tally[kind][key] = { n: 0, rings: {} });
+        slot.n++; slot.rings[r] = 1; n[kind]++;
       }
     }
     var maj = function (t) {
-      var best = null, bn = 0, tie = false;
-      for (var k in t) { if (t[k] > bn) { bn = t[k]; best = +k; tie = false; } else if (t[k] === bn) tie = true; }
-      return best === null || tie ? null : { v: best, n: bn };
+      var best = null, bn = 0, tie = false, br = 0;
+      for (var k in t) {
+        if (t[k].n > bn) { bn = t[k].n; best = +k; tie = false; br = Object.keys(t[k].rings).length; }
+        else if (t[k].n === bn) tie = true;
+      }
+      return best === null || tie ? null : { v: best, n: bn, rings: br };
     };
     var A = maj(tally.A), C = maj(tally.content), S = maj(tally.session);
     return { K: A ? A.v : null, pcrc: C ? C.v : null, session16: S ? S.v : null,
              n: { A: n.A, content: n.content, session: n.session },
+             rings: { A: A ? A.rings : 0, content: C ? C.rings : 0, session: S ? S.rings : 0 },
              outvoted: { A: A ? n.A - A.n : 0, content: C ? n.content - C.n : 0, session: S ? n.session - S.n : 0 } };
   }
 
