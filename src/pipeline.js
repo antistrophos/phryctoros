@@ -1123,7 +1123,7 @@
       return { f: fr.f, looks: fr.looks.map(function (l) { return { gi: l.gi, ci: l.ci }; }),
                ts: fr.looks.map(function (l) { return l.t; }) };
     });
-    var brief = { looks: looks.length, frames: fg.length, dropped: walk.dropped, gaps: walk.gaps, faint: walk.faint || undefined, invalid: nInvalid || undefined };
+    var brief = { looks: looks.length, frames: fg.length, dropped: walk.dropped, gaps: walk.gaps, timed: walk.timed || undefined, faint: walk.faint || undefined, invalid: nInvalid || undefined };
     return { groups: fg, clock: { annulus: ca, cache: cache, brief: brief, looks: looks,
                                   // each displayed frame's anchor (its strongest look) with its camera time: the look triage's beat is fitted from these
                                   anchors: walk.frames.map(function (fr) { return { gi: fr.anchor.gi, ci: fr.anchor.ci, t: fr.anchor.t, f: fr.f }; }) } };
@@ -1271,11 +1271,20 @@
         if (Math.abs(wrapS(d - levels[i] - levels[j] - levels[k])) < TOL) return true;
       return false;
     };
+    // THE GAP BY TIME (2026-12-30). With the lattice pacer the display's grid holds across a stall and the frames
+    // whose refreshes passed are skipped, so the time between two anchors counts the frames between them. Past a
+    // triple the phase cannot tell and the time can; a phase that matches no level, single or summed, defers to
+    // the time as well. At one to three frames the phase keeps precedence (a presentation transient moves a
+    // frame by a refresh, a third of a period, and the phase is the more direct witness there).
+    var timed = 0;
     for (var fi = 1; fi < frames.length; fi++) {
       var dA = dphi(frames[fi - 1].anchor, frames[fi].anchor), fNum = frames[fi - 1].f + 1, dT = frames[fi].t0 - frames[fi - 1].t0;
-      if (nearLevel(dA, 2 * TOL)) { /* a frame */ }
+      var nT = (typeof dT === "number" && dT > 0) ? Math.max(1, Math.round(dT / P)) : 1;
+      if (nT >= 4) { fNum = frames[fi - 1].f + nT; gaps += nT - 1; timed++; }
+      else if (nearLevel(dA, 2 * TOL)) { /* a frame */ }
       else if (isSum(dA) && dT >= 0.5 * P) { fNum++; gaps++; }
       else if (!nearSum(dA, 2 * TOL) && isSum3(dA) && dT >= 0.9 * P) { fNum += 2; gaps += 2; }
+      else if (nT >= 2) { fNum = frames[fi - 1].f + nT; gaps += nT - 1; timed++; }
       frames[fi].f = fNum;
     }
     // the receipt per look (the diag's `all`): the displayed frame each kept
@@ -1284,7 +1293,7 @@
       for (var lw = 0; lw < frames[fw].looks.length; lw++) frames[fw].looks[lw].fw = frames[fw].f;
       frames[fw].anchor.isA = true;
     }
-    return { frames: frames, dropped: dropped, gaps: gaps, faint: faint, same: SAME, tol: TOL };
+    return { frames: frames, dropped: dropped, gaps: gaps, timed: timed, faint: faint, same: SAME, tol: TOL };
   }
 
   /* THE LOOK TRIAGE, SHADOW MODE (2026-12-30; the draft's items 1–4, 8 and
@@ -1352,8 +1361,27 @@
       var ts = g.ts.filter(function (t) { return typeof t === "number" && !isNaN(t); });
       return ts.length ? { f: g.f, lo: Math.min.apply(null, ts), hi: Math.max.apply(null, ts) } : null;
     }).filter(Boolean).sort(function (x, y) { return x.f - y.f; });
+    // THE STRADDLERS AS BRACKETS (2026-12-30). A look the clock dropped as a straddler was exposed across the
+    // change: the change lies within half a camera period of its time. Where the camera's frame boundary sits at
+    // the change for a whole window, every change has a dropped straddler and the clean looks' bracket is two
+    // camera frames wide — wide enough to hide a one-refresh step and tilt the period (the first bench runs' 50.05
+    // cluster). The straddler's own time narrows that bracket to one camera frame.
+    var strT = (opts && opts.straddlers) ? opts.straddlers : null, hwS = (opts && opts.camPeriod > 0) ? opts.camPeriod / 2 : 0, si0 = 0, narrowed = 0;
     var br = [];
-    for (var i = 1; i < fr.length; i++) if (fr[i].lo > fr[i - 1].hi) br.push({ f: fr[i].f, a: fr[i - 1].hi, b: fr[i].lo, t: (fr[i - 1].hi + fr[i].lo) / 2 });
+    for (var i = 1; i < fr.length; i++) {
+      if (!(fr[i].lo > fr[i - 1].hi)) continue;
+      var a0 = fr[i - 1].hi, b0 = fr[i].lo, a1 = a0, b1 = b0;
+      if (strT && hwS > 0) {
+        while (si0 < strT.length && strT[si0] <= a0) si0++;
+        var sj = si0, tmin = Infinity, tmax = -Infinity;
+        while (sj < strT.length && strT[sj] < b0) { if (strT[sj] < tmin) tmin = strT[sj]; if (strT[sj] > tmax) tmax = strT[sj]; sj++; }
+        if (tmin < Infinity) {
+          var a2 = Math.max(a0, tmin - hwS), b2 = Math.min(b0, tmax + hwS);
+          if (b2 - a2 > 0.002 && b2 - a2 < b0 - a0) { a1 = a2; b1 = b2; narrowed++; }
+        }
+      }
+      br.push({ f: fr[i].f, a: a1, b: b1, t: (a1 + b1) / 2 });
+    }
     var N = br.length;
     if (N < 2 || !(fpsNominal > 0)) return { locked: false, n: N, segments: [], jumps: [], why: "too few frame changes" };
     var Pn = 1 / fpsNominal, hold = Math.max(1, Math.round(((opts && opts.refreshHz) || 60) * Pn));
@@ -1459,7 +1487,7 @@
     var cover = best.cover / N, t0 = main.t0, phi = ((t0 % P) + P) % P;
     var locked = N >= 20 && cover >= 0.9 && main.n >= MIN_SEG && width <= 0.4 * P && Math.abs(P - Pn) <= 0.01 * Pn;
     return { locked: locked, t0: t0, t0_start: segments[0].t_first, phi: phi, P: P, P_ms: Math.round(P * 1e5) / 100,
-             cover: Math.round(cover * 1000) / 1000, width_ms: Math.round(width * 1e4) / 10, n: N, hold: hold,
+             cover: Math.round(cover * 1000) / 1000, width_ms: Math.round(width * 1e4) / 10, n: N, hold: hold, narrowed: narrowed || undefined,
              segments: segments.map(function (g) { return { n: g.n, from: round3(g.from), to: round3(g.to), t0: g.t0, dphi_ms: g.dphi_ms }; }),
              jumps: jumps,
              why: locked ? undefined : (N < 20 ? "fewer than 20 frame changes" : cover < 0.9 ? "the brackets disagree" : main.n < MIN_SEG ? "the last run is too short" : width > 0.4 * P ? "the phase is loose" : "period off nominal") };
@@ -1574,10 +1602,17 @@
     var lab = triageLabels(looks.map(function (l) { return { img: groups[l.gi].imgs[l.ci] }; }), mask);
     var tL = triNow();
     out.labels = lab.hist; out.floor = round4(lab.floor); out.step = isNaN(lab.step) ? null : round4(lab.step);
-    var self = beatFit(fc.groups, profile.frame_rate_hz);   // the frame changes of THIS window, bracketed by the clock's kept looks, in runs
-    out.beat_self = self;
+    // the camera's period from the looks' own spacing, and the straddlers' times (the clock's, and the labels'): each narrows the bracket of the change it sat in
+    var dts = [];
+    for (var di = 1; di < looks.length; di++) if (typeof looks[di].t === "number" && typeof looks[di - 1].t === "number" && looks[di].t > looks[di - 1].t) dts.push(looks[di].t - looks[di - 1].t);
+    dts.sort(function (x, y) { return x - y; });
+    var camPeriod = dts.length ? dts[dts.length >> 1] : 0;
+    var strClock = looks.filter(function (l) { return l.straddler && typeof l.t === "number"; }).map(function (l) { return l.t; }).sort(function (x, y) { return x - y; });
+    var strLabels = looks.filter(function (l, i) { return lab.labels[i] === "straddle" && typeof l.t === "number"; }).map(function (l) { return l.t; }).sort(function (x, y) { return x - y; });
+    var self = beatFit(fc.groups, profile.frame_rate_hz, { straddlers: strClock, camPeriod: camPeriod });   // the frame changes of THIS window, bracketed by the clock's kept looks and narrowed by its straddlers, in runs
+    out.beat_self = self; out.cam_period_ms = round1(camPeriod * 1000);
     var tB = triNow();
-    var labBeat = beatFit(labelFrames(looks, lab.labels), profile.frame_rate_hz);   // the same fit on the labels' changes alone: what steer mode could anchor on before the sampler
+    var labBeat = beatFit(labelFrames(looks, lab.labels), profile.frame_rate_hz, { straddlers: strLabels, camPeriod: camPeriod });   // the same fit on the labels' changes alone: what steer mode could anchor on before the sampler
     if (labBeat.locked && self.locked) labBeat.vs_self_ms = round1(1000 * wrapHalf(labBeat.t0 - self.t0, self.P));
     out.beat_labels = labBeat;
     out.ms_parts = { mask: Math.round(tM - tS), labels: Math.round(tL - tM), beat: Math.round(tB - tL), labels_beat: Math.round(triNow() - tB) };   // where the shadow pass spends its time

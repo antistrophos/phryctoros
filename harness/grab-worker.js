@@ -119,7 +119,7 @@ async function copyLuma(frame, W, H, targetW) {
    row r reads source rows r·k…; readPixels returns rows bottom-up, so row r
    of the returned buffer is fragment row r is image row r. */
 let gpu = null, gpuDead = null;   // gpuDead: why the GPU path is off (reported once)
-const POOL = 3;
+const POOL = 16;   // pack buffers in flight (2026-12-30; 3 before): with three, the receiver's own per-window GPU job — 178 ms at its worst — filled the pool and the worker stopped reading, about ten camera frames lost a window, each a gap for the clock and a chunk the beacon could lose; sixteen is a quarter second of frames, 15 MB of pack buffers
 const VS = "#version 300 es\nvoid main(){vec2 p=vec2(gl_VertexID==1?3.0:-1.0,gl_VertexID==2?3.0:-1.0);gl_Position=vec4(p,0.0,1.0);}";
 const FS = "#version 300 es\nprecision highp float;precision highp int;uniform sampler2D u_tex;uniform int u_k;out vec4 o;\n" +
   "void main(){ivec2 base=ivec2(gl_FragCoord.xy)*u_k;int sum=0;\n" +

@@ -976,6 +976,15 @@ async function main() {
     const lf = TR.labelFrames(lk, lb), bL = TR.beatFit(lf, 20), dL = circ(bL.t0, phase0);
     record("T40h the labels' frames: runs from 'new' to 'new' with the straddler in neither, 60 frames, and the beat fitted on them locks on the same period and phase",
       !!(lf.length === 60 && bL.locked && Math.abs(bL.P - P) < 0.0003 && dL < 0.004), JSON.stringify({ n: lf.length, bL }));
+    // the straddlers as brackets: a camera locked to the panel at three looks a frame, the first look of every frame exposed
+    // across the change and dropped — the clean looks' brackets are two camera frames wide and the phase is loose; the
+    // straddlers' own times narrow them to one, and the beat locks
+    const camL = P / 3, framesL = [], strL = [];
+    for (let f = 0; f < 60; f++) { const T0 = phase0 + f * P; strL.push(T0 + gauss(0.0015)); framesL.push({ f, ts: [T0 + camL + gauss(0.0015), T0 + 2 * camL + gauss(0.0015)] }); }
+    const bPlain = TR.beatFit(framesL, 20), bStr = TR.beatFit(framesL, 20, { straddlers: strL, camPeriod: camL });
+    record("T40j straddlers as brackets: a rate-locked camera with every first look dropped leaves the plain fit loose (width over 20 ms, no lock); the straddlers' times narrow every bracket to one camera frame and the beat locks, period within 0.15 ms, the carried change within 4 ms",
+      !!(!bPlain.locked && bPlain.width_ms > 20 && bStr.locked && bStr.narrowed === 59 && bStr.width_ms <= 17 && Math.abs(bStr.P - P) < 0.00015 && circ(bStr.t0, phase0) < 0.004),
+      JSON.stringify({ plain: { locked: bPlain.locked, width_ms: bPlain.width_ms, why: bPlain.why }, str: { locked: bStr.locked, width_ms: bStr.width_ms, narrowed: bStr.narrowed, P_ms: bStr.P_ms, t0_err_ms: +(1000 * circ(bStr.t0, phase0)).toFixed(2) } }));
     // labels: a ring edge that steps a pixel between displayed frames, three looks a frame, camera noise of one grey level, one exposure blended across a change
     const W = 64, Hh = 64, cx = 32, cy = 32;
     const frame = (r) => { const d = new Uint8Array(W * Hh); for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) { const rr = Math.hypot(x - cx, y - cy); d[y * W + x] = Math.max(0, Math.min(255, Math.round((rr < r ? 60 : 200) + gauss(1.0)))); } return { w: W, h: Hh, data: d, norm: 255 }; };
