@@ -976,7 +976,7 @@
         var rings = annuli.map(function (r, ri) {
           // beacon rows never pool; the profile.annuli guard keeps any future
           // extra channel from aliasing into a data ring by position
-          return (r.beacon || !profile.annuli[ri]) ? null : { seed: FNp.tileSeed(profile.annuli[ri].rotation.seed, emTile >= 0 ? emTile : 0), droplets: r._droplets || [] };
+          return (r.beacon || !profile.annuli[ri]) ? null : { seed: FNp.tileSeed(profile.annuli[ri].rotation.seed, emTile >= 0 ? emTile : 0), base: profile.annuli[ri].rotation.seed, droplets: r._droplets || [] };   // base: the annulus's own seed (header B's kind stagger)
         }).filter(function (x) { return x; });
         identity = FNp.identityOf(rings, profile) || undefined;   // a5aa: the window's header sightings per kind (the lease's identity bank reads them)
         annuli.forEach(function (r) { delete r._droplets; });

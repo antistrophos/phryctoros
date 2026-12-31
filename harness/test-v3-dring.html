@@ -638,20 +638,24 @@ async function main() {
     const nB = L => Math.floor((L + 3) / 8);   // the B slots in a carousel of L: c = 4, 12, 20, …
     // a5aa symbols under a5aa: every slot of ring 3 passes; the B slots parse
     const c55 = col(enc5, 3, p5), L3 = enc5.Ls[3];
-    const bSlots = c55.filter(d => FN.headerBKind(d.c, g5));
-    const contentOk = bSlots.filter(d => FN.headerBKind(d.c, g5) === "content").every(d => FN.parseHeaderB(d.bytes, "content").pcrc === pcrc);
-    const sessionOk = bSlots.filter(d => FN.headerBKind(d.c, g5) === "session").every(d => FN.parseHeaderB(d.bytes, "session").session16 === 0x5AA5);
+    const seed3 = p5.annuli[3].rotation.seed;   // the annulus's own seed names each B slot's kind (the stagger)
+    const bSlots = c55.filter(d => FN.headerBKind(d.c, g5, seed3));
+    const contentOk = bSlots.filter(d => FN.headerBKind(d.c, g5, seed3) === "content").every(d => FN.parseHeaderB(d.bytes, "content").pcrc === pcrc);
+    const sessionOk = bSlots.filter(d => FN.headerBKind(d.c, g5, seed3) === "session").every(d => FN.parseHeaderB(d.bytes, "session").session16 === 0x5AA5);
+    // the stagger: at the first B slot an odd-seeded ring carries the session and an even-seeded one the content
+    const kinds4 = p5.annuli.map(a => FN.headerBKind(4, g5, a.rotation.seed));
+    const staggerOk = kinds4.indexOf("content") >= 0 && kinds4.indexOf("session") >= 0 && p5.annuli.every(a => FN.headerBKind(4, g5, a.rotation.seed) !== FN.headerBKind(12, g5, a.rotation.seed));
     const aOk = c55.filter(d => d.c % 8 === 0).every(d => { const h = FN.parseHeader(d.bytes, g5); return !!h && h.K === enc5.K; });
-    const okA1 = c55.length === L3 && bSlots.length === nB(L3) && bSlots.length >= 2 && contentOk && sessionOk && aOk && enc5.session16 === 0x5AA5;
+    const okA1 = c55.length === L3 && bSlots.length === nB(L3) && bSlots.length >= 2 && contentOk && sessionOk && aOk && enc5.session16 === 0x5AA5 && staggerOk;
     // a5aa symbols under a42qx: the B slots fail, the rest pass
     const c5X = col(enc5, 3, pX);
     const okA2 = c5X.length === L3 - nB(L3) && c5X.every(d => d.c % 8 !== 4);
     // a42qx symbols under a5aa: the data droplets at the B slots fail; no identity
     const cX5 = col(encX, 3, p5), LX = encX.Ls[3];
-    const idX5 = FN.identityOf([{ seed: 404, droplets: cX5 }], p5);
+    const idX5 = FN.identityOf([{ seed: seed3, droplets: cX5 }], p5);
     const okA3 = cX5.every(d => d.c % 8 !== 4) && cX5.length === LX - nB(LX) && idX5.pcrc === null && idX5.session16 === null && idX5.K === encX.K;
     // (b) identity + peel over the four rings' a5aa droplets
-    const rings5 = p5.annuli.map((a, ri) => ({ seed: a.rotation.seed, droplets: col(enc5, ri, p5) }));   // five rings: a4 in the inner band (build 2)
+    const rings5 = p5.annuli.map((a, ri) => ({ seed: a.rotation.seed, base: a.rotation.seed, droplets: col(enc5, ri, p5) }));   // five rings: a4 in the inner band (build 2)
     const idn = FN.identityOf(rings5, p5);
     const tagWant = FN.identityTag(0x5AA5, enc5.K, pcrc);
     const peel = FN.assemble(rings5, p5);
@@ -726,7 +730,7 @@ async function main() {
                    em5.identity.K === em5.payload.K && em5.identity.pcrc != null && em5.frameClock && em5.frameClock.identity === "one look per index" &&
                    !(em5.annuli || []).some(a => a && a.beacon) &&
                    em5.annuli.length === 5 && em5.annuli[4] && em5.annuli[4].alignLag != null && em5.annuli[4].dropletsPassed > 0);   // the fifth ring locks and yields droplets
-    record("T22hb the beacon as a construct (a5aa): header B rides the data rings four slots after every header A — the wire's CRC16 and the 16-bit session alternating, each B droplet's CRC8 twisted by its kind, so an a42qx receiver drops the B slots and an a5aa receiver drops a42qx's data at them (no false identity either way); the peel skips the B slots; the identity bank seals when every component is read in two windows and the store's peel validates by the content key's CRC16 over the frame's own length; one sighting confirms a known tag, a content switch and a session switch each split, nothing locking drops to grace and one complete sighting rebinds through a provisional; the validator takes a5aa with its fifth ring a4 at band A's inner edge (dqpsk M=4, two frames a symbol, 1.5 Hz, the a-inner class 0.075 priced by the quiet floor and ×1.1 refused), refuses a beacon beside header B or a plate without a clock ring, and a42qx applied after a5aa restores the beacon and the four-ring plate; the rendered a5aa plate decodes with no beacon row, five rings locked, the identity read and the payload byte-for-byte",
+    record("T22hb the beacon as a construct (a5aa): header B rides the data rings four slots after every header A — the wire's CRC16 and the 16-bit session alternating down the carousel and staggered across rings by seed parity, each B droplet's CRC8 twisted by its kind, so an a42qx receiver drops the B slots and an a5aa receiver drops a42qx's data at them (no false identity either way); the peel skips the B slots; the identity bank seals when every component is read in two windows and the store's peel validates by the content key's CRC16 over the frame's own length; one sighting confirms a known tag, a content switch and a session switch each split, nothing locking drops to grace and one complete sighting rebinds through a provisional; the validator takes a5aa with its fifth ring a4 at band A's inner edge (dqpsk M=4, two frames a symbol, 1.5 Hz, the a-inner class 0.075 priced by the quiet floor and ×1.1 refused), refuses a beacon beside header B or a plate without a clock ring, and a42qx applied after a5aa restores the beacon and the four-ring plate; the rendered a5aa plate decodes with no beacon row, five rings locked, the identity read and the payload byte-for-byte",
       okA1 && okA2 && okA3 && okB && okC1 && okC2 && okC3 && okC4 && okC5 && okD && okE,
       "(a) " + okA1 + "/" + okA2 + "/" + okA3 + " [" + c55.length + "/" + L3 + " B " + bSlots.length + "] · (b) " + okB + " · (c) " + [okC1, okC2, okC3, okC4, okC5].map(x => x ? 1 : 0).join("") +
       " tags " + [tag1, tag2, tag3].join(",") + " key " + key1 + " states " + [s4, s5, s6, sG].join("/") + (peelS ? " peel " + peelS.ok + "/" + peelS.validatedBy : "") +

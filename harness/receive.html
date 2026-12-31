@@ -3258,7 +3258,7 @@ window.ocIntakeReady = (async function () {
           { name: "the row carries the beacon's bank state (the seal's window, or the indices in hand)", ok: !!(row.beacon && (row.beacon.sealed_w != null || row.beacon.have != null)) }
         ];
         // THE BEACON AS A CONSTRUCT (a5aa, 2026-12-30): the identity on the data rings seals from the headers within three windows
-        if (synthCode === "a5aa") asserts.push({ name: "the identity sealed from the headers (header B) by the third window", ok: !!(row.beacon && row.beacon.sealed_w != null && row.beacon.sealed_w <= 3), detail: JSON.stringify(row.beacon) });
+        if (synthCode === "a5aa") asserts.push({ name: "the identity sealed from the headers (header B) by the second window — both kinds in every window that holds a B slot, each read twice", ok: !!(row.beacon && row.beacon.sealed_w != null && row.beacon.sealed_w <= 2), detail: JSON.stringify(row.beacon) });
         // THE SAMPLER ON THE GPU (stage 2): with ?gpuverify=1 the CPU sampler ran beside it on every look
         if (window.ocGpuVerify) asserts.push({ name: "the GPU sampler ran and agreed with the CPU sampler on every look (max |Δr| < 0.01 units, found differing on under 0.5 % of rays)",
           ok: !!(row.gpu && row.gpu.used && row.gpu.parity && row.gpu.parity.max_dr < 0.01 && row.gpu.parity.found_diff <= 0.005 * Math.max(1, row.gpu.parity.n)),

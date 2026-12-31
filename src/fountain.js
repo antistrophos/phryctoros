@@ -93,10 +93,14 @@
   var HEADER_EVERY = 8;
   // g (fountain.geom): with header B declared the B slots are header slots too; without g, header A's alone (every legacy caller)
   function isHeaderSlot(c, g) { return c % HEADER_EVERY === 0 || (!!(g && g.headerB) && c % HEADER_EVERY === HEADER_B_AT); }
-  // the kind header-B slot c carries — "content" (c % 16 === 4) or "session" (c % 16 === 12) — or null
-  function headerBKind(c, g) {
+  // The kind header-B slot c carries on the ring whose BASE seed is baseSeed — "content" or "session" — or null. The kinds
+  // alternate down the carousel and are STAGGERED across rings by the seed's parity (an odd seed leads with the session),
+  // so a window that catches one B slot reads both kinds across the rings. Without the stagger a window read one kind on
+  // every ring and the other on none: the paced rings share one droplet cadence, so their slots coincide in time, and the
+  // first five-ring twin sealed a window late for it (2026-12-30 night). The base seed is the annulus's own, not the tile's.
+  function headerBKind(c, g, baseSeed) {
     if (!g || !g.headerB || c % HEADER_EVERY !== HEADER_B_AT) return null;
-    return (c % (2 * HEADER_EVERY)) === HEADER_B_AT ? "content" : "session";
+    return ((((c / HEADER_EVERY) | 0) + ((baseSeed || 0) & 1)) % 2 === 0) ? "content" : "session";
   }
   function headerBBytes(kind, session16, pcrc16, g) {
     var h = new Uint8Array(g.dataBytes);
@@ -241,8 +245,8 @@
   }
 
   /* Droplet c's wire bytes: data(dataBytes) + crc8(c || data). */
-  function dropletBytes(c, blocks, K, ringSeed, payloadBytes, g, session16) {
-    var data, kindB = headerBKind(c, g);
+  function dropletBytes(c, blocks, K, ringSeed, payloadBytes, g, session16, baseSeed) {
+    var data, kindB = headerBKind(c, g, baseSeed);
     if (kindB) data = headerBBytes(kindB, session16 || 0, crc16(payloadBytes), g);
     else if (isHeaderSlot(c, g)) data = headerBytes(K, payloadBytes, g);
     else {
@@ -352,7 +356,7 @@
       Ls.push(Lr);
       var syms = new Uint8Array(Lr * D);
       for (var c = 0; c < Lr; c++) {
-        var dr = dropletBytes(c, tb.blocks, tb.K, tileSeed(a.rotation.seed, tShift), payloadBytes, g, (profile.session32 || 0) & 0xFFFF);
+        var dr = dropletBytes(c, tb.blocks, tb.K, tileSeed(a.rotation.seed, tShift), payloadBytes, g, (profile.session32 || 0) & 0xFFFF, a.rotation.seed);
         syms.set(bitsToSymbols(dr.data, dr.crc, a, g), c * D);
       }
       return syms;
@@ -405,7 +409,7 @@
       for (var j2 = 0; j2 < 8; j2++) crcRead = (crcRead << 1) | bits[g.dataBits + j2];
       var buf = new Uint8Array(g.dataBytes + 1);
       buf[0] = (+ck) & 0xFF; buf.set(bytes, 1);
-      var kB = headerBKind(+ck, g);   // a header-B slot's CRC carries its kind's twist (none without header B declared)
+      var kB = headerBKind(+ck, g, annulus.rotation.seed);   // a header-B slot's CRC carries its kind's twist (none without header B declared)
       if ((crc8(buf, g.dataBytes + 1) ^ (kB ? B_TWIST[kB] : 0)) === crcRead) passed.push({ c: +ck, bytes: bytes });
     }
     passed.sort(function (a, b2) { return a.c - b2.c; });
@@ -735,7 +739,7 @@
       if (!ring || !ring.droplets) continue;
       for (var i = 0; i < ring.droplets.length; i++) {
         var d = ring.droplets[i];
-        if (headerBKind(d.c, g)) continue;   // header B: the identity's droplets (identityOf), never the peel's
+        if (headerBKind(d.c, g, ring.seed)) continue;   // header B: the identity's droplets (identityOf), never the peel's (any seed tells a B slot)
         if (isHeaderSlot(d.c, g)) {
           var h = parseHeader(d.bytes, g);
           if (h) {
@@ -886,8 +890,9 @@
     for (var r = 0; r < perRing.length; r++) {
       var ring = perRing[r];
       if (!ring || !ring.droplets) continue;
+      var base = ring.base != null ? ring.base : ring.seed;   // the annulus's own seed names the kind; the pipeline carries it beside the tile seed
       for (var i = 0; i < ring.droplets.length; i++) {
-        var d = ring.droplets[i], kb = headerBKind(d.c, g), key = null, kind = null;
+        var d = ring.droplets[i], kb = headerBKind(d.c, g, base), key = null, kind = null;
         if (kb) { var hb = parseHeaderB(d.bytes, kb); if (hb) { kind = kb; key = kb === "content" ? hb.pcrc : hb.session16; } }
         else if (isHeaderSlot(d.c, g)) { var ha = parseHeader(d.bytes, g); if (ha) { kind = "A"; key = ha.K; } }
         if (kind === null) continue;
