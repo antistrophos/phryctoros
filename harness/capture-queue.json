@@ -329,6 +329,102 @@
    }
   },
   {
+   "id": "a5aa-video-20fps-a6700",
+   "title": "a5aa at 20 fps as a rendered video: the emission as a media file, played in the plate's place",
+   "why": "The live plate renders each frame as it is due under the lattice pacer, and its stalls \u2014 holds of nine refreshes and more, the lag behind the wall clock \u2014 have been the receiver's clock gaps since the knife-edge; steer mode cut them to a third, not to none. The rendered emission takes the frames out of the main thread: the plate window renders the loop once through the export's path (the analytic renderer's pixels, VP9 at 16 Mbit/s, a WebM), keeps it in its browser, and plays it in the canvas's place, so the browser's media pipeline presents the frames on its own clock and reports what it dropped. The same file is the emitter for any screen that plays video. What to read in each row: the plate column, which reads pace video with the frames presented and dropped and the holds by span (want no short frames, dropped near 0, holds of 3 at 20 fps); the clock's receipt against the pick run's (gaps 2 a window, 1 % of looks dropped); the per-ring dB against the live run's 44 / 42 / 41 / 41 / 42 (the codec's cost on the sub-pixel edges, if any: the August export decoded without a camera, and the receiver's own file harvest of the exported file is the camera-free check); the identity's seal window and t_payload against 31 % at window 1, 71 % by window 2 and 11.6 s; clock_pick as on the pick ticket. Twelve trials; until Stop is welcome.",
+   "twin": false,
+   "count": 12,
+   "bench": true,
+   "match": {},
+   "shot": {
+    "plate": {
+     "dring": "a5aa",
+     "prof": "v3",
+     "tiling": "1",
+     "quad": true,
+     "overlay": {
+      "frame_rate_hz": 20
+     },
+     "surround": "#000000",
+     "emission": "video"
+    },
+    "camera": {
+     "dev": "ILCE-6700",
+     "res": "1920x1080",
+     "capfps": 60,
+     "body": "M mode · 1/250 s · AF off · AE locked (set on the body)"
+    },
+    "capture": {
+     "diag": true,
+     "gpuverify": false,
+     "triage": "steer",
+     "cap": 240,
+     "trials": 0,
+     "loop": 180
+    }
+   },
+   "checklist": [
+    "Both pages hard-refreshed (Ctrl+F5) since the rendered-emission commit of 2026-12-31 — the page checks below show both build dates; the bench's plate preset reads the video preset and its emission select reads rendered video; the settings intake's summary reads 'a5aa — NO BEACON' with VIDEO",
+    "The plate window as in the pick run: Open plate window at 850 px, surround black, dragged clear of the camera's view, clicked once. On the first Apply with these settings it RENDERS the loop (a minute or two: the bench's status counts the frames; the plate's HUD reads rendering); then it plays the video and its HUD reads rendered emission; later runs play the cached render at once",
+    "The plate's HUD reads rendered emission and the bench's plate line reads VIDEO with presented and dropped counts; no pacer line (the media pipeline is its own)",
+    "Body: M mode, shutter 1/250 s, AF off, AE locked; the aperture as the pick run's, unchanged for the whole run; ISO as it meters",
+    "Camera on the tripod, the plate centred; the sight shows the fiducial at 125–159 px, grade A",
+    "Capture: diag on, the parity oracle off, triage steer; the trials or until Stop",
+    "Nothing else on the GPU during the run, and this window in front; a disturbance you caused goes in the chat with its trial number"
+   ],
+   "needs_page_after": {
+    "receiver": "2026-12-31T22:32:00Z",
+    "plate": "2026-12-31T22:32:00Z"
+   }
+  },
+  {
+   "id": "a5aa-video-30fps-a6700",
+   "title": "a5aa at 30 fps as a rendered video: the settling question with the pacer out of the picture",
+   "why": "The 30 fps live run read 11 dB off every ring, locked a window late and decoded each window in 15 s (ticket a5aa-30fps-a6700): the display's settling, half the kept looks being the first, half-settled look of a two-refresh frame. The panel settles the same whatever presents the frames, so the blends should remain; but the media pipeline's cadence and the receiver's decode time without the plate's stalls are worth one short run before the triage's pick is changed. What to read: the plate column (pace video, presented and dropped, holds of 2); the per-ring dB against the live 30 fps run's 33 / 29 / 29 / 29 / 30 and the 20 fps run's 44 / 42 / 41 / 41 / 42; the clock's dropped share and gaps; the window spans and their starts (15 s apart on the live run); t_lock and t_payload against 27 and 46 s. Six trials; stop early if the first two read as the live run did.",
+   "twin": false,
+   "count": 6,
+   "bench": true,
+   "match": {},
+   "shot": {
+    "plate": {
+     "dring": "a5aa",
+     "prof": "v3",
+     "tiling": "1",
+     "quad": true,
+     "overlay": {},
+     "surround": "#000000",
+     "emission": "video"
+    },
+    "camera": {
+     "dev": "ILCE-6700",
+     "res": "1920x1080",
+     "capfps": 60,
+     "body": "M mode · 1/250 s · AF off · AE locked (set on the body)"
+    },
+    "capture": {
+     "diag": true,
+     "gpuverify": false,
+     "triage": "steer",
+     "cap": 240,
+     "trials": 0,
+     "loop": 180
+    }
+   },
+   "checklist": [
+    "Both pages hard-refreshed (Ctrl+F5) since the rendered-emission commit of 2026-12-31 — the page checks below show both build dates; the bench's plate preset reads the video preset and its emission select reads rendered video; the settings intake's summary reads 'a5aa — NO BEACON' with VIDEO",
+    "The plate window as in the pick run: Open plate window at 850 px, surround black, dragged clear of the camera's view, clicked once. On the first Apply with these settings it RENDERS the loop (a minute or two: the bench's status counts the frames; the plate's HUD reads rendering); then it plays the video and its HUD reads rendered emission; later runs play the cached render at once",
+    "The plate's HUD reads rendered emission at 30 fps (the profile's own rate) and the bench's plate line reads VIDEO with presented and dropped counts",
+    "Body: M mode, shutter 1/250 s, AF off, AE locked; the aperture as the pick run's, unchanged for the whole run; ISO as it meters",
+    "Camera on the tripod, the plate centred; the sight shows the fiducial at 125–159 px, grade A",
+    "Capture: diag on, the parity oracle off, triage steer; the trials or until Stop",
+    "Nothing else on the GPU during the run, and this window in front; a disturbance you caused goes in the chat with its trial number"
+   ],
+   "needs_page_after": {
+    "receiver": "2026-12-31T22:32:00Z",
+    "plate": "2026-12-31T22:32:00Z"
+   }
+  },
+  {
    "id": "plate-in-edge-20fps-a6700",
    "status": "closed",
    "closed": "2026-12-31 \u00b7 answered without rows of its own: the 11 Edge trials of 2026-12-30 posted under the knife-edge ticket's id; the long holds, the lag and the phase resets vanished, so the choke was the browser's GPU process (decisions: the beat in runs, and the lattice pacer)",

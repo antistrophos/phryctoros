@@ -2163,6 +2163,7 @@ window.ocIntakeReady = (async function () {
     "<label>payload <input id='b_msg' value='PHRYCTOROS CARRIES THE STORE' style='width:22rem' maxlength='1000'></label></p>" +
     "<p style='margin:.3rem 0' id='b_knobs'></p>" +
     "<p style='margin:.3rem 0'><label>plate size (px) <input id='b_px' type='range' min='200' max='1400' step='10' value='800' style='width:10rem;vertical-align:middle'> <span id='b_pxv' class='dim'>800</span></label>" +
+    "<label title='live: the plate window renders each frame as it is due (the lattice pacer); video: it renders the loop once to a WebM, keeps it in its browser, and plays it in the canvas&#39;s place (2026-12-31)'>emission <select id='b_emission'><option value='live'>live render</option><option value='video'>rendered video</option></select></label> &nbsp; " +
     "<label>surround <select id='b_sur'><option value='#000000'>black</option><option value='#404040'>dark gray</option><option value='#808080'>mid gray</option><option value='#c0c0c0'>light gray</option><option value='#ffffff'>white</option></select></label></p>" +
     "<details><summary class='dim'>overlay JSON — dotted profile paths applied after the code, on both sides (the knobs write it; edit it for any other field)</summary>" +
     "<textarea id='b_overlay' style='width:100%;max-width:46rem;height:80px;background:#0d0f12;color:#cfd6df;font:12px/1.4 monospace'>{}</textarea></details>" +
@@ -2296,6 +2297,7 @@ window.ocIntakeReady = (async function () {
   knobsChanged(null);
   $("b_px").addEventListener("input", () => { $("b_pxv").textContent = $("b_px").value; rememberPx(); post({ type: "look", plate_px: +$("b_px").value }); });
   $("b_sur").addEventListener("change", () => post({ type: "look", surround: $("b_sur").value }));
+  $("b_emission").addEventListener("change", () => refreshShotBar());
   const settingsString = () => ["oc1", "prof=" + $("b_prof").value, "payload=1", "tiling=" + $("b_tiling").value,
     "quad=" + ($("b_quad").checked ? 1 : 0), "qrp=0", "dring=" + $("b_dring").value,
     "loop=" + Math.max(30, +$("b_loop").value || 180), "freeze=0", "capfps=" + captureFps()].join(" ");
@@ -2319,7 +2321,9 @@ window.ocIntakeReady = (async function () {
       "a42qx · 20 fps (settle trial)": { dring: "a42qx", prof: "v3", tiling: "1", quad: true, overlay: { "frame_rate_hz": 20 }, surround: "#000000" },
       "a44qx · F4 beacon": { dring: "a44qx", prof: "v3", tiling: "1", quad: true, overlay: {}, surround: "#000000" },
       "a5aa · 20 fps (no beacon)": { dring: "a5aa", prof: "v3", tiling: "1", quad: true, overlay: { "frame_rate_hz": 20 }, surround: "#000000" },
-      "a5aa · 30 fps (no beacon)": { dring: "a5aa", prof: "v3", tiling: "1", quad: true, overlay: {}, surround: "#000000" },   // the profile's own rate: the 30 fps trial with every change since December (ticket a5aa-30fps-a6700)
+      "a5aa · 30 fps (no beacon)": { dring: "a5aa", prof: "v3", tiling: "1", quad: true, overlay: {}, surround: "#000000" },
+      "a5aa · 20 fps · video": { dring: "a5aa", prof: "v3", tiling: "1", quad: true, overlay: { "frame_rate_hz": 20 }, surround: "#000000", emission: "video" },   // the rendered emission (2026-12-31): the plate plays its loop as a video
+      "a5aa · 30 fps · video": { dring: "a5aa", prof: "v3", tiling: "1", quad: true, overlay: {}, surround: "#000000", emission: "video" },   // the profile's own rate: the 30 fps trial with every change since December (ticket a5aa-30fps-a6700)
       "a42q · unkeyed": { dring: "a42q", prof: "v3", tiling: "1", quad: true, overlay: {}, surround: "#000000" }
     },
     camera: {
@@ -2355,7 +2359,7 @@ window.ocIntakeReady = (async function () {
   const canon = o => JSON.stringify(Object.keys(o || {}).sort().reduce((a, k) => (a[k] = o[k], a), {}));
   const shotRead = {
     plate: () => ({ dring: $("b_dring").value, prof: $("b_prof").value, tiling: $("b_tiling").value, quad: $("b_quad").checked,
-                    overlay: (readOverlay().ov || {}), surround: $("b_sur").value, px: +$("b_px").value }),
+                    overlay: (readOverlay().ov || {}), surround: $("b_sur").value, px: +$("b_px").value, emission: $("b_emission").value }),
     camera: () => ({ dev: B.cameraDev !== undefined ? B.cameraDev : devLabel(), res: $("m_res") ? $("m_res").value : "1920x1080", capfps: captureFps(), body: B.cameraBody || "" }),
     capture: () => ({ diag: !!window.ocDiag, gpuverify: window.ocGpuVerify ? true : undefined, triage: window.ocTriage === "steer" ? "steer" : window.ocTriage === false ? "off" : "shadow", cap: +$("b_cap").value || 240, trials: +$("b_n").value || 0, loop: +$("b_loop").value || 180 })
   };
@@ -2366,7 +2370,7 @@ window.ocIntakeReady = (async function () {
     for (const name of order) {
       const p = all[name];
       if (kind === "plate" && p.dring === cur.dring && (p.prof || "v3") === cur.prof && String(p.tiling || 1) === String(cur.tiling) && !!p.quad === cur.quad &&
-          canon(p.overlay) === canon(cur.overlay) && (p.surround || "#000000") === cur.surround && (!p.px || +p.px === cur.px)) return name;
+          canon(p.overlay) === canon(cur.overlay) && (p.surround || "#000000") === cur.surround && (!p.px || +p.px === cur.px) && (p.emission || "live") === (cur.emission || "live")) return name;
       if (kind === "camera" && (p.res || "1920x1080") === cur.res && +p.capfps === cur.capfps && (p.body || "") === cur.body &&
           (p.dev ? (String(devLabel()).toLowerCase().includes(String(p.dev).toLowerCase()) || (B.cameraDev || "").toLowerCase() === String(p.dev).toLowerCase())
                  : (!devLabel() && !B.cameraDev))) return name;
@@ -2381,7 +2385,7 @@ window.ocIntakeReady = (async function () {
     const fps = (p.overlay && p.overlay.frame_rate_hz) || (B.base ? B.base.frame_rate_hz : 30);
     const other = Object.keys(p.overlay || {}).filter(x => x !== "frame_rate_hz");
     const surT = $("b_sur").options[$("b_sur").selectedIndex]; 
-    return "plate " + p.dring + " · " + fps + " fps" + (other.length ? " + " + other.join(", ") : "") + " · " + p.px + " px on " + (surT ? surT.textContent : p.surround) +
+    return "plate " + p.dring + " · " + fps + " fps" + (p.emission === "video" ? " · VIDEO" : "") + (other.length ? " + " + other.join(", ") : "") + " · " + p.px + " px on " + (surT ? surT.textContent : p.surround) +
       "   |   camera " + (c.dev || "any") + " · " + String(c.res).replace("x", "×") + " @ " + c.capfps + " fps" + (c.body ? " · body: " + c.body : "") +
       "   |   capture diag " + (k.diag ? "ON" : "off") + " · cap " + k.cap + " s · " + (k.trials ? k.trials + " trials" : "until Stop") + " · loop " + k.loop + " s" + (k.gpuverify ? " · PARITY ORACLE on" : "") + (k.triage !== "steer" ? " · triage " + k.triage.toUpperCase() : "");
   }
@@ -2408,6 +2412,7 @@ window.ocIntakeReady = (async function () {
       knobsChanged(null);
       if (p.px) { $("b_px").value = String(p.px); $("b_pxv").textContent = $("b_px").value; rememberPx(); }
       if (p.surround) $("b_sur").value = p.surround;
+      $("b_emission").value = p.emission === "video" ? "video" : "live";   // the emission: the live render, or the rendered video (2026-12-31)
       post({ type: "look", plate_px: +$("b_px").value, surround: $("b_sur").value });
     },
     camera: (c) => {
@@ -2553,6 +2558,11 @@ window.ocIntakeReady = (async function () {
     out.push({ name: "the plate holds each frame round(vsync / " + fps + ") refreshes, no short frames, no stall",
       ok: !!(h && h.running && h.hold === Math.max(1, Math.round((h.vsync_hz || 60) / fps)) && !h.short_frames && !h.stalled), unknown: !(h && h.running), during: true,
       detail: h && h.running ? "hold " + h.hold + " · vsync " + h.vsync_hz + " Hz · short " + h.short_frames : "known once the plate runs" });
+    if (s0.plate && s0.plate.emission) {   // the rendered emission (2026-12-31): the plate must emit the way the ticket asks
+      const em = B.plateState && (B.plateState.emission || (B.plateState.digest && B.plateState.digest.emission));
+      out.push({ name: "the plate emits as " + s0.plate.emission + (s0.plate.emission === "video" ? " (the rendered video)" : " (the live render)"), ok: em === s0.plate.emission, unknown: !em, during: true,
+        detail: em ? "the plate window reports " + em : "known once the plate window answers" });
+    }
     const z = h && h.zoom, zt = zoomTrouble(z);
     out.push({ name: "the plate window is not zoomed and the plate fits it", ok: !!z && !zt, unknown: !z, pre: !!z,
       detail: z ? (zt || "zoom 1 \u00b7 window " + (z.inner || []).join("\u00d7") + " px") : "known once the plate window answers" });
@@ -2713,7 +2723,7 @@ window.ocIntakeReady = (async function () {
       B.lastHud = m;
       if (T.active) { renderChecklist(); if (B.ticketRun) B.ticketRun.auto = ticketGate().auto; }
       const zoomNote = zoomTrouble(m.zoom);
-      if (m.running) plateText("plate: " + m.fps + "/" + m.target_fps + " fps" +
+      if (m.running) plateText("plate: " + m.fps + "/" + m.target_fps + " fps" + (m.pace === "video" ? " · VIDEO (presented " + (m.video ? m.video.presented : "?") + ", dropped " + (m.video ? m.video.dropped : "?") + ")" : "") +
         (m.vsync_hz != null ? " · vsync " + m.vsync_hz + " Hz · hold " + m.hold + " · long " + m.long_frames + (m.short_frames ? " · SHORT " + m.short_frames : "") + " · lag " + m.lag_frames + " f" + (m.skipped_frames != null ? " · skipped " + m.skipped_frames + " f" : "") : " · skipped " + m.skipped_pct + "%") +
         (m.stalled ? " — STALLED: do not trust this trial" : "") + (zoomNote ? " — " + zoomNote : ""));
       else if (zoomNote) plateText("plate: stopped — " + zoomNote);
@@ -2727,10 +2737,11 @@ window.ocIntakeReady = (async function () {
     B.armWaiter = (m) => {
       if (m.type === "plate-error") finish(m);
       else if (m.waiting_click) { clearTimeout(timer); timer = setTimeout(() => finish({ timeout: true, waiting_click: true }), 120000); status("the plate window is waiting for a click — click inside it once", "warn"); }
+      else if (m.rendering) { clearTimeout(timer); timer = setTimeout(() => finish({ timeout: true, rendering: true }), 300000); status("the plate window is rendering the emission to video: " + (m.progress || 0) + "/" + (m.of || "?") + " frames (once per setting; later runs play the cached render)", "warn"); }
       else if (m.running) finish(m);
     };
     timer = setTimeout(() => finish({ timeout: true }), 4000);
-    post({ type: "arm", id, settings, msg, overlay, plate_px: +$("b_px").value, surround: $("b_sur").value });
+    post({ type: "arm", id, settings, msg, overlay, plate_px: +$("b_px").value, surround: $("b_sur").value, emission: $("b_emission").value });
   });
 
   // ——— the camera grab (the bench's own: it outlives trials, each trial gets a fresh ring buffer) ———
@@ -2941,7 +2952,7 @@ window.ocIntakeReady = (async function () {
       plate: B.lastHud ? { fps: B.lastHud.fps, stalled: B.lastHud.stalled, vsync_hz: B.lastHud.vsync_hz, hold: B.lastHud.hold,
                            frames_by_span: B.lastHud.frames_by_span, stalls: B.lastHud.stalls, short_frames: B.lastHud.short_frames,
                            long_frames: B.lastHud.long_frames, lag_frames: B.lastHud.lag_frames, skipped_pct: B.lastHud.skipped_pct,
-                           pace: B.lastHud.pace, skipped_frames: B.lastHud.skipped_frames } : undefined,   // the lattice pacer's receipt (emit.html, 2026-12-30): the indices skipped to keep the grid
+                           pace: B.lastHud.pace, skipped_frames: B.lastHud.skipped_frames, emission: B.lastHud.emission, video: B.lastHud.video } : undefined,   // the lattice pacer's receipt (emit.html, 2026-12-30): the indices skipped to keep the grid
       text: peel.ok ? peel.text : undefined
     };
   }

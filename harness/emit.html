@@ -27,6 +27,8 @@
   body.bench > :not(#stage):not(#hud):not(#benchArm) { display: none !important; }
   body.bench #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; background: transparent; }
   body.bench #cv { max-width: none; }
+  #pv { max-width: 100%; }
+  body.bench #pv { max-width: none; }
   body.bench #hud { position: fixed; left: 6px; bottom: 4px; font-size: 11px; opacity: .7; }
   #benchArm { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 2rem; background: rgba(0,0,0,.88); color: #d8dce2; font-size: 1.05rem; line-height: 1.5; cursor: pointer; z-index: 10; }
   #benchArm .dim { color: #9aa3ad; font-size: .95rem; }
@@ -52,6 +54,7 @@
   <button id="stopBtn" disabled>Stop</button>
   <button id="fsBtn" disabled>Fullscreen</button>
   <button id="exportBtn" disabled title="render the whole loop through the analytic renderer and save it as a .webm — any screen that plays video becomes an emitter">Export loop video</button>
+  <label style="margin-left:.8rem" title="live: the canvas renders each frame as it is due (the lattice pacer). video: the loop is rendered once to a WebM by the export's path, kept in this browser, and played in the plate's place — the media pipeline presents the frames">emission <select id="emitMode"><option value="live">live render</option><option value="video">rendered video</option></select></label>
   loop <input id="loopSecs" type="number" value="60" min="10" style="width:4rem"> s
   <label style="margin-left:.8rem"><input id="freezeChk" type="checkbox" checked> freeze between loops,
     <input id="cdSecs" type="number" value="3" min="1" max="10" style="width:3rem"> s countdown</label>
@@ -105,7 +108,7 @@
 <div id="valOut"></div>
 <div id="flickOut"></div>
 
-<div id="stage"><canvas id="cv" width="1024" height="1024" style="display:none"></canvas></div>
+<div id="stage"><canvas id="cv" width="1024" height="1024" style="display:none"></canvas><video id="pv" muted loop playsinline style="display:none"></video></div>
 <div id="hud"></div>
 
 <script src="../src/prng.js"></script>
@@ -145,6 +148,8 @@ function ocApplyDring(p) {
 let running = false, schedules = null, loopFrames = 0, lastF = -1, fidCanvas = null;
 let loopGen = 0;   // the rAF chain's generation: a stop then a start inside one task once left the OLD chain alive beside the new one (two ticks per vsync, every frame short) — a chain not of the current generation ends itself (2026-12-28)
 let drawn = 0, fpsWindow = [], ticker = null;
+let emissionActive = null;   // "live" | "video" while running — the rendered emission (2026-12-31)
+const vid = { url: null, meta: null, cached: false, presented: 0, spans: {}, short: 0, long: 0, stalls: 0, lastT: null, loops: 0, lastMedia: 0 };
 /* THE FRAME PACER (2026-12-27). The emission used to advance its frame index
    on the wall clock — floor((now − t0)·fps) — from two drivers at once: the
    rAF chain and a 33 ms timer. Whichever fired first after a frame boundary
@@ -850,7 +855,8 @@ function prepareV3() {
   return { fps, layout, carousels, payloadBytes, envInfo, envBytes, freezeF, effLoopFrames, schedules, schedulesT, beaconSchedule, beaconSchedulesT };
 }
 
-/* Export the emission loop as a VIDEO FILE. Frames come from the ANALYTIC
+/* Render the emission loop as a VIDEO FILE (the export button downloads it; the
+   rendered emission, below, plays it in the plate's place). Frames come from the ANALYTIC
    renderer (emission.js — the exact pixels the suite decodes, not the live
    canvas approximation) → WebCodecs VP9 at a transparent bitrate → a
    dependency-free WebM (webm-mux.js). The emitter becomes a media file: any
@@ -858,7 +864,8 @@ function prepareV3() {
    carries the timing instead of rAF/canvas. Feeding the exported file back
    into receive.html is the software loopback. The countdown face is exported
    without the human-facing digit (cosmetic only). */
-async function exportLoopVideo() {
+async function renderLoopVideo(opts) {
+  opts = opts || {};
   if (!validate()) return null;
   if (!OC.profile.isV3(profile)) { $("hud").textContent = "export: v3-family profiles only (v3 / v3hr / v3i)"; return null; }
   if (typeof VideoEncoder === "undefined") { $("hud").textContent = "export: WebCodecs VideoEncoder unavailable in this browser"; return null; }
@@ -923,8 +930,9 @@ async function exportLoopVideo() {
     vf.close();
   };
   const tick = (f) => {
+    if (opts.onProgress && f % 15 === 0) opts.onProgress(f, loopFramesTotal);
     if (f % 15 === 0)
-      $("hud").textContent = "exporting " + f + "/" + loopFramesTotal + " frames (" +
+      $("hud").textContent = "rendering " + f + "/" + loopFramesTotal + " frames (" +
         ((performance.now() - tStart) / 1000).toFixed(0) + " s" + (pool.length ? ", " + pool.length + " cores" : "") + ")…";
   };
 
@@ -977,12 +985,90 @@ async function exportLoopVideo() {
   window.lastExport = blob; // in-page verification hook
   const name = "phryctoros-" + $("rateSel").value + (profile.plate.corner_style === "quadrant" ? "-quad" : "") +
     ($("payloadChk").checked ? "-payload" : "-reference") + "-loop" + Math.round(profile.countdown.loop_s) + "s.webm";
-  $("hud").textContent = "export done: " + name + " — " + (blob.size / 1048576).toFixed(1) + " MB, " +
-    loopFramesTotal + " frames @ " + fps + " fps — receiver settings: " + ocSettingsString().replace(/capfps=\d+/, "capfps=30") +
-    " (capture fps 30 when decoding the FILE itself; 60 when filming it off a screen)";
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  return blob;
+  $("hud").textContent = (opts.download === false ? "rendered: " : "export done: ") + name + " — " + (blob.size / 1048576).toFixed(1) + " MB, " +
+    loopFramesTotal + " frames @ " + fps + " fps" + (opts.download === false ? "" : " — receiver settings: " + ocSettingsString().replace(/capfps=\d+/, "capfps=30") +
+    " (capture fps 30 when decoding the FILE itself; 60 when filming it off a screen)");
+  if (opts.download !== false) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  return { blob, frames: loopFramesTotal, fps, W, H, name };
+}
+
+/* THE RENDERED EMISSION (2026-12-31, "a version of the emitter page that renders the video then plays that
+   video instead of trying to render it live"). The loop is rendered once through renderLoopVideo — the analytic
+   renderer's pixels, VP9 at 16 Mbit/s, a WebM — kept in this browser (IndexedDB "oc-renders") under a key of
+   everything the frames depend on, and PLAYED in the plate's place by the <video> element, looped. The media
+   pipeline presents the frames on its own clock: no rAF, no pacer, nothing for a stalled main thread to hold.
+   The heartbeat reports what it presented and dropped (requestVideoFrameCallback, getVideoPlaybackQuality) in
+   the pacer's fields with pace "video", so the bench's checks and the trial row read the same way. The bench
+   arms either emission (the arm's `emission`); the select beside Start chooses by hand. */
+const RENDER_VERSION = 1;   // bump when the analytic renderer's pixels change: cached renders are keyed by it
+const renderKey = (W, H, fps, frames) => JSON.stringify({ v: RENDER_VERSION, settings: ocSettingsString(), msg: $("payloadTxt").value || " ", payload: $("payloadChk").checked, overlay: window.ocBenchOverlay || null, W, H, fps, frames });
+const vdb = {
+  open: () => new Promise((res, rej) => { const r = indexedDB.open("oc-renders", 1); r.onupgradeneeded = () => { r.result.createObjectStore("videos"); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }),
+  get: async (key) => { const db = await vdb.open(); return new Promise((res, rej) => { const rq = db.transaction("videos", "readonly").objectStore("videos").get(key); rq.onsuccess = () => res(rq.result || null); rq.onerror = () => rej(rq.error); }); },
+  put: async (key, val) => { const db = await vdb.open(); return new Promise((res, rej) => { const tx = db.transaction("videos", "readwrite"); tx.objectStore("videos").put(val, key); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); }
+};
+function videoFrameTick(now, md) {   // every frame the media pipeline presented: the pacer's receipt, read from the display's side
+  if (emissionActive !== "video" || !running) return;
+  const R = 1000 / 60, hold = Math.max(1, Math.round(60 / profile.frame_rate_hz));
+  vid.presented = md.presentedFrames;
+  if (vid.lastT !== null) {
+    const spans = Math.max(1, Math.round((md.expectedDisplayTime - vid.lastT) / R)), k = spans >= 9 ? "9+" : String(spans);
+    vid.spans[k] = (vid.spans[k] || 0) + 1;
+    if (spans < hold) vid.short++; else if (spans > hold) { vid.long++; if (spans >= 3 * hold) vid.stalls++; }
+  }
+  vid.lastT = md.expectedDisplayTime;
+  if (md.mediaTime < vid.lastMedia) vid.loops++;
+  vid.lastMedia = md.mediaTime;
+  fpsWindow.push(md.expectedDisplayTime);
+  while (fpsWindow.length && md.expectedDisplayTime - fpsWindow[0] > 2000) fpsWindow.shift();
+  lastF = Math.round(md.mediaTime * profile.frame_rate_hz);
+  $("pv").requestVideoFrameCallback(videoFrameTick);
+}
+function videoReceipt() {   // the pacer's fields from the media pipeline's own counts (plate-hud; the trial row's plate column)
+  const pv = $("pv"), q = pv.getVideoPlaybackQuality ? pv.getVideoPlaybackQuality() : null;
+  return { pace: "video", emission: "video", vsync_hz: null, hold: Math.max(1, Math.round(60 / profile.frame_rate_hz)), frames_by_span: Object.assign({}, vid.spans),
+           short_frames: vid.short, long_frames: vid.long, stalls: vid.stalls, lag_frames: null, skipped_frames: q ? q.droppedVideoFrames : null,
+           video: { presented: vid.presented, total: q ? q.totalVideoFrames : null, dropped: q ? q.droppedVideoFrames : null, loops: vid.loops,
+                    frames: vid.meta ? vid.meta.frames : null, fps: vid.meta ? vid.meta.fps : null, mb: vid.meta && vid.meta.blob ? +(vid.meta.blob.size / 1048576).toFixed(1) : null,
+                    cached: vid.cached, time: +pv.currentTime.toFixed(2) } };
+}
+function playVideo(rec) {
+  const pv = $("pv"), cv = $("cv");
+  if (vid.url) { try { URL.revokeObjectURL(vid.url); } catch (e) {} }
+  Object.assign(vid, { url: URL.createObjectURL(rec.blob), meta: rec, presented: 0, spans: {}, short: 0, long: 0, stalls: 0, lastT: null, loops: 0, lastMedia: 0 });
+  pv.src = vid.url; pv.width = rec.W; pv.height = rec.H;
+  pv.style.width = cv.style.width || (rec.W + "px"); pv.style.height = "auto"; pv.style.display = ""; cv.style.display = "none";
+  fpsWindow = []; running = true; lastF = -1; emissionActive = "video";
+  if (ticker) { clearInterval(ticker); ticker = null; }   // the watchdog watches the rAF loop; the media pipeline is its own
+  $("stopBtn").disabled = false; $("fsBtn").disabled = false;
+  pv.play().catch(e => { $("hud").textContent = "video play refused: " + e.message; });
+  if ("requestVideoFrameCallback" in pv) pv.requestVideoFrameCallback(videoFrameTick);
+  $("hud").textContent = "rendered emission: " + rec.frames + " frames @ " + rec.fps + " fps, " + (rec.blob.size / 1048576).toFixed(1) + " MB" + (vid.cached ? " (from the cache)" : " (rendered now)");
+}
+// Start the rendered emission: the cache first, else render and keep. hooks.progress(f, n) while rendering,
+// hooks.started() once the video plays, hooks.failed(why) otherwise.
+async function startVideoEmission(hooks) {
+  hooks = hooks || {};
+  const prep = prepareV3();
+  if (!prep) { if (hooks.failed) hooks.failed("the profile did not prepare"); return false; }
+  const fps = prep.fps, frames = Math.round(profile.countdown.loop_s * fps), geom3 = v3TileCenters(), W = geom3.w, H = geom3.h;
+  const key = renderKey(W, H, fps, frames);
+  let rec = null;
+  try { rec = await vdb.get(key); } catch (e) { rec = null; }
+  vid.cached = !!(rec && rec.blob);
+  if (!vid.cached) {
+    if (hooks.progress) hooks.progress(0, frames);
+    const out = await renderLoopVideo({ download: false, onProgress: (f, n) => { if (hooks.progress) hooks.progress(f, n); } });
+    if (!out) { if (hooks.failed) hooks.failed(String($("hud").textContent).slice(0, 300)); return false; }
+    rec = { blob: out.blob, frames: out.frames, fps: out.fps, W: out.W, H: out.H, made: new Date().toISOString(), settings: ocSettingsString() };
+    try { await vdb.put(key, rec); } catch (e) {}
+  }
+  playVideo(rec);
+  if (hooks.started) hooks.started();
+  return true;
 }
 
 function startV3() {
@@ -995,7 +1081,7 @@ function startV3() {
   cv.style.display = "";
   buildThetaTables();
   fpsWindow = []; pacer.reset(fps);
-  running = true; lastF = -1;
+  running = true; lastF = -1; emissionActive = "live";
   $("stopBtn").disabled = false; $("fsBtn").disabled = false;
   { const gen = ++loopGen; requestAnimationFrame((t) => loopV3(t, gen)); }
   if (ticker) clearInterval(ticker);
@@ -1003,9 +1089,10 @@ function startV3() {
 }
 
 $("applyBtn").onclick = validate;
-$("exportBtn").onclick = () => { exportLoopVideo(); };
+$("exportBtn").onclick = () => { renderLoopVideo({ download: true }); };
 $("startBtn").onclick = () => {
   if (!validate()) return;
+  if (OC.profile.isV3(profile) && $("emitMode").value === "video") { startVideoEmission({}); return; }   // the rendered emission
   if (OC.profile.isV3(profile)) { startV3(); return; }
   const secs = Math.max(10, +$("loopSecs").value || 60);
   loopFrames = secs * profile.frame_rate_hz;
@@ -1025,7 +1112,7 @@ $("startBtn").onclick = () => {
   cv.width = profile.render.size_px; cv.height = profile.render.size_px;
   cv.style.display = "";
   fpsWindow = []; pacer.reset(profile.frame_rate_hz);
-  running = true; lastF = -1;
+  running = true; lastF = -1; emissionActive = "live";
   $("stopBtn").disabled = false; $("fsBtn").disabled = false;
   { const gen = ++loopGen; requestAnimationFrame((t) => loop(t, gen)); }
   // The timer used to be a fallback driver (rAF throttled, the timer still
@@ -1034,8 +1121,15 @@ $("startBtn").onclick = () => {
   if (ticker) clearInterval(ticker);
   ticker = setInterval(watchdog, 250);
 };
-$("stopBtn").onclick = () => { running = false; loopGen++; if (ticker) { clearInterval(ticker); ticker = null; } $("cv").style.display = "none"; $("hud").textContent = "stopped"; };
-$("fsBtn").onclick = () => { $("cv").requestFullscreen && $("cv").requestFullscreen(); };
+$("stopBtn").onclick = () => {
+  running = false; loopGen++; if (ticker) { clearInterval(ticker); ticker = null; } $("cv").style.display = "none";
+  const pv = $("pv");   // the rendered emission, if it was playing
+  if (pv) { try { pv.pause(); } catch (e) {} pv.removeAttribute("src"); try { pv.load(); } catch (e) {} pv.style.display = "none"; }
+  if (vid.url) { try { URL.revokeObjectURL(vid.url); } catch (e) {} vid.url = null; }
+  emissionActive = null;
+  $("hud").textContent = "stopped";
+};
+$("fsBtn").onclick = () => { const el = emissionActive === "video" ? $("pv") : $("cv"); el.requestFullscreen && el.requestFullscreen(); };
 validate();
 </script>
 <script>
@@ -1302,13 +1396,13 @@ function ocArmFromSettings(s, msg) {
   const applyLook = (m) => {
     if (m.plate_px) plateW = +m.plate_px;
     const cv = $("cv");
-    if (plateW > 0) { cv.style.width = plateW + "px"; cv.style.height = "auto"; }
+    if (plateW > 0) { cv.style.width = plateW + "px"; cv.style.height = "auto"; $("pv").style.width = plateW + "px"; $("pv").style.height = "auto"; }
     showZoom();
     if (m.surround) document.body.style.background = m.surround;
   };
   // What the plate is emitting, in the fields a trial row wants to carry.
   const digest = () => ({
-    profile_version: profile.profile_version, preset: profile.preset,
+    profile_version: profile.profile_version, preset: profile.preset, emission: emissionActive || $("emitMode").value,
     beacon_amp: profile.beacon ? profile.beacon.amplitudes : undefined,
     beacon_k: profile.beacon ? profile.beacon.harmonics : undefined,
     M: profile.beacon ? profile.beacon.rotation.M : undefined,
@@ -1321,7 +1415,7 @@ function ocArmFromSettings(s, msg) {
     freeze_s: profile.countdown ? profile.countdown.freeze_s : undefined
   });
   const state = (id, extra) => Object.assign({
-    type: "plate-state", id, running, clicked, settings: ocSettingsString(), built: document.lastModified,
+    type: "plate-state", id, running, clicked, settings: ocSettingsString(), built: document.lastModified, emission: emissionActive || $("emitMode").value,
     session32: profile.session32, plate_px: plateW, digest: digest(), zoom: zoomInfo(),
     canvas: { w: $("cv").width, h: $("cv").height }
   }, extra || {});
@@ -1337,6 +1431,13 @@ function ocArmFromSettings(s, msg) {
     const v = OC.profile.validate(applyKnobs(JSON.parse(JSON.stringify(profile))));
     if (!v.ok) { post({ type: "plate-error", id: m.id, error: v.errors.join(" | ").slice(0, 600) }); return; }
     if (!clicked) { pending = m; face.style.display = "flex"; post(state(m.id, { waiting_click: true, warnings: v.warnings })); return; }
+    $("emitMode").value = m.emission === "video" ? "video" : "live";   // the bench's choice of emission (2026-12-31): the live render, or the rendered video
+    if (m.emission === "video") {
+      startVideoEmission({ progress: (f, n) => post(state(m.id, { rendering: true, progress: f, of: n })),
+                           started: () => post(state(m.id, { warnings: v.warnings })),
+                           failed: (why) => post({ type: "plate-error", id: m.id, error: "rendered emission: " + why }) });
+      return;
+    }
     $("startBtn").onclick();
     post(state(m.id, { warnings: v.warnings }));
   }
@@ -1354,10 +1455,10 @@ function ocArmFromSettings(s, msg) {
     showZoom();
     if (!chan) return;
     const fps = profile.frame_rate_hz, rfps = fpsWindow.length / 2;
-    const noVsync = running && pacer.lastCb > 0 && performance.now() - pacer.lastCb > 500;
+    const noVsync = running && emissionActive !== "video" && pacer.lastCb > 0 && performance.now() - pacer.lastCb > 500;
     post(Object.assign({ type: "plate-hud", running, zoom: zoomInfo(), fps: running ? +rfps.toFixed(1) : 0, target_fps: fps, frame: lastF,
            stalled: !!(running && ((fpsWindow.length >= 4 && rfps < fps * 0.7) || noVsync)), no_vsync: noVsync || undefined,
-           hud: String($("hud").textContent).slice(0, 160) }, running ? pacer.health() : {}));
+           hud: String($("hud").textContent).slice(0, 160) }, running ? (emissionActive === "video" ? videoReceipt() : Object.assign({ emission: "live" }, pacer.health())) : {}));
   }, 1000);
   window.ocBenchArm = arm;   // the selftest's handle
   post({ type: "plate-hello", built: document.lastModified });   // the page's build date, for a ticket's needs_page_after
@@ -1437,6 +1538,31 @@ function ocArmFromSettings(s, msg) {
     const refused = errorsOf().length >= 1 && running === false;
     asserts.push({ name: "an overlay that breaks the profile is refused with the validator's reason, nothing emits", ok: refused });
     if (running) $("stopBtn").onclick();
+    // THE RENDERED EMISSION (2026-12-31): armed as video on a short loop, the plate renders the loop once (VP9 through
+    // WebCodecs, where the browser has it), plays it looped in the canvas's place, reports the media pipeline's frames in
+    // the pacer's fields, and a second arm with the same settings finds the render in the cache
+    if (typeof VideoEncoder !== "undefined") {
+      const vsettings = settings.replace("loop=60", "loop=4");
+      const vArm = (id) => arm({ type: "arm", id, settings: vsettings, msg: "BENCH SELFTEST", overlay: { "frame_rate_hz": 20 }, plate_px: 500, surround: "#000000", emission: "video" });
+      const nSeen = seen.length, t0v = performance.now();
+      vArm("stv");
+      while (!(running && emissionActive === "video") && performance.now() - t0v < 90000) await new Promise(r => setTimeout(r, 200));
+      const rendering = seen.slice(nSeen).some(m => m.type === "plate-state" && m.id === "stv" && m.rendering);
+      await new Promise(r => setTimeout(r, 2500));
+      const vr = running ? videoReceipt() : null;
+      asserts.push({ name: "armed as video: the loop rendered (or came from the cache), the plate plays it looped in the canvas's place, frames presented and counted in the pacer's fields with pace video, none short",
+        ok: !!(running && emissionActive === "video" && $("pv").style.display !== "none" && $("cv").style.display === "none" && vr && vr.pace === "video" && vr.video.presented >= 20 && vr.short_frames === 0 &&
+               seen.slice(nSeen).some(m => m.type === "plate-state" && m.id === "stv" && m.running && m.emission === "video")),
+        detail: JSON.stringify({ rendering, vr, waited_s: +((performance.now() - t0v) / 1000).toFixed(1) }) });
+      $("stopBtn").onclick();
+      asserts.push({ name: "stop ends the rendered emission and hides the video", ok: running === false && emissionActive === null && $("pv").style.display === "none" });
+      const t1v = performance.now();
+      vArm("stv2");
+      while (!(running && emissionActive === "video") && performance.now() - t1v < 30000) await new Promise(r => setTimeout(r, 200));
+      asserts.push({ name: "a second arm with the same settings plays the cached render without rendering again", ok: running === true && emissionActive === "video" && vid.cached === true,
+        detail: JSON.stringify({ cached: vid.cached, waited_s: +((performance.now() - t1v) / 1000).toFixed(1) }) });
+      $("stopBtn").onclick();
+    }
     window.ocBenchOverlay = null;
     const fails = asserts.filter(a => !a.ok).length;
     const body = JSON.stringify({ selftest: true, bench: true, passes: asserts.length - fails, fails, asserts,
