@@ -18,7 +18,7 @@
 <h1>phryctoros — suite page 5: the registration track (continuous receiver, phase A)</h1>
 <p>TR: persistent registration/designation state, burst×hypothesis epochs, adaptive
 conviction, coalition exclusion at the peel — and the committed 2026-09-01 range-take
-specimen as the ranking-math regression fixture. Pages: <a href="test.html">v2</a> ·
+specimen as the ranking-math regression fixture; TR18: the identity across windows on an a5aa plate. Pages: <a href="test.html">v2</a> ·
 <a href="test-v3.html">v3</a> · <a href="test-v3-dring.html">D-ring</a> ·
 <a href="test-saddle.html">saddles</a>.</p>
 <div id="status" class="info">loading…</div>
@@ -869,6 +869,67 @@ async function main() {
     record("TR17 the clock walk on a crafted sequence (27 displayed frames of 28 emitted): every frame found and numbered as emitted — the skipped frame leaves a gap of one in the numbering (gaps 1) — the 40% blend dropped as the one straddler (dropped 1), the one-look frame kept, the unreadable look riding with its frame",
       same(fs, expectF) && same(sizes, expectSizes) && w.dropped === 1 && w.gaps === 1,
       "frames " + JSON.stringify(fs) + " sizes " + JSON.stringify(sizes) + " dropped " + w.dropped + " gaps " + w.gaps + " (SAME " + w.same.toFixed(3) + " TOL " + w.tol.toFixed(3) + ")");
+  }
+
+  // ——— TR18: the identity bank across windows — a5aa's counterpart of TR7 (the beacon as a construct, 2026-12-31) ———
+  if (caseOn("TR18")) {
+    await tick("TR18: the identity across windows — a5aa windows too short to seal alone, the bank seals across them by distinct reads…");
+    // A real a5aa twin at the module level, as TR7's a42q: render the loop lazily, decode SHORT windows (each holding
+    // four or five of the eight slots of a header cycle, so no window reads both kinds of header B twice AND header A
+    // on two rings), feed each window's result to the lease as the receiver does, and read the identity bank after each.
+    // The frames carry ABSOLUTE indices, so the rings' lags and the slots' numbers hold across windows and the bank's
+    // reads are the plate's (ring, slot) pairs. The windows are cut on the base ring's slot timing: the preamble, then
+    // one droplet every D·F frames (24 under the paced standard).
+    const p8 = OC.profile.profileV3(undefined, { session32: 0xC0DE5AA5, countdown: { freeze_s: 0, loop_s: 40 }, plate: { corner_style: "quadrant" } });
+    OC.profile.applyDring(p8, "a5aa");
+    p8.render = Object.assign({}, p8.render, { size_px: 448, scale_px_per_unit: 70 });
+    const R8 = p8.frame_rate_hz, n8 = Math.round(40 * R8);
+    const text8 = "the bank seals what no window could";
+    const pay8 = OC.fountain.textToBytes(text8);
+    const enc8 = OC.fountain.encodeCarousels(p8, pay8);
+    const wire8 = OC.fountain.selfFrame(pay8, 1), pcrc8 = OC.fountain.crc16(wire8);
+    const tag8 = OC.fountain.identityTag(enc8.session16, enc8.K, pcrc8);
+    const sched8 = OC.emission.buildSchedules(p8, n8, enc8.carousels);
+    const g8 = OC.fountain.geom(p8), a0 = p8.annuli[0], F0 = a0.rotation.frames_per_symbol;
+    const preF = p8.preamble_symbols * F0, dropF = Math.ceil(g8.dropletBits / Math.log2(a0.rotation.M)) * F0;
+    // windows in frames: slots 0–4 (header B on a4 and a0: one of each kind; header A on five rings), slots 5–8 (B on
+    // a1, a2, a3, a4: two of each kind; header A on a0 alone), slots 9–13 (a confirmation), slots 21–25 (overlapping nothing)
+    const wins8 = [[0, preF + 5 * dropF], [preF + 5 * dropF, preF + 9 * dropF + 8], [preF + 9 * dropF + 8, preF + 14 * dropF], [preF + 21 * dropF, preF + 26 * dropF]];
+    const st8 = HV.createStore(p8), lease8 = HV.leaseCreate({ operator: true });
+    const per8 = [];
+    let res2 = null;
+    for (let wi = 0; wi < wins8.length; wi++) {
+      const frames = [];
+      for (let f = wins8[wi][0]; f < wins8[wi][1]; f++) frames.push({ f, img: OC.emission.renderFrameV3(p8, f, { schedules: sched8, beaconSchedule: null }) });
+      const res = OC.pipeline.decodeSequence(frames, p8, { payload: true, plateSolve: true });
+      const em = !res.error && res.emitters[0];
+      if (wi === 1) res2 = res;
+      const got = em ? HV.leaseObserve(st8, lease8, res, p8, wi + 1) : { events: [] };
+      const tags = Object.keys(st8.contexts);
+      per8.push({ w: wi + 1, ok: !!em, locked: em ? em.annuli.filter(a => a && a.alignLag != null).length : 0,
+                  crc: em ? em.annuli.every(a => !a || !(a.alignMethod === "preamble" && !a.dropletsPassed)) : false,   // no preamble lock without droplets (the yield guard)
+                  methods: em ? em.annuli.map(a => a && a.alignMethod) : null,
+                  n: em && em.identity ? em.identity.n : null,
+                  sealed: (got.events || []).some(e => e.ev === "bank-seal" && e.by === "headers"),
+                  confirmed: (got.events || []).some(e => e.ev === "id-confirm"),
+                  tag: tags[0] || null, state: tags[0] ? st8.contexts[tags[0]].state : null });
+      await tick("TR18: window " + (wi + 1) + "/4 — " + (tags[0] ? ("bound " + tags[0] + " · " + st8.contexts[tags[0]].state) : "accumulating…"));
+    }
+    // the second window ALONE seals nothing: a fresh store reads two of each header-B kind but header A on one ring
+    const stB = HV.createStore(p8), leaseB = HV.leaseCreate({ operator: true });
+    if (res2 && !res2.error) HV.leaseObserve(stB, leaseB, res2, p8, 1);
+    const aloneSeals = Object.keys(stB.contexts).length > 0;
+    const key8 = per8[1].tag && st8.contexts[per8[1].tag].contentKey;
+    const peel8 = key8 && HV.tryPeelStore(st8, lease8, key8, p8);
+    const allLocked = per8.every(x => x.ok && x.locked === 5 && x.crc);
+    const w1Open = !per8[0].tag;
+    const w2Seal = per8[1].sealed && per8[1].tag === tag8 && per8[1].state === "bound";
+    const laterConfirm = per8[2].confirmed && per8[3].confirmed && per8[3].state === "bound" && per8[3].tag === tag8;
+    record("TR18 the identity across windows (a5aa, TR7's counterpart): windows of four or five slots under the eight-slot header cycle lock every ring, none by a preamble lock without droplets; the first (slots 0–4: one header B of each kind) seals nothing, the second (slots 5–8) seals the identity from the bank's distinct ring-and-slot reads across both windows — alone it seals nothing, header A read on one ring — with the tag the emitter computed; the third and the non-overlapping fourth confirm the bound context; and the store's peel validates the payload by the content key's CRC16",
+      allLocked && w1Open && w2Seal && !aloneSeals && laterConfirm && !!(peel8 && peel8.ok === true && peel8.text === text8),
+      "per window " + JSON.stringify(per8.map(x => ({ w: x.w, locked: x.locked, methods: x.methods, n: x.n, sealed: x.sealed, confirmed: x.confirmed, state: x.state }))) +
+      " · tag " + per8[1].tag + " want " + tag8 + " · w2 alone seals " + aloneSeals + " · peel " + (peel8 ? (peel8.ok + " " + (peel8.validatedBy || "")) : "none") +
+      " · windows (frames) " + JSON.stringify(wins8));
   }
 }
 
