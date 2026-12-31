@@ -25,10 +25,11 @@
   var MAGIC = 0xA7;
   /* HEADER B — the beacon as a construct (a5aa, ruled 2026-12-30). A profile
      that declares carriage.header_b carries its identity on the data rings:
-     four slots after every header A (c % 8 === 4) rides a droplet of kind B,
-     its two data bytes alternating by c % 16 — at 4 the wire's CRC16 (the
-     content fingerprint the envelope used to carry), at 12 the emission's
-     16-bit session (session32's low half). A B droplet's CRC8 is XORed with
+     four slots after each ring's header A rides a droplet of kind B (ring r:
+     A at c ≡ r, B at c ≡ r + 4 mod 8), its two data bytes either the wire's
+     CRC16 (the content fingerprint the envelope used to carry) or the
+     emission's 16-bit session (session32's low half) — the kinds alternate
+     in TIME across the rings (headerBKind). A B droplet's CRC8 is XORed with
      its kind's twist, so the kind is bound into the CRC exactly as the slot
      index is: a receiver that declares no header B reads nothing at those
      slots (what it takes for data fails the CRC and is dropped, never
@@ -78,8 +79,20 @@
     // ringCarouselLen). 1 is the original fixed 2K+12 and stays the DEFAULT for
     // any profile that does not declare one.
     var cv = (profile.carriage && profile.carriage.carousel_version) || 1;
+    var hb = !!(profile.carriage && profile.carriage.header_b) && (db - 8) / 8 >= 2;   // header B needs two data bytes a droplet
+    // The rings' header-B slots in TIME order within a carousel cycle: ring r's B slot sits at phase (r + HEADER_B_AT) mod 8,
+    // so with the annuli 0–4 the order is a4 (phase 0), a0 (4), a1 (5), a2 (6), a3 (7). headerBKind alternates the kinds
+    // along this order, cycle after cycle (bRank: annulus index → rank in the order; bCount: the rings carrying header B).
+    var bRank = {}, bCount = 0;
+    if (hb && profile.annuli) {
+      var order = profile.annuli.map(function (a) { return a.index; }).sort(function (x, y) {
+        var px = (((x + HEADER_B_AT) % HEADER_EVERY) + HEADER_EVERY) % HEADER_EVERY, py = (((y + HEADER_B_AT) % HEADER_EVERY) + HEADER_EVERY) % HEADER_EVERY;
+        return (px - py) || (x - y); });
+      for (var oi = 0; oi < order.length; oi++) bRank[order[oi]] = oi;
+      bCount = order.length;
+    }
     return { dropletBits: db, dataBits: db - 8, dataBytes: (db - 8) / 8, subsetVersion: sv, carouselVersion: cv,
-             headerB: !!(profile.carriage && profile.carriage.header_b) && (db - 8) / 8 >= 2 };   // header B needs two data bytes a droplet
+             headerB: hb, bRank: bRank, bCount: bCount };
   }
   // D = symbols per droplet. Ceil: droplet_bits divisible by 12 covers the
   // 2/3/4-bit constellations exactly; M=32 (5 bits, the v3 high-rate preset)
@@ -103,14 +116,20 @@
   function isHeaderASlot(c, g, r) { return (g && g.headerB) ? headerPhase(c, r) === 0 : c % HEADER_EVERY === 0; }
   function isHeaderBSlot(c, g, r) { return !!(g && g.headerB) && headerPhase(c, r) === HEADER_B_AT; }
   function isHeaderSlot(c, g, r) { return isHeaderASlot(c, g, r) || isHeaderBSlot(c, g, r); }
-  // The kind header-B slot c carries on ring r whose BASE seed is baseSeed — "content" or "session" — or null. The kinds
-  // alternate down the carousel (by the B slot's ordinal on the ring) and are staggered across rings by the seed's parity
-  // (an odd seed leads with the session), so the rings carrying one B slot read both kinds. The base seed is the annulus's
-  // own, not the tile's.
+  // The kind header-B slot c carries on ring r — "content" or "session" — or null. The kinds alternate IN TIME across the
+  // rings: a B slot's ordinal is bCount × its carousel cycle + its ring's rank in the cycle's time order (g.bRank), so
+  // consecutive B slots on the plate carry opposite kinds, cycle boundaries included, and any four in a row hold two of
+  // each. With an odd ring count (a5aa's five) each ring's kind also flips every cycle, so every ring carries both kinds
+  // over time; an even count would fix each ring's kind. (Until 2026-12-31 the kinds alternated per RING per cycle and
+  // were staggered across the rings by the seed's parity — balanced over a whole cycle, but the two-ring group at the end
+  // of a cycle carried the kind the three-ring group opened the next with, so a window shorter than the 9.6-s cycle that
+  // spanned the boundary read one kind three or four times and the other once or never: 5 seals in 47 at window one on the
+  // bench of 2026-12-31. The seed no longer enters; baseSeed stays in the signature for its callers.)
   function headerBKind(c, g, baseSeed, r) {
     if (!isHeaderBSlot(c, g, r)) return null;
-    var k = Math.floor((c - (r || 0) - HEADER_B_AT) / HEADER_EVERY);
-    return ((((k + ((baseSeed || 0) & 1)) % 2) + 2) % 2 === 0) ? "content" : "session";
+    var m = Math.floor(c / HEADER_EVERY), n = (g && g.bCount) || 1, rank = (g && g.bRank && g.bRank[r || 0]) || 0;
+    var i = n * m + rank;
+    return ((((i % 2) + 2) % 2) === 0) ? "content" : "session";
   }
   // The annulus index behind a ring seed (a tile's seed is the annulus's, shifted by tileSeed): the header slots are
   // staggered by it. 0 when nothing matches — the legacy layout.
