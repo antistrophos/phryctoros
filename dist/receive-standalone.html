@@ -11328,7 +11328,7 @@ window.ocCam = (() => {
   return fps > 0 ? { fps, E: (+u.get("exp") || 0) / 1000, phase: (+u.get("phase") || 0) / 1000 } : null;
 })();
 window.ocClockOff = new URLSearchParams(location.search).get("clock") === "0";
-window.ocTriage = (() => { const t = new URLSearchParams(location.search).get("triage"); return t === "0" ? false : t === "steer" ? "steer" : "shadow"; })();   // ?triage=0 off · ?triage=steer STEER (pipeline.js triagePlan: the picks sampled first, the fallbacks on the clock's verdict) · otherwise SHADOW (triageShadow: computed and reported, steering nothing); a capture preset's `triage` sets it too
+window.ocTriage = (() => { const t = new URLSearchParams(location.search).get("triage"); return t === "0" ? false : t === "shadow" ? "shadow" : "steer"; })();   // the look triage's mode: STEER by default (ruled 2026-12-30 after its first bench run — a third of the looks, nothing lost: pipeline.js triagePlan, the picks sampled first, the fallbacks on the clock's verdict) · ?triage=shadow SHADOW (triageShadow: computed and reported, steering nothing) · ?triage=0 off; a capture preset's `triage` sets it too
 window.ocGpuSample = new URLSearchParams(location.search).get("gpu") !== "0";    // ?gpu=0: the decode worker samples the rings on the CPU (stage 2 of the GPU pipeline, 2026-12-29)
 window.ocGpuVerify = new URLSearchParams(location.search).get("gpuverify") === "1";   // ?gpuverify=1: the CPU sampler runs beside the GPU on every look; the disagreement rides into the log
 (function () {   // the parity oracle's box in the metadata row mirrors the flag; a capture preset sets both (the knife-edge ticket, 2026-12-29)
@@ -13433,7 +13433,7 @@ window.ocIntakeReady = (async function () {
     capture: {
       "diagnostic · diag on · until Stop": { diag: true, cap: 240, trials: 0, loop: 180 },
       "parity oracle · diag on · until Stop": { diag: true, gpuverify: true, cap: 240, trials: 0, loop: 180 },
-      "steer · diag on · until Stop": { diag: true, triage: "steer", cap: 240, trials: 0, loop: 180 },
+      "shadow triage · diag on · until Stop": { diag: true, triage: "shadow", cap: 240, trials: 0, loop: 180 },
       "quick look · 3 trials": { diag: false, cap: 150, trials: 3, loop: 180 },
       "baseline · diag off · until Stop": { diag: false, cap: 240, trials: 0, loop: 180 }
     }
@@ -13470,7 +13470,7 @@ window.ocIntakeReady = (async function () {
       if (kind === "camera" && (p.res || "1920x1080") === cur.res && +p.capfps === cur.capfps && (p.body || "") === cur.body &&
           (p.dev ? (String(devLabel()).toLowerCase().includes(String(p.dev).toLowerCase()) || (B.cameraDev || "").toLowerCase() === String(p.dev).toLowerCase())
                  : (!devLabel() && !B.cameraDev))) return name;
-      if (kind === "capture" && !!p.diag === cur.diag && !!p.gpuverify === !!cur.gpuverify && (p.triage || "shadow") === cur.triage && +p.cap === cur.cap && +(p.trials || 0) === cur.trials && +p.loop === cur.loop) return name;
+      if (kind === "capture" && !!p.diag === cur.diag && !!p.gpuverify === !!cur.gpuverify && (p.triage || "steer") === cur.triage && +p.cap === cur.cap && +(p.trials || 0) === cur.trials && +p.loop === cur.loop) return name;
     }
     return "";
   }
@@ -13483,7 +13483,7 @@ window.ocIntakeReady = (async function () {
     const surT = $("b_sur").options[$("b_sur").selectedIndex]; 
     return "plate " + p.dring + " · " + fps + " fps" + (other.length ? " + " + other.join(", ") : "") + " · " + p.px + " px on " + (surT ? surT.textContent : p.surround) +
       "   |   camera " + (c.dev || "any") + " · " + String(c.res).replace("x", "×") + " @ " + c.capfps + " fps" + (c.body ? " · body: " + c.body : "") +
-      "   |   capture diag " + (k.diag ? "ON" : "off") + " · cap " + k.cap + " s · " + (k.trials ? k.trials + " trials" : "until Stop") + " · loop " + k.loop + " s" + (k.gpuverify ? " · PARITY ORACLE on" : "") + (k.triage !== "shadow" ? " · triage " + k.triage.toUpperCase() : "");
+      "   |   capture diag " + (k.diag ? "ON" : "off") + " · cap " + k.cap + " s · " + (k.trials ? k.trials + " trials" : "until Stop") + " · loop " + k.loop + " s" + (k.gpuverify ? " · PARITY ORACLE on" : "") + (k.triage !== "steer" ? " · triage " + k.triage.toUpperCase() : "");
   }
   function refreshShotBar() {
     for (const kind in SHOT_SEL) { const sel = $(SHOT_SEL[kind]); if (sel) sel.value = shotMatch(kind, sel.value); }
@@ -13522,7 +13522,7 @@ window.ocIntakeReady = (async function () {
       try { localStorage.setItem("oc_diag", window.ocDiag ? "1" : "0"); } catch (e) {}
       window.ocGpuVerify = !!c.gpuverify;   // the parity oracle, read at decode time too; a preset without it turns it off
       if ($("m_gpuv")) $("m_gpuv").checked = window.ocGpuVerify;
-      if (c.triage !== undefined) window.ocTriage = c.triage === "steer" ? "steer" : c.triage === "off" ? false : "shadow";   // the look triage's mode (steer · shadow · off), read at decode time
+      if (c.triage !== undefined) window.ocTriage = c.triage === "shadow" ? "shadow" : c.triage === "off" ? false : "steer";   // the look triage's mode (steer · shadow · off), read at decode time; a preset without it leaves the mode as it stands (the page's default is steer; ?triage= sets it)
       if (c.cap) $("b_cap").value = String(c.cap);
       $("b_n").value = String(c.trials || 0);
       if (c.loop) $("b_loop").value = String(c.loop);
@@ -13624,7 +13624,7 @@ window.ocIntakeReady = (async function () {
     out.push({ name: "this window is visible", ok: document.visibilityState === "visible", pre: true });
     if (s0.capture) out.push({ name: "diag " + (s0.capture.diag ? "on" : "off"), ok: !!window.ocDiag === !!s0.capture.diag, pre: true });
     if (s0.capture) out.push({ name: "the parity oracle " + (s0.capture.gpuverify ? "on" : "off"), ok: !!window.ocGpuVerify === !!s0.capture.gpuverify, pre: true });
-    if (s0.capture && s0.capture.triage) out.push({ name: "the look triage in " + s0.capture.triage + " mode", ok: (window.ocTriage === "steer" ? "steer" : window.ocTriage === false ? "off" : "shadow") === s0.capture.triage, pre: true });
+    if (s0.capture) { const wantT = s0.capture.triage || "steer"; out.push({ name: "the look triage in " + wantT + " mode", ok: (window.ocTriage === "steer" ? "steer" : window.ocTriage === false ? "off" : "shadow") === wantT, pre: true }); }
     const nr = needAfter(t, "receiver"), np = needAfter(t, "plate");
     if (nr) {
       const rx = builtAfter(document.lastModified, nr);
