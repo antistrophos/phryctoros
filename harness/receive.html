@@ -185,7 +185,7 @@ window.ocCam = (() => {
   return fps > 0 ? { fps, E: (+u.get("exp") || 0) / 1000, phase: (+u.get("phase") || 0) / 1000 } : null;
 })();
 window.ocClockOff = new URLSearchParams(location.search).get("clock") === "0";
-window.ocTriage = new URLSearchParams(location.search).get("triage") === "0" ? false : "shadow";   // ?triage=0: the look triage off; otherwise SHADOW mode (pipeline.js triageShadow, 2026-12-30): computed and reported on every window, steering nothing
+window.ocTriage = (() => { const t = new URLSearchParams(location.search).get("triage"); return t === "0" ? false : t === "steer" ? "steer" : "shadow"; })();   // ?triage=0 off · ?triage=steer STEER (pipeline.js triagePlan: the picks sampled first, the fallbacks on the clock's verdict) · otherwise SHADOW (triageShadow: computed and reported, steering nothing); a capture preset's `triage` sets it too
 window.ocGpuSample = new URLSearchParams(location.search).get("gpu") !== "0";    // ?gpu=0: the decode worker samples the rings on the CPU (stage 2 of the GPU pipeline, 2026-12-29)
 window.ocGpuVerify = new URLSearchParams(location.search).get("gpuverify") === "1";   // ?gpuverify=1: the CPU sampler runs beside the GPU on every look; the disagreement rides into the log
 (function () {   // the parity oracle's box in the metadata row mirrors the flag; a capture preset sets both (the knife-edge ticket, 2026-12-29)
@@ -1128,9 +1128,9 @@ async function harvestDecode(v, geo, file) {
     if (tris.length) {
       const tr = tris[0];
       wRec.triage = tris.length === 1 ? tr : tris;
-      const lockedTri = tris.find(t => t.beat_self && t.beat_self.locked);
+      const lockedTri = tris.find(t => t.beat_carry && t.beat_carry.locked);
       if (lockedTri) {
-        const bs = lockedTri.beat_self;
+        const bs = lockedTri.beat_carry;   // the window's own beat when it locked, else the labels' (in steer mode the picks alone leave the window's own loose)
         beatPs.push(bs.P); if (beatPs.length > 24) beatPs.shift();
         if (bs.width_ms <= 4) { beatPsNarrow.push(bs.P); if (beatPsNarrow.length > 24) beatPsNarrow.shift(); }
         const pool = beatPsNarrow.length >= 3 ? beatPsNarrow : beatPs;
@@ -1139,7 +1139,9 @@ async function harvestDecode(v, geo, file) {
         tr.prior_next = { P_ms: beatPrior.P_ms, from: beatPrior.P_from, n: beatPrior.n_P };   // what the next window will be judged against
       }
       const bsj = tr.beat_self && tr.beat_self.jumps ? tr.beat_self.jumps : [];
-      line += " — <span class='dim'>triage " + tr.mode + (tr.agree_cand_pct != null ? ": pick clean " + tr.agree_cand_pct + "% (= anchor " + tr.agree_anchor_pct + "%" + (tr.beat_source === "prior" && tr.agree_self_pct != null ? ", self " + tr.agree_self_pct + "%" : "") + ") of " + tr.frames_judged + " frames, " + tr.beat_source + " beat" + (typeof tr.prior_err_ms === "number" ? " off " + (tr.prior_err_ms > 0 ? "+" : "") + tr.prior_err_ms + " ms" : "") : tr.beat_source === "none" ? ": no beat lock" + (tr.beat_self && tr.beat_self.why ? " (" + tr.beat_self.why + ")" : "") : "") +
+      const stA = tr.steer;
+      line += " — <span class='dim'>triage " + tr.mode + (stA ? (stA.why ? ": not steered (" + stA.why + ")" : ": " + stA.looks_sampled + " of " + stA.looks_total + " looks (" + Math.round(100 * stA.looks_sampled / Math.max(1, stA.looks_total)) + "%), " + stA.fallback_slots + " fallback slot" + (stA.fallback_slots === 1 ? "" : "s") + ", " + stA.anchor + " beat" + (stA.frames != null ? ", " + stA.frames + " frames" : "")) : "") +
+        (tr.agree_cand_pct != null ? ": pick clean " + tr.agree_cand_pct + "% (= anchor " + tr.agree_anchor_pct + "%" + (tr.beat_source === "prior" && tr.agree_self_pct != null ? ", self " + tr.agree_self_pct + "%" : "") + ") of " + tr.frames_judged + " frames, " + tr.beat_source + " beat" + (typeof tr.prior_err_ms === "number" ? " off " + (tr.prior_err_ms > 0 ? "+" : "") + tr.prior_err_ms + " ms" : "") : (!stA && tr.beat_source === "none") ? ": no beat lock" + (tr.beat_self && tr.beat_self.why ? " (" + tr.beat_self.why + ")" : "") : "") +
         (bsj.length ? " · " + bsj.length + " jump" + (bsj.length > 1 ? "s" : "") + " (" + bsj.map(j => (j.ms > 0 ? "+" : "") + j.ms + " ms").join(", ") + ")" : "") +
         (tr.beat_labels && typeof tr.beat_labels.vs_self_ms === "number" ? " · labels Δ " + tr.beat_labels.vs_self_ms + " ms" : "") +
         (tr.labels ? " · " + tr.labels.dup + " dup / " + tr.labels.new + " new / " + tr.labels.straddle + " straddle" : tr.why ? " · " + tr.why : "") + "</span>";
@@ -2288,6 +2290,7 @@ window.ocIntakeReady = (async function () {
     capture: {
       "diagnostic · diag on · until Stop": { diag: true, cap: 240, trials: 0, loop: 180 },
       "parity oracle · diag on · until Stop": { diag: true, gpuverify: true, cap: 240, trials: 0, loop: 180 },
+      "steer · diag on · until Stop": { diag: true, triage: "steer", cap: 240, trials: 0, loop: 180 },
       "quick look · 3 trials": { diag: false, cap: 150, trials: 3, loop: 180 },
       "baseline · diag off · until Stop": { diag: false, cap: 240, trials: 0, loop: 180 }
     }
@@ -2311,7 +2314,7 @@ window.ocIntakeReady = (async function () {
     plate: () => ({ dring: $("b_dring").value, prof: $("b_prof").value, tiling: $("b_tiling").value, quad: $("b_quad").checked,
                     overlay: (readOverlay().ov || {}), surround: $("b_sur").value, px: +$("b_px").value }),
     camera: () => ({ dev: B.cameraDev !== undefined ? B.cameraDev : devLabel(), res: $("m_res") ? $("m_res").value : "1920x1080", capfps: captureFps(), body: B.cameraBody || "" }),
-    capture: () => ({ diag: !!window.ocDiag, gpuverify: window.ocGpuVerify ? true : undefined, cap: +$("b_cap").value || 240, trials: +$("b_n").value || 0, loop: +$("b_loop").value || 180 })
+    capture: () => ({ diag: !!window.ocDiag, gpuverify: window.ocGpuVerify ? true : undefined, triage: window.ocTriage === "steer" ? "steer" : window.ocTriage === false ? "off" : "shadow", cap: +$("b_cap").value || 240, trials: +$("b_n").value || 0, loop: +$("b_loop").value || 180 })
   };
   function shotMatch(kind, prefer) {
     const cur = shotRead[kind](), all = shotsOf(kind);
@@ -2324,7 +2327,7 @@ window.ocIntakeReady = (async function () {
       if (kind === "camera" && (p.res || "1920x1080") === cur.res && +p.capfps === cur.capfps && (p.body || "") === cur.body &&
           (p.dev ? (String(devLabel()).toLowerCase().includes(String(p.dev).toLowerCase()) || (B.cameraDev || "").toLowerCase() === String(p.dev).toLowerCase())
                  : (!devLabel() && !B.cameraDev))) return name;
-      if (kind === "capture" && !!p.diag === cur.diag && !!p.gpuverify === !!cur.gpuverify && +p.cap === cur.cap && +(p.trials || 0) === cur.trials && +p.loop === cur.loop) return name;
+      if (kind === "capture" && !!p.diag === cur.diag && !!p.gpuverify === !!cur.gpuverify && (p.triage || "shadow") === cur.triage && +p.cap === cur.cap && +(p.trials || 0) === cur.trials && +p.loop === cur.loop) return name;
     }
     return "";
   }
@@ -2337,7 +2340,7 @@ window.ocIntakeReady = (async function () {
     const surT = $("b_sur").options[$("b_sur").selectedIndex]; 
     return "plate " + p.dring + " · " + fps + " fps" + (other.length ? " + " + other.join(", ") : "") + " · " + p.px + " px on " + (surT ? surT.textContent : p.surround) +
       "   |   camera " + (c.dev || "any") + " · " + String(c.res).replace("x", "×") + " @ " + c.capfps + " fps" + (c.body ? " · body: " + c.body : "") +
-      "   |   capture diag " + (k.diag ? "ON" : "off") + " · cap " + k.cap + " s · " + (k.trials ? k.trials + " trials" : "until Stop") + " · loop " + k.loop + " s" + (k.gpuverify ? " · PARITY ORACLE on" : "");
+      "   |   capture diag " + (k.diag ? "ON" : "off") + " · cap " + k.cap + " s · " + (k.trials ? k.trials + " trials" : "until Stop") + " · loop " + k.loop + " s" + (k.gpuverify ? " · PARITY ORACLE on" : "") + (k.triage !== "shadow" ? " · triage " + k.triage.toUpperCase() : "");
   }
   function refreshShotBar() {
     for (const kind in SHOT_SEL) { const sel = $(SHOT_SEL[kind]); if (sel) sel.value = shotMatch(kind, sel.value); }
@@ -2376,6 +2379,7 @@ window.ocIntakeReady = (async function () {
       try { localStorage.setItem("oc_diag", window.ocDiag ? "1" : "0"); } catch (e) {}
       window.ocGpuVerify = !!c.gpuverify;   // the parity oracle, read at decode time too; a preset without it turns it off
       if ($("m_gpuv")) $("m_gpuv").checked = window.ocGpuVerify;
+      if (c.triage !== undefined) window.ocTriage = c.triage === "steer" ? "steer" : c.triage === "off" ? false : "shadow";   // the look triage's mode (steer · shadow · off), read at decode time
       if (c.cap) $("b_cap").value = String(c.cap);
       $("b_n").value = String(c.trials || 0);
       if (c.loop) $("b_loop").value = String(c.loop);
@@ -2477,6 +2481,7 @@ window.ocIntakeReady = (async function () {
     out.push({ name: "this window is visible", ok: document.visibilityState === "visible", pre: true });
     if (s0.capture) out.push({ name: "diag " + (s0.capture.diag ? "on" : "off"), ok: !!window.ocDiag === !!s0.capture.diag, pre: true });
     if (s0.capture) out.push({ name: "the parity oracle " + (s0.capture.gpuverify ? "on" : "off"), ok: !!window.ocGpuVerify === !!s0.capture.gpuverify, pre: true });
+    if (s0.capture && s0.capture.triage) out.push({ name: "the look triage in " + s0.capture.triage + " mode", ok: (window.ocTriage === "steer" ? "steer" : window.ocTriage === false ? "off" : "shadow") === s0.capture.triage, pre: true });
     const nr = needAfter(t, "receiver"), np = needAfter(t, "plate");
     if (nr) {
       const rx = builtAfter(document.lastModified, nr);
@@ -2812,8 +2817,19 @@ window.ocIntakeReady = (async function () {
     const Ps = twl.map(t => t.beat_self.P_ms);
     const sh = sumHist("straddle"); let scx = 0, scy = 0;
     sh.forEach((v, i) => { const a = 2 * Math.PI * (i + 0.5) / 10; scx += v * Math.cos(a); scy += v * Math.sin(a); });
+    const tst = tws.map(t => t.steer).filter(Boolean), tsd = tst.filter(x => !x.why);
+    const steerRow = tst.length ? {
+      windows: tst.length, steered: tsd.length, not_steered: tst.filter(x => x.why).map(x => x.why).reduce((a, w) => (a[w] = (a[w] || 0) + 1, a), {}),
+      anchors: tst.reduce((a, x) => (a[x.anchor] = (a[x.anchor] || 0) + 1, a), {}),
+      looks_total: tst.reduce((a, x) => a + (x.looks_total || 0), 0), looks_sampled: tst.reduce((a, x) => a + (x.looks_sampled || 0), 0),
+      sampled_pct: (() => { const t = tst.reduce((a, x) => a + (x.looks_total || 0), 0); return t ? +(100 * tst.reduce((a, x) => a + (x.looks_sampled || 0), 0) / t).toFixed(1) : null; })(),
+      fallback_slots: tsd.reduce((a, x) => a + (x.fallback_slots || 0), 0), fallbacks: tsd.reduce((a, x) => a + (x.fallbacks || 0), 0),
+      picks_rejected: tsd.reduce((a, x) => { const f = x.flagged || {}; for (const k in f) if (k !== "gap") a += f[k]; return a; }, 0),
+      flagged: tsd.reduce((a, x) => { const f = x.flagged || {}; for (const k in f) a[k] = (a[k] || 0) + f[k]; return a; }, {}),
+      bands2: tsd.filter(x => x.bands === 2).length, plan_ms: +tst.reduce((a, x) => a + (x.plan_ms || 0), 0).toFixed(0)
+    } : undefined;
     const triageRow = tws.length ? {
-      mode: tws[0].mode, windows: tws.length, prior_windows: twp.length, locked_windows: twl.length,
+      mode: tws[0].mode, windows: tws.length, prior_windows: twp.length, locked_windows: twl.length, steer: steerRow,
       broke_windows: twl.filter(t => (t.beat_self.jumps || []).length).length, jumps: twl.reduce((s, t) => s + (t.beat_self.jumps || []).length, 0),
       agree_anchor_pct: twp.length ? +(twp.reduce((s, t) => s + t.agree_anchor_pct, 0) / twp.length).toFixed(1) : null,
       agree_cand_pct: twp.length ? +(twp.reduce((s, t) => s + (t.agree_cand_pct || 0), 0) / twp.length).toFixed(1) : null,
@@ -3223,7 +3239,9 @@ window.ocIntakeReady = (async function () {
           detail: row.gpu ? JSON.stringify(row.gpu) : "no gpu receipt" });
         else if (window.ocGpuSample !== false) asserts.push({ name: "the rings were sampled on the GPU in the decode worker (or the receipt says why not)", ok: !!(row.gpu && (row.gpu.used || row.gpu.why || row.gpu.error)), detail: row.gpu ? JSON.stringify(row.gpu) : "no gpu receipt" });
         // THE LOOK TRIAGE, shadow mode (2026-12-30): computed on every window and steering nothing — the receipt must ride the row, with a beat lock on at least one window
-        if (window.ocTriage) asserts.push({ name: "the look triage ran in shadow mode: labels on every window, the beat locked on at least one, and where the carried beat was used nine picks in ten were clean looks of the clock's frame",
+        if (window.ocTriage === "steer") asserts.push({ name: "the look triage STEERED: the picks sampled first on every window, under six looks in ten sampled over the trial, the labels' beat the anchor on at least one window — and the payload above validated byte-for-byte through it",
+          ok: !!(row.triage && row.triage.mode === "steer" && row.triage.steer && row.triage.steer.steered >= 1 && row.triage.steer.steered === row.triage.steer.windows && row.triage.steer.sampled_pct <= 60 && (row.triage.steer.anchors.labels || 0) >= 1), detail: row.triage ? JSON.stringify(row.triage) : "no triage receipt" });
+        else if (window.ocTriage) asserts.push({ name: "the look triage ran in shadow mode: labels on every window, the beat locked on at least one, and where the carried beat was used nine picks in ten were clean looks of the clock's frame",
           ok: !!(row.triage && row.triage.windows >= 1 && row.triage.locked_windows >= 1 && row.triage.labels && (!row.triage.prior_windows || row.triage.agree_cand_pct >= 90)), detail: row.triage ? JSON.stringify(row.triage) : "no triage receipt" });
         const fails = asserts.filter(a => !a.ok).length;
         verdict = { selftest: true, bench: true, synth: synthCode, passes: asserts.length - fails, fails, asserts, row, want, got };

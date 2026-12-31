@@ -133,6 +133,53 @@
    }
   },
   {
+   "id": "steer-20fps-a6700",
+   "title": "Steer mode on photons: a42qx at 20 fps with the plate in Chrome — the picks sampled first, the fallbacks on the clock's verdict",
+   "why": "The look triage now chooses the looks before the sampler. Before the sampler it labels every look over the ring band, fits the labels' own beat with its straddlers as brackets, and takes one pick per slot — the look nearest the clean band's centre, the labels' straddles behind every clean one; the GPU job samples the picks, the frame clock walks them, and the slots whose pick the clock dropped or could not read, and the slots inside a numbering gap, send their fallbacks to a second job before the clock walks again. The shadow runs earned it: once the lattice pacer held the display's grid (bench-20261230232928) the carried beat's clean picks ran 93–97 % against a ceiling of 98 %, and the labels' beat locked on every window within a few milliseconds of the clock's. On the twin steer mode sampled 52 % of the looks (two looks a frame there) with no fallback and the payload intact. This ticket is its first run on camera frames, with the same plate, optics and browser as the beat-in-runs run so its rows read against those (the lattice pacer on both, the parity oracle off, diag on). What to read in each row's triage.steer: steered against windows (every window should steer; a window that did not says why); sampled_pct (three looks a frame on this camera: want 35–45 %, the picks plus the fallbacks); fallback_slots and picks_rejected per window (want a handful, and the flagged reasons — straddle, unreadable, gap — in proportion to what the clock dropped before); anchors (the labels on nearly every window). Beside it: the GPU receipt's read_ms and upload_ms against the beat-in-runs rows (want about a third), the decode time per window, t_payload, the beacon's seal and the droplets per window not worse than that run's — steering changes which looks are sampled, never how, and nothing the clock would have kept may be lost. The plate-in-Edge ticket stays behind as the stall-free control; twelve trials, until Stop is welcome.",
+   "twin": false,
+   "count": 12,
+   "bench": true,
+   "match": {},
+   "shot": {
+    "plate": {
+     "dring": "a42qx",
+     "prof": "v3",
+     "tiling": "1",
+     "quad": true,
+     "overlay": {
+      "frame_rate_hz": 20
+     },
+     "surround": "#000000"
+    },
+    "camera": {
+     "dev": "ILCE-6700",
+     "res": "1920x1080",
+     "capfps": 60,
+     "body": "M mode · 1/250 s · AF off · AE locked (set on the body)"
+    },
+    "capture": {
+     "diag": true,
+     "gpuverify": false,
+     "triage": "steer",
+     "cap": 240,
+     "trials": 0,
+     "loop": 180
+    }
+   },
+   "checklist": [
+    "Both pages hard-refreshed (Ctrl+F5): the bench page since the steer-mode commit of 2026-12-30 evening and the plate page since the lattice pacer's (15:20 MST) — the page checks below show both build dates, and the capture preset reads triage STEER",
+    "The plate in Chrome, as in the beat-in-runs run: Open plate window at 850 px, surround black, dragged clear of the camera's view, clicked once; its HUD reads hold 3 and pace lattice",
+    "Body: M mode, shutter 1/250 s, AF off, AE locked; the aperture as the last run left it, unchanged for the whole run; ISO as it meters",
+    "Camera on the tripod, the plate centred; the sight shows the fiducial at 125–159 px, grade A",
+    "Capture: diag on, the parity oracle off, triage steer; twelve trials or until Stop",
+    "Nothing else on the GPU during the run; a stall-heavy stretch you caused goes in the chat with its trial number"
+   ],
+   "needs_page_after": {
+    "receiver": "2026-12-31T00:40:00Z",
+    "plate": "2026-12-30T22:00:00Z"
+   }
+  },
+  {
    "id": "plate-in-edge-20fps-a6700",
    "title": "The plate in another browser: a42qx at 20 fps emitted from Edge while Chrome receives — does the receiver's GPU job still stall it?",
    "why": "Since the knife-edge fix (eca169f) the receiver's per-window GPU sampler job runs about 178 ms (77 before it) and reads back synchronously. In bench-20261230032111 the plate window held one frame 9+ refreshes once per receiver window (251 such holds in 18 trials, against 2 in the 49 trials of bench-20261229071323); the pacer never skips an index, so the emission fell 26–63 frames behind the wall clock per trial; the receiver's wall-clock frame axis reset the phase every 2–4 windows by 5–9 frames; the bank sealed in 9 trials of 18, at windows 11–17, where the baseline sealed 47 of 49 at a median of 8. This ticket moves the plate to a second browser — Edge, the same engine with a GPU process of its own — on the same GPU. If the long holds, the lag and the resets vanish, the choke is Chrome's GPU process and the receive-side fix (a chunked sampler job with an asynchronous readback) is sufficient; if they persist at one per window, the GPU itself is held by the 178 ms dispatch and only a shorter job or a second device escapes it. Everything else as in the knife-edge run: the oracle on, diag on, 1/250 s, the aperture as that run's last trials left it and unchanged throughout. Five Edge trials, then two or three with the plate back in Chrome as the control, same optics. What to read: each row's phase resets, the bank's sealing window, gaps and waits; and at the end the Edge plate's own pacer receipt — pacer.health() in the Edge plate's console — pasted into the chat. The plate column of these rows is the Chrome plate window's last heartbeat before it was closed, not the Edge plate's: ignore it. The Edge plate is armed from its console through the page's own bench arm (the intake this bench uses): ocBenchArm({type:\"arm\", id:\"edge\", settings:\"oc1 prof=v3 payload=1 tiling=1 quad=1 qrp=0 dring=a42qx loop=180 freeze=0 capfps=60\", msg:\"PHRYCTOROS CARRIES THE STORE\", overlay:{frame_rate_hz:20}, plate_px:850, surround:\"#000000\"}) — Edge's console wants the words allow pasting typed first; close DevTools before the run.",

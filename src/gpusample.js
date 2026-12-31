@@ -153,13 +153,15 @@
     function glErr(where) { var e = gl.getError(); if (e) throw new Error("gpusample WebGL error 0x" + e.toString(16) + " at " + where); }
 
     // THE FRAMES UP: every look of every group becomes a layer; the layer map rides the prep
-    function prepare(groups) {
-      if (prepCache) { var hit = prepCache.get(groups); if (hit) return hit; }
+    // lookSet (steer mode, 2026-12-30): an object keyed "gi:ci" — only those looks go up and get rows; a chosen set is never cached by its groups
+    function prepare(groups, lookSet) {
+      if (prepCache && !lookSet) { var hit = prepCache.get(groups); if (hit) return hit; }
       var t0 = nowMs();
       var looks = [], W = 0, H = 0, isFloat = null;
       for (var gi = 0; gi < groups.length; gi++) for (var ci = 0; ci < groups[gi].imgs.length; ci++) {
         var img = groups[gi].imgs[ci];
         if (!img || !img.data) continue;
+        if (lookSet && !lookSet[gi + ":" + ci]) continue;
         if (!W) { W = img.w; H = img.h; isFloat = !(img.data instanceof Uint8Array); }
         if (img.w !== W || img.h !== H || (!(img.data instanceof Uint8Array)) !== isFloat) throw new Error("mixed frame shapes in one window");
         looks.push({ gi: gi, ci: ci, img: img });
@@ -186,14 +188,14 @@
       }
       glErr("texSubImage3D");
       var prep = { W: W, H: H, looks: looks.length, layerOf: layerOf, upload_ms: +(nowMs() - t0).toFixed(1), bytes: looks.length * W * H * (isFloat ? 4 : 1) };
-      if (prepCache) prepCache.set(groups, prep);
+      if (prepCache && !lookSet) prepCache.set(groups, prep);
       return prep;
     }
 
     // THE JOB: one emitter's homographies, its rings, its ray counts → every contour of the window
-    function run(groups, Hs, chans, sampOptsFor) {
+    function run(groups, Hs, chans, sampOptsFor, lookSet) {
       if (lost) throw new Error("WebGL context lost");
-      var prep = prepare(groups);
+      var prep = prepare(groups, lookSet);
       var sample = SM(), profile = PR();
       var t0 = nowMs();
       var rings = [];

@@ -390,18 +390,30 @@
       // of pixels. The CPU sampler stays the path without a GPU (the suites
       // in-page, file://) and, with opts.gpuVerify, runs beside the GPU on
       // every look so their disagreement is measured, not assumed.
-      var gjob = null;
+      // STEER MODE (2026-12-30; triagePlan / steerGate below): with opts.triage === "steer" the plan runs before
+      // the sampler — the labels, the labels' beat, one pick per slot — and the GPU job samples the picks (band 1);
+      // the clock walks them; the slots whose pick the clock dropped or could not read, and the slots inside a
+      // numbering gap, send their fallbacks to a second job (band 2) and the clock is walked again with both. A
+      // window without a beat, and a window whose clock stands aside, run as today. Steering changes which looks
+      // are sampled, never how: the parity oracle holds on every look that is.
+      var plan = (opts.triage === "steer" && opts.frameClock !== false) ? triagePlan(groups, tracksH[emIdx].Hs, chans, profile, opts) : null;
+      var band = (plan && plan.band1) ? plan.band1 : null, gjob = null, gjob2 = null, gpuRun = null;
       if (opts.gpu && opts.gpu.ok) {
-        try { gjob = opts.gpu.run(groups, tracksH[emIdx].Hs, chans, sampOptsFor); }
+        gpuRun = function (set) { return opts.gpu.run(groups, tracksH[emIdx].Hs, chans, sampOptsFor, set || undefined); };
+        try { gjob = gpuRun(band); }
         catch (eG) { gjob = null; gpuInfo = { used: false, error: String((eG && eG.message) || eG) }; }
       } else if (opts.gpu && !gpuInfo) gpuInfo = { used: false, why: opts.gpu.why || "no sampler" };
       var parity = (gjob && opts.gpuVerify) ? { n: 0, max_dr: 0, sum_dr: 0, found_diff: 0, max_dc: 0 } : null;
-      if (gjob) {
-        gpuInfo = { used: true, looks: gjob.stats.looks, rings: gjob.stats.rings, nmax: gjob.stats.nmax, upload_ms: gjob.stats.upload_ms, run_ms: gjob.stats.run_ms, read_ms: gjob.stats.read_ms, parity: parity || undefined };
-        if (T) { T.gpu_upload = (T.gpu_upload || 0) + gjob.stats.upload_ms; T.gpu_run = (T.gpu_run || 0) + gjob.stats.run_ms; T.gpu_read = (T.gpu_read || 0) + gjob.stats.read_ms; }
-      }
+      var gpuNote = function () {
+        if (!gjob) return;
+        var st = gjob.stats, st2 = gjob2 ? gjob2.stats : null;
+        gpuInfo = { used: true, looks: st.looks + (st2 ? st2.looks : 0), rings: st.rings, nmax: st.nmax, upload_ms: +(st.upload_ms + (st2 ? st2.upload_ms : 0)).toFixed(1), run_ms: +(st.run_ms + (st2 ? st2.run_ms : 0)).toFixed(1), read_ms: +(st.read_ms + (st2 ? st2.read_ms : 0)).toFixed(1), bands: st2 ? 2 : 1, parity: parity || undefined };
+        if (T) { T.gpu_upload = (T.gpu_upload || 0) + gpuInfo.upload_ms; T.gpu_run = (T.gpu_run || 0) + gpuInfo.run_ms; T.gpu_read = (T.gpu_read || 0) + gpuInfo.read_ms; }
+      };
+      gpuNote();
       var sampleLook = function (gi, ci, a) {
         var g = gjob ? gjob.get(gi, ci, a) : null;
+        if (!g && gjob2) g = gjob2.get(gi, ci, a);
         if (!g) return sample.sampleBoundary(groups[gi].imgs[ci], tracksH[emIdx].Hs[gi], a, sampOptsFor(a));
         if (parity) {
           var c = sample.sampleBoundary(groups[gi].imgs[ci], tracksH[emIdx].Hs[gi], a, sampOptsFor(a));
@@ -415,11 +427,32 @@
         return g;
       };
       var tFc = T && tnow();
-      var fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, opts, sample, transform, sampOptsFor, T, tnow, sampleLook);
+      var fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, band ? Object.assign({}, opts, { lookSet: band }) : opts, sample, transform, sampOptsFor, T, tnow, sampleLook);
+      var steer = null;
+      if (plan) {
+        if (band && fc.clock) {
+          var gate = steerGate(plan, fc);
+          if (gate.looks) {
+            if (gpuRun) { try { gjob2 = gpuRun(gate.band2); } catch (eG2) { gjob2 = null; } }
+            var both = Object.assign({}, band, gate.band2);
+            fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, Object.assign({}, opts, { lookSet: both }), sample, transform, sampOptsFor, T, tnow, sampleLook);
+          }
+          steer = { mode: "steer", anchor: plan.anchor, slots: plan.slots, picks: plan.picks, looks_total: plan.looks, looks_sampled: plan.picks + (gate.looks || 0),
+                    fallback_slots: gate.flagged, fallbacks: gate.looks || 0, flagged: gate.whys, unseen: gate.unseen, bands: gjob2 ? 2 : 1, frames: fc.clock ? fc.groups.length : null, plan_ms: plan.ms,
+                    clock_looks: fc.clock ? fc.clock.looks.length : 0 };
+        } else if (band && !fc.clock) {
+          // the clock stood aside on the picks (beacon unreadable, …): the window runs as today, every look sampled
+          if (gpuRun) { try { gjob = gpuRun(null); gjob2 = null; } catch (eG3) { gjob = null; } }
+          fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, opts, sample, transform, sampOptsFor, T, tnow, sampleLook);
+          steer = { mode: "steer", anchor: plan.anchor, why: "clock stood aside on the picks: " + (fc.why || "identity"), looks_total: plan.looks, looks_sampled: plan.looks, plan_ms: plan.ms };
+        } else steer = { mode: "steer", anchor: plan.anchor, why: plan.why, looks_total: plan.looks, looks_sampled: plan.looks, plan_ms: plan.ms };
+        gpuNote();
+      }
       var fgroups = fc.groups;
       if (T) T.clock = (T.clock || 0) + (tnow() - tFc);
-      // THE LOOK TRIAGE, SHADOW MODE (2026-12-30): what the triage would pick, against what the clock decided — computed and reported, steering nothing (triageShadow below)
-      var tri = (opts.triage !== false && fc.clock) ? triageShadow(fc, groups, tracksH[emIdx].Hs, chans, profile, opts) : null;
+      // THE LOOK TRIAGE: shadow mode reports what the triage would pick against what the clock decided (triageShadow); steer mode reports its plan and the beat to carry (triageSteerBrief)
+      var tri = (opts.triage === "steer") ? (fc.clock ? triageSteerBrief(plan, steer, fc, profile) : null)
+              : (opts.triage !== false && fc.clock) ? triageShadow(fc, groups, tracksH[emIdx].Hs, chans, profile, opts) : null;
       if (T && tri) T.triage = (T.triage || 0) + (tri.brief.ms || 0);
       var annuliPairs = chans.map(function (a) {
         var kmax = Math.max.apply(null, a.boundary.harmonics) + 4;
@@ -966,7 +999,7 @@
                tile: tileOf ? tileOf[emIdx] : undefined,
                tileHinted: tileHinted && tileHinted[emIdx] ? true : undefined,
                frameClock: fc.clock ? fc.clock.brief : { identity: fc.why },   // the camera's looks → displayed frames (frameClock), or why the clock stood aside
-               triage: tri ? tri.brief : undefined,   // the look triage's shadow receipt (triageShadow, 2026-12-30): beat, labels, picks against the clock
+               triage: tri ? tri.brief : undefined,   // the look triage's receipt (2026-12-30): shadow — beat, labels, picks against the clock; steer — the plan, the gate, the beat to carry
                annuli: annuli, payload: payload };
     });
 
@@ -1097,10 +1130,11 @@
     // every look's spectrum on the clock ring, in camera order (the ring's
     // own pick reuses these: the cache)
     var ks = ca.boundary.harmonics, kmax = Math.max.apply(null, ks) + 4, sampOpts = sampOptsFor(ca);
-    var looks = [], cache = new Array(groups.length), nInvalid = 0;
+    var looks = [], cache = new Array(groups.length), nInvalid = 0, lookSet = opts.lookSet || null;   // steer mode: the band's looks only
     for (var gi = 0; gi < groups.length; gi++) {
       cache[gi] = new Array(groups[gi].imgs.length);
       for (var ci = 0; ci < groups[gi].imgs.length; ci++) {
+        if (lookSet && !lookSet[gi + ":" + ci]) continue;
         var tSm = T && tnow();
         var s = sampleLook ? sampleLook(gi, ci, ca) : sample.sampleBoundary(groups[gi].imgs[ci], Hs[gi], ca, sampOpts);
         var rRaw = new Float64Array(s.r);
@@ -1668,8 +1702,110 @@
     var gate = prior ? judge(prior) : null, ceil = self.locked ? judge(self) : null, J = gate || ceil;
     if (J) { out.slots = J.slots; out.frames_judged = J.frames_judged; out.slots_with_choice = J.slots_with_choice; out.agree_anchor_pct = J.agree_anchor_pct; out.agree_cand_pct = J.agree_cand_pct; out.picks_straddle = J.picks_straddle; }
     if (ceil) { out.agree_self_pct = ceil.agree_cand_pct; out.picks_straddle_self = ceil.picks_straddle; }   // the ceiling: judged by the window's own runs, every jump known
+    out.beat_carry = self.locked ? self : labBeat.locked ? labBeat : null;   // the beat the next window is judged against: the window's own when it locked, else the labels'
     out.ms = Math.round(triNow() - tS);
     return { brief: out, by: by };
+  }
+
+  /* STEER MODE (2026-12-30; the draft's items 4, 5, 6 and 9, on the gate the shadow runs met). triagePlan runs before
+     the sampler: the ring mask, the labels over every look, the labels' beat with the labels' straddlers as brackets;
+     the beat to steer by is the labels' when it locks, else the carried one; without either the window runs as
+     today. With a beat every look has a slot and a position u in the hold. Per slot the candidates are ordered by
+     |u − CLEAN_CENTRE|, the looks the labels call straddles behind every clean one (flagged, not dropped: a straddle
+     is still the fallback when nothing else reads); the first is the PICK, band 1. steerGate reads the clock's walk
+     over the picks — what the clock already judges, no new thresholds: a pick dropped as a straddler, weak, pulled,
+     faint, rescreen or deviant, a pick with no contour, and every slot inside a numbering gap, sends its fallbacks
+     to band 2. The draft's duplicate rule (a duplicate of a picked look last) is not applied: the labels' 'dup' marks
+     the clean looks of one frame, which are exactly the fallbacks wanted when a pick fails for a reason other than
+     content. */
+  function steerOrder(cands) {
+    var byDist = function (a, b) { return Math.abs(a.u - CLEAN_CENTRE) - Math.abs(b.u - CLEAN_CENTRE); };
+    var clean = cands.filter(function (c) { return c.label !== "straddle"; }).sort(byDist);
+    var strad = cands.filter(function (c) { return c.label === "straddle"; }).sort(byDist);
+    return clean.concat(strad);
+  }
+  function triagePlan(groups, Hs, chans, profile, opts) {
+    var tS = triNow(), looks = [];
+    for (var gi = 0; gi < groups.length; gi++) for (var ci = 0; ci < groups[gi].imgs.length; ci++) looks.push({ gi: gi, ci: ci, t: groups[gi].ts ? groups[gi].ts[ci] : undefined });
+    var out = { mode: "steer", looks: looks.length };
+    if (looks.length < 20) { out.why = "too few looks"; out.ms = Math.round(triNow() - tS); return out; }
+    for (var q = 0; q < looks.length; q++) if (typeof looks[q].t !== "number" || isNaN(looks[q].t)) { out.why = "no timestamps"; out.ms = Math.round(triNow() - tS); return out; }
+    var mask = null;
+    for (var g2 = 0; g2 < groups.length && !mask; g2++) { var img0 = groups[g2].imgs[0]; if (Hs[g2] && img0 && img0.data) mask = ringMask(img0, Hs[g2], chans, profile); }
+    if (!mask) { out.why = "no ring mask"; out.ms = Math.round(triNow() - tS); return out; }
+    var lab = triageLabels(looks.map(function (l) { return { img: groups[l.gi].imgs[l.ci] }; }), mask);
+    var dts = [];
+    for (var di = 1; di < looks.length; di++) if (looks[di].t > looks[di - 1].t) dts.push(looks[di].t - looks[di - 1].t);
+    dts.sort(function (x, y) { return x - y; });
+    var camPeriod = dts.length ? dts[dts.length >> 1] : 0;
+    var strL = looks.filter(function (l, i) { return lab.labels[i] === "straddle"; }).map(function (l) { return l.t; }).sort(function (x, y) { return x - y; });
+    var labBeat = beatFit(labelFrames(looks, lab.labels), profile.frame_rate_hz, { straddlers: strL, camPeriod: camPeriod });
+    var prior = (opts && opts.beat && opts.beat.locked) ? opts.beat : null;
+    var beat = labBeat.locked ? labBeat : prior;
+    out.labels = lab.hist; out.beat_labels = labBeat; out.cam_period_ms = round1(camPeriod * 1000); out.mask_px = mask.length;
+    out.anchor = labBeat.locked ? "labels" : prior ? "prior" : "none";
+    if (!beat) { out.why = "no beat"; out.ms = Math.round(triNow() - tS); return out; }
+    var slots = {}, keys = [];
+    for (var i = 0; i < looks.length; i++) {
+      var sl = beatSlot(beat, looks[i].t), S = slots[sl.k];
+      if (!S) { S = slots[sl.k] = { k: sl.k, cands: [] }; keys.push(sl.k); }
+      S.cands.push({ gi: looks[i].gi, ci: looks[i].ci, t: looks[i].t, u: sl.u, label: lab.labels[i] });
+    }
+    keys.sort(function (a, b) { return a - b; });
+    var band1 = {}, slotOfPick = {}, picks = 0;   // band1: membership ("gi:ci" → 1); slotOfPick: the pick's slot — kept apart, because slot 0 is a slot and would read as absence
+    for (var ki = 0; ki < keys.length; ki++) {
+      var S2 = slots[keys[ki]];
+      S2.order = steerOrder(S2.cands);
+      var pk = S2.order[0], pkey = pk.gi + ":" + pk.ci;
+      band1[pkey] = 1; slotOfPick[pkey] = S2.k; picks++;
+    }
+    out.slots = keys.length; out.picks = picks; out.band1 = band1; out.slotOfPick = slotOfPick; out.slotsByKey = slots; out.beat = beat;
+    out.ms = Math.round(triNow() - tS);
+    return out;
+  }
+  function steerGate(plan, fc) {
+    var clock = fc && fc.clock, flagged = {}, whys = {};
+    if (!clock || !plan || !plan.band1 || !plan.slotOfPick) return { band2: {}, flagged: 0, looks: 0, whys: whys };
+    var byKey = {};
+    for (var i = 0; i < clock.looks.length; i++) { var l = clock.looks[i]; byKey[l.gi + ":" + l.ci] = l; }
+    var flag = function (k, why) { if (flagged[k] === undefined) { flagged[k] = why; whys[why] = (whys[why] || 0) + 1; } };
+    var unseen = [];
+    for (var key in plan.slotOfPick) {
+      var k = plan.slotOfPick[key], l2 = byKey[key];
+      if (!l2) { flag(k, "unseen"); if (unseen.length < 8) unseen.push(key + "@" + k); }
+      else if (!l2.valid) flag(k, "unreadable");
+      else if (l2.straddler || l2.faint) flag(k, l2.why || "dropped");
+    }
+    // the slots inside a numbering gap: the display frames between two clock frames that no pick carried
+    var frs = fc.groups;
+    for (var j = 1; j < frs.length; j++) {
+      if (!(frs[j].f - frs[j - 1].f > 1)) continue;
+      var ka = null, kb = null;
+      for (var a = 0; a < frs[j - 1].looks.length && ka === null; a++) { var la = frs[j - 1].looks[a]; if (plan.slotOfPick[la.gi + ":" + la.ci] !== undefined) ka = plan.slotOfPick[la.gi + ":" + la.ci]; }
+      for (var b = 0; b < frs[j].looks.length && kb === null; b++) { var lb = frs[j].looks[b]; if (plan.slotOfPick[lb.gi + ":" + lb.ci] !== undefined) kb = plan.slotOfPick[lb.gi + ":" + lb.ci]; }
+      if (ka === null || kb === null) continue;
+      for (var kk = ka + 1; kk < kb; kk++) if (plan.slotsByKey[kk]) flag(kk, "gap");
+    }
+    var band2 = {}, n2 = 0, nf = 0;
+    for (var fk in flagged) {
+      nf++;
+      var S = plan.slotsByKey[fk];
+      if (!S) continue;
+      for (var o = 1; o < S.order.length; o++) { var c = S.order[o]; band2[c.gi + ":" + c.ci] = 1; n2++; }
+    }
+    return { band2: band2, flagged: nf, looks: n2, whys: whys, unseen: unseen.length ? unseen : undefined };
+  }
+  // the steer brief that rides the emitter's result: the plan, the clock's verdict on it, and the beat to carry
+  function triageSteerBrief(plan, steer, fc, profile) {
+    var tS = triNow();
+    var out = { mode: "steer", looks: plan.looks, frames: fc.groups.length, labels: plan.labels, cam_period_ms: plan.cam_period_ms, mask_px: plan.mask_px,
+                beat_labels: plan.beat_labels, beat_source: plan.anchor, steer: steer };
+    var self = beatFit(fc.groups, profile.frame_rate_hz, { straddlers: fc.clock.looks.filter(function (l) { return l.straddler && typeof l.t === "number"; }).map(function (l) { return l.t; }).sort(function (x, y) { return x - y; }), camPeriod: (plan.cam_period_ms || 0) / 1000 });
+    out.beat_self = self;   // on the picks alone the brackets are a hold wide: usually loose
+    if (plan.beat_labels && plan.beat_labels.locked && self.locked) out.beat_labels.vs_self_ms = round1(1000 * wrapHalf(plan.beat_labels.t0 - self.t0, self.P));
+    out.beat_carry = self.locked ? self : (plan.beat_labels && plan.beat_labels.locked) ? plan.beat_labels : null;
+    out.ms = (plan.ms || 0) + Math.round(triNow() - tS);
+    return { brief: out, by: null };
   }
 
   function placeByHints(centers, fids, tileOf, hints) {
@@ -1708,7 +1844,7 @@
   function round1(x) { return Math.round(x * 10) / 10; }
 
   var API = { decodeSequence: decodeSequence, decodeV3Auto: decodeV3Auto, placeByHints: placeByHints, clockWalk: clockWalk,
-              beatFit: beatFit, beatSlot: beatSlot, wrapHalf: wrapHalf, labelFrames: labelFrames, ringMask: ringMask, triageLabels: triageLabels, triageShadow: triageShadow };   // the look triage's pieces, for the suite (2026-12-30)
+              beatFit: beatFit, beatSlot: beatSlot, wrapHalf: wrapHalf, labelFrames: labelFrames, ringMask: ringMask, triageLabels: triageLabels, triageShadow: triageShadow, steerOrder: steerOrder, steerGate: steerGate, triagePlan: triagePlan };   // the look triage's pieces, for the suite (2026-12-30)
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   global.OC = global.OC || {}; global.OC.pipeline = API;
 })(typeof window !== "undefined" ? window : globalThis);
