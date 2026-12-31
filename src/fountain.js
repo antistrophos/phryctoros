@@ -91,16 +91,34 @@
   // droplet is a header — 12.5% overhead buys a header sighting every few
   // seconds of pooled 3-ring capture.
   var HEADER_EVERY = 8;
-  // g (fountain.geom): with header B declared the B slots are header slots too; without g, header A's alone (every legacy caller)
-  function isHeaderSlot(c, g) { return c % HEADER_EVERY === 0 || (!!(g && g.headerB) && c % HEADER_EVERY === HEADER_B_AT); }
-  // The kind header-B slot c carries on the ring whose BASE seed is baseSeed — "content" or "session" — or null. The kinds
-  // alternate down the carousel and are STAGGERED across rings by the seed's parity (an odd seed leads with the session),
-  // so a window that catches one B slot reads both kinds across the rings. Without the stagger a window read one kind on
-  // every ring and the other on none: the paced rings share one droplet cadence, so their slots coincide in time, and the
-  // first five-ring twin sealed a window late for it (2026-12-30 night). The base seed is the annulus's own, not the tile's.
-  function headerBKind(c, g, baseSeed) {
-    if (!g || !g.headerB || c % HEADER_EVERY !== HEADER_B_AT) return null;
-    return ((((c / HEADER_EVERY) | 0) + ((baseSeed || 0) & 1)) % 2 === 0) ? "content" : "session";
+  // The header slots on ring r (its annulus index). Without header B declared: header A alone at c ≡ 0 (mod 8) on every
+  // ring, as every legacy caller knows it (g and r may be left out). With header B (a5aa) the header slots are STAGGERED
+  // IN TIME across the rings (2026-12-31): ring r carries header A at c ≡ r and header B at c ≡ r + 4 (mod 8). The paced
+  // rings share one droplet cadence, so slot c sits at the same instant on every ring, and a plate stall kills that slot on
+  // all of them — with the headers at one residue it took a kind off every ring for a whole eight-slot cycle (the first a5aa
+  // bench: trial 9 lost header A at slots 0 and 8 on all five rings and sealed at window ten; trial 28 lost header B the same
+  // way and never sealed). Staggered, a stall takes one ring's header of a kind. The price: rings 1–3 put header A on one of
+  // the forced degree-1 seed slots (c = 1–3), which rings 0 and 4 keep.
+  function headerPhase(c, r) { return (((c - (r || 0)) % HEADER_EVERY) + HEADER_EVERY) % HEADER_EVERY; }
+  function isHeaderASlot(c, g, r) { return (g && g.headerB) ? headerPhase(c, r) === 0 : c % HEADER_EVERY === 0; }
+  function isHeaderBSlot(c, g, r) { return !!(g && g.headerB) && headerPhase(c, r) === HEADER_B_AT; }
+  function isHeaderSlot(c, g, r) { return isHeaderASlot(c, g, r) || isHeaderBSlot(c, g, r); }
+  // The kind header-B slot c carries on ring r whose BASE seed is baseSeed — "content" or "session" — or null. The kinds
+  // alternate down the carousel (by the B slot's ordinal on the ring) and are staggered across rings by the seed's parity
+  // (an odd seed leads with the session), so the rings carrying one B slot read both kinds. The base seed is the annulus's
+  // own, not the tile's.
+  function headerBKind(c, g, baseSeed, r) {
+    if (!isHeaderBSlot(c, g, r)) return null;
+    var k = Math.floor((c - (r || 0) - HEADER_B_AT) / HEADER_EVERY);
+    return ((((k + ((baseSeed || 0) & 1)) % 2) + 2) % 2 === 0) ? "content" : "session";
+  }
+  // The annulus index behind a ring seed (a tile's seed is the annulus's, shifted by tileSeed): the header slots are
+  // staggered by it. 0 when nothing matches — the legacy layout.
+  function ringIndexOf(profile, seed) {
+    var tiles = profile.tiling || 1;
+    for (var i = 0; i < profile.annuli.length; i++)
+      for (var t = 0; t < tiles; t++) if (tileSeed(profile.annuli[i].rotation.seed, t) === seed) return profile.annuli[i].index;
+    return 0;
   }
   function headerBBytes(kind, session16, pcrc16, g) {
     var h = new Uint8Array(g.dataBytes);
@@ -245,10 +263,10 @@
   }
 
   /* Droplet c's wire bytes: data(dataBytes) + crc8(c || data). */
-  function dropletBytes(c, blocks, K, ringSeed, payloadBytes, g, session16, baseSeed) {
-    var data, kindB = headerBKind(c, g, baseSeed);
+  function dropletBytes(c, blocks, K, ringSeed, payloadBytes, g, session16, baseSeed, r) {
+    var data, kindB = headerBKind(c, g, baseSeed, r);
     if (kindB) data = headerBBytes(kindB, session16 || 0, crc16(payloadBytes), g);
-    else if (isHeaderSlot(c, g)) data = headerBytes(K, payloadBytes, g);
+    else if (isHeaderSlot(c, g, r)) data = headerBytes(K, payloadBytes, g);
     else {
       data = new Uint8Array(g.dataBytes);
       var sub = subsetFor(ringSeed, c, K, g.subsetVersion);
@@ -356,7 +374,7 @@
       Ls.push(Lr);
       var syms = new Uint8Array(Lr * D);
       for (var c = 0; c < Lr; c++) {
-        var dr = dropletBytes(c, tb.blocks, tb.K, tileSeed(a.rotation.seed, tShift), payloadBytes, g, (profile.session32 || 0) & 0xFFFF, a.rotation.seed);
+        var dr = dropletBytes(c, tb.blocks, tb.K, tileSeed(a.rotation.seed, tShift), payloadBytes, g, (profile.session32 || 0) & 0xFFFF, a.rotation.seed, a.index);
         syms.set(bitsToSymbols(dr.data, dr.crc, a, g), c * D);
       }
       return syms;
@@ -409,7 +427,7 @@
       for (var j2 = 0; j2 < 8; j2++) crcRead = (crcRead << 1) | bits[g.dataBits + j2];
       var buf = new Uint8Array(g.dataBytes + 1);
       buf[0] = (+ck) & 0xFF; buf.set(bytes, 1);
-      var kB = headerBKind(+ck, g, annulus.rotation.seed);   // a header-B slot's CRC carries its kind's twist (none without header B declared)
+      var kB = headerBKind(+ck, g, annulus.rotation.seed, annulus.index);   // a header-B slot's CRC carries its kind's twist (none without header B declared)
       if ((crc8(buf, g.dataBytes + 1) ^ (kB ? B_TWIST[kB] : 0)) === crcRead) passed.push({ c: +ck, bytes: bytes });
     }
     passed.sort(function (a, b2) { return a.c - b2.c; });
@@ -603,7 +621,7 @@
     var flat = [];
     perRing.forEach(function (ring, ri) {
       if (ring && ring.droplets) ring.droplets.forEach(function (d, di) {
-        if (!isHeaderSlot(d.c, gE)) flat.push({ ri: ri, di: di, seed: ring.seed, c: d.c, ep: d.ep, lock: d.lock });
+        if (!isHeaderSlot(d.c, gE, ring.index != null ? ring.index : ringIndexOf(profile, ring.seed))) flat.push({ ri: ri, di: di, seed: ring.seed, c: d.c, ep: d.ep, lock: d.lock });
       });
     });
     var CAP = 1200, tried = 0;
@@ -737,10 +755,11 @@
     for (var r = 0; r < perRing.length; r++) {
       var ring = perRing[r];
       if (!ring || !ring.droplets) continue;
+      var rIx = g.headerB ? (ring.index != null ? ring.index : ringIndexOf(profile, ring.seed)) : 0;   // the header slots are staggered by the ring
       for (var i = 0; i < ring.droplets.length; i++) {
         var d = ring.droplets[i];
-        if (headerBKind(d.c, g, ring.seed)) continue;   // header B: the identity's droplets (identityOf), never the peel's (any seed tells a B slot)
-        if (isHeaderSlot(d.c, g)) {
+        if (isHeaderBSlot(d.c, g, rIx)) continue;   // header B: the identity's droplets (identityOf), never the peel's
+        if (isHeaderSlot(d.c, g, rIx)) {
           var h = parseHeader(d.bytes, g);
           if (h) {
             var hk = h.K + ":" + h.len + ":" + h.pcrc + ":" + (h.pcrcBits || 0);
@@ -880,11 +899,14 @@
   /* A window's identity sightings per emitter (a5aa): the majority of each
      header kind over every ring's verified droplets — A (K; the magic byte
      checked by parseHeader), B-content (the wire's CRC16), B-session (the
-     emission's 16-bit session). A tie is no majority. `rings` counts the
-     DISTINCT RINGS that carried each majority: two rings reading the same
-     value in one window are two independent droplets, and the lease counts
-     them as it counts two windows (harvest.js, the identity bank). The peel
-     never reads any of this. null for a profile without header B. */
+     emission's 16-bit session). A tie is no majority. `pairs` lists the
+     DISTINCT DROPLETS — ring index and slot, "r:c" — behind each majority:
+     two droplets with the same value are two independent reads (two rings at
+     one slot, or two slots of one ring), and a re-decode of the same slot by
+     the next sliding window is the same droplet and no read; the lease's
+     identity bank counts the pairs (harvest.js). `rings` is the distinct
+     rings among them. The peel never reads any of this. null for a profile
+     without header B. */
   function identityOf(perRing, profile) {
     var g = geom(profile);
     if (!g.headerB) return null;
@@ -893,27 +915,30 @@
       var ring = perRing[r];
       if (!ring || !ring.droplets) continue;
       var base = ring.base != null ? ring.base : ring.seed;   // the annulus's own seed names the kind; the pipeline carries it beside the tile seed
+      var rIx = ring.index != null ? ring.index : ringIndexOf(profile, ring.seed);   // the annulus index: the header slots are staggered by it
       for (var i = 0; i < ring.droplets.length; i++) {
-        var d = ring.droplets[i], kb = headerBKind(d.c, g, base), key = null, kind = null;
+        var d = ring.droplets[i], kb = headerBKind(d.c, g, base, rIx), key = null, kind = null;
         if (kb) { var hb = parseHeaderB(d.bytes, kb); if (hb) { kind = kb; key = kb === "content" ? hb.pcrc : hb.session16; } }
-        else if (isHeaderSlot(d.c, g)) { var ha = parseHeader(d.bytes, g); if (ha) { kind = "A"; key = ha.K; } }
+        else if (isHeaderASlot(d.c, g, rIx)) { var ha = parseHeader(d.bytes, g); if (ha) { kind = "A"; key = ha.K; } }
         if (kind === null) continue;
-        var slot = tally[kind][key] || (tally[kind][key] = { n: 0, rings: {} });
-        slot.n++; slot.rings[r] = 1; n[kind]++;
+        var slot = tally[kind][key] || (tally[kind][key] = { n: 0, pairs: {} });
+        slot.n++; slot.pairs[rIx + ":" + d.c] = 1; n[kind]++;
       }
     }
     var maj = function (t) {
-      var best = null, bn = 0, tie = false, br = 0;
+      var best = null, bn = 0, tie = false, bp = [];
       for (var k in t) {
-        if (t[k].n > bn) { bn = t[k].n; best = +k; tie = false; br = Object.keys(t[k].rings).length; }
+        if (t[k].n > bn) { bn = t[k].n; best = +k; tie = false; bp = Object.keys(t[k].pairs); }
         else if (t[k].n === bn) tie = true;
       }
-      return best === null || tie ? null : { v: best, n: bn, rings: br };
+      return best === null || tie ? null : { v: best, n: bn, pairs: bp };
     };
+    var ringsIn = function (pairs) { var seen = {}; for (var q = 0; q < pairs.length; q++) seen[pairs[q].split(":")[0]] = 1; return Object.keys(seen).length; };
     var A = maj(tally.A), C = maj(tally.content), S = maj(tally.session);
     return { K: A ? A.v : null, pcrc: C ? C.v : null, session16: S ? S.v : null,
              n: { A: n.A, content: n.content, session: n.session },
-             rings: { A: A ? A.rings : 0, content: C ? C.rings : 0, session: S ? S.rings : 0 },
+             pairs: { A: A ? A.pairs : [], content: C ? C.pairs : [], session: S ? S.pairs : [] },
+             rings: { A: A ? ringsIn(A.pairs) : 0, content: C ? ringsIn(C.pairs) : 0, session: S ? ringsIn(S.pairs) : 0 },
              outvoted: { A: A ? n.A - A.n : 0, content: C ? n.content - C.n : 0, session: S ? n.session - S.n : 0 } };
   }
 
@@ -972,6 +997,7 @@
               geom: geom, ringD: ringD, carouselLen: carouselLen, ringCarouselLen: ringCarouselLen, subsetFor: subsetFor,
               isHeaderSlot: isHeaderSlot, parseHeader: parseHeader, HEADER_EVERY: HEADER_EVERY,
               headerBKind: headerBKind, headerBBytes: headerBBytes, parseHeaderB: parseHeaderB, identityOf: identityOf, identityTag: identityTag,
+              isHeaderASlot: isHeaderASlot, isHeaderBSlot: isHeaderBSlot, headerPhase: headerPhase, ringIndexOf: ringIndexOf,
               framedWireLen: framedWireLen, HEADER_B_AT: HEADER_B_AT, B_TWIST: B_TWIST,
               crc8: crc8, crc16: crc16, toGray: toGray, fromGray: fromGray, chunkMask: chunkMask,
               selfFrame: selfFrame, unframe: unframe, tileSeed: tileSeed,

@@ -656,6 +656,20 @@
           var maxLagSym = Math.ceil(((opts.loopSeconds || 60) * profile.frame_rate_hz) / a.rotation.frames_per_symbol) + profile.preamble_symbols;
           var align = opts.aligned ? { offset: 0, lag: 0, score: null, method: "aligned" } : demap.findAlignment(track, a, profile, syncBase);
           if (align && !align.method) align.method = "preamble";
+          // A preamble lock in payload mode is held to the droplets it yields
+          // (2026-12-31): the correlator fired on a5aa's ring a4 — a header-B
+          // droplet opens its carousel under the staggered slots — with a
+          // score of 3 and not one CRC-passing droplet, and pre-empted the CRC
+          // alignment that had fifteen; the bench's "lag 4, no droplets" rows
+          // on a4 in degraded windows were the same lock. A lock that yields
+          // nothing where droplets were tried is no lock: the CRC scan takes
+          // its turn, and a window with no true framing stays an honest
+          // no-lock row.
+          if (align && align.method === "preamble" && opts.payload && !a.beacon) {
+            var probeDec = demap.decode(track, a, profile, align.offset);
+            var probe = dep("fountain").collect(probeDec, align.lag, a, profile);
+            if (probe.passed.length === 0 && probe.tried >= 2) align = null;
+          }
           if (!align && !a.beacon) {
             // Payload mode has no reference stream — CRC-pass scanning is the
             // mid-loop sync (fountain.js); reference mode correlates the seeds.
@@ -976,7 +990,7 @@
         var rings = annuli.map(function (r, ri) {
           // beacon rows never pool; the profile.annuli guard keeps any future
           // extra channel from aliasing into a data ring by position
-          return (r.beacon || !profile.annuli[ri]) ? null : { seed: FNp.tileSeed(profile.annuli[ri].rotation.seed, emTile >= 0 ? emTile : 0), base: profile.annuli[ri].rotation.seed, droplets: r._droplets || [] };   // base: the annulus's own seed (header B's kind stagger)
+          return (r.beacon || !profile.annuli[ri]) ? null : { seed: FNp.tileSeed(profile.annuli[ri].rotation.seed, emTile >= 0 ? emTile : 0), base: profile.annuli[ri].rotation.seed, index: profile.annuli[ri].index, droplets: r._droplets || [] };   // base: the annulus's own seed (header B's kind stagger); index: the header slots' stagger
         }).filter(function (x) { return x; });
         identity = FNp.identityOf(rings, profile) || undefined;   // a5aa: the window's header sightings per kind (the lease's identity bank reads them)
         annuli.forEach(function (r) { delete r._droplets; });

@@ -149,6 +149,7 @@
     // duplicates retained as witnesses) and record the lock's quality.
     var bankRows = function (seed, droplets, epX, q) {
       var ring = ledger.rings[seed] || (ledger.rings[seed] = {});
+      var rIx = g.headerB ? F().ringIndexOf(profile, seed) : 0;   // a5aa: header A's slot is staggered by the ring
       for (var d = 0; d < droplets.length; d++) {
         var dr = droplets[d]; // { c, hex }
         if (ring[dr.c] !== undefined) {
@@ -175,7 +176,7 @@
           var eps = ledger.eps || (ledger.eps = {});
           (eps[seed] || (eps[seed] = {}))[dr.c] = epX;
         }
-        if (!ledger.header && F().isHeaderSlot(dr.c)) {
+        if (!ledger.header && F().isHeaderASlot(dr.c, g, rIx)) {
           var h = F().parseHeader(hexToBytes(dr.hex), g);
           if (h) ledger.header = { K: h.K, len: h.len, hex: dr.hex };
         }
@@ -879,14 +880,15 @@
     // the data rings: header A names K, header B alternates the wire's CRC16
     // and the emission's 16-bit session (fountain.js). The pipeline tallies a
     // window's sightings per emitter (em.identity: each kind's majority); the
-    // bank on the routed target carries each component with the windows it
-    // was read in, and a component is CONFIRMED by two independent reads of
-    // the same value — two distinct windows, or two distinct rings within
-    // one window (two droplets that both passed their CRC with the same
-    // bytes; the kinds are staggered across the rings, so a B slot gives
-    // each kind two or three rings) — another value replaces it and starts
-    // the count again, so a chance-passed droplet (one ring, one window)
-    // never seals anything. The identity SEALS when all three are confirmed: the tag —
+    // bank on the routed target carries each component with the DISTINCT
+    // DROPLETS that read it — ring and slot pairs — and a component is
+    // CONFIRMED by two of them: two rings at one slot, or two slots of one
+    // ring; each passed its own CRC with the same bytes. A re-decode of the
+    // same slot by the next window is the same droplet and no read (the live
+    // windows slide by the decode time over the same nine seconds, so most
+    // of a window's droplets were read before — 2026-12-31). Another value
+    // replaces the component and starts again, so a chance-passed droplet
+    // (one ring, one slot) never seals anything. The identity SEALS when all three are confirmed: the tag —
     // CRC16 over (session16, K, pcrc16) — keys the context, and the
     // envelope's fields are synthesised from the headers and the operator's
     // declaration (tiling, loop, freeze), so routeSeal, the operator merge,
@@ -924,20 +926,20 @@
       } else return;
       var targetLabel = o.ctx ? o.ctx.tag : (o.provId || opKey);
       var seen = [];
-      var take = function (kind, v, ringsN) {
+      var take = function (kind, v, pairs) {
         if (v === null || v === undefined) return;
         seen.push(kind);
         var c = bank[kind];
-        if (c && c.v === v) { if (c.ws.indexOf(w) < 0) c.ws.push(w); }
-        else c = bank[kind] = { v: v, ws: [w], multi: false };
-        if (ringsN >= 2) c.multi = true;   // two rings read it this window: two independent droplets
+        if (!c || c.v !== v) c = bank[kind] = { v: v, pairs: {} };
+        for (var pi = 0; pi < (pairs || []).length; pi++) c.pairs[pairs[pi]] = 1;   // the droplets that read it: ring and slot
+        if (!pairs || !pairs.length) c.pairs["w" + w] = 1;                           // a tally without pairs: the window stands for one read
       };
-      var readsOf = function (c) { return c ? Math.min(2, c.ws.length + (c.multi ? 1 : 0)) : 0; };
-      var confirmedOf = function (c) { return !!c && (c.ws.length >= 2 || c.multi); };
+      var readsOf = function (c) { return c ? Math.min(2, Object.keys(c.pairs).length) : 0; };
+      var confirmedOf = function (c) { return !!c && Object.keys(c.pairs).length >= 2; };
       var haveOf = function () { return readsOf(bank.A) + readsOf(bank.content) + readsOf(bank.session); };
       var before = haveOf();
-      var rn = idn.rings || {};
-      take("A", idn.K, rn.A); take("content", idn.pcrc, rn.content); take("session", idn.session16, rn.session);
+      var pr = idn.pairs || {};
+      take("A", idn.K, pr.A); take("content", idn.pcrc, pr.content); take("session", idn.session16, pr.session);
       var complete = !!(bank.A && bank.content && bank.session);
       var tag = complete ? F().identityTag(bank.session.v, bank.A.v, bank.content.v) : null;
       var confirmed = complete && confirmedOf(bank.A) && confirmedOf(bank.content) && confirmedOf(bank.session);
@@ -1262,7 +1264,7 @@
       var cB = slotAtFrame(lock, f1);
       for (var c = cA; c <= cB; c++) {
         if (heldAll(c)) continue;
-        if (ledger.header && F().isHeaderSlot(c)) continue;
+        if (ledger.header && F().isHeaderSlot(c)) continue;   // the legacy residue; a5aa's staggered header slots price as unknowns here (the live harvest never plans)
         var s = slotSpan(lock, c);
         var a = Math.max(f0, s[0]), b = Math.min(f1, s[1]);
         if (b > a) spans.push([a, b]);
