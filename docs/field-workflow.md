@@ -115,10 +115,11 @@ the plate window reports its ratio (`dpr`) beside its zoom with every state
 record and heartbeat, and a value other than 1 means the display is scaled or
 the browser zoomed. The bench stops on a pinch-zoomed window, not on `dpr`.
 
-**Emission: rendered video** (2026-12-31) renders the loop once by the export's
-path, keeps the file in the browser, and plays it in the plate's place, so the
-browser's media pipeline presents the frames on its own clock instead of the
-canvas and the pacer. The HUD and the bench's plate column read the frames it
+**Emission: rendered video** (2026-12-31) renders the loop once from the live
+canvas renderer (the plate's own pixels, as VP8), keeps the file in the browser,
+and plays it in the plate's place, so the browser's media pipeline presents the
+frames on its own clock instead of the canvas and the pacer; the export below
+keeps the analytic renderer and VP9. The HUD and the bench's plate column read the frames it
 presented and dropped in the pacer's fields (pace `video`); the bench's plate
 presets carry the emission type, so a ticket can ask for either; the first run
 of a setting renders (a minute or two for a 180 s loop) and later runs play the
