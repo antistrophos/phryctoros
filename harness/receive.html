@@ -910,6 +910,7 @@ async function harvestDecode(v, geo, file) {
     return (wrun - bs.freshW) <= (bs.have >= of - 1 ? HOLD_BANK_CAP : HOLD_BANK_N);
   });
   let curePoses = null;
+  let clockPickNext = null;   // THE CLOCK'S PICK (2026-12-31): the union ring the next window's clock walks, chosen from this window's lock and signal on the union rings (pipeline.js frameClock)
   let beatPrior = null;   // the look triage's beat carried into the next window (the display's frame grid in camera time): the last locked window's end phase with the trial's period
   let beatPs = [], beatPsNarrow = [];   // the locked windows' periods so far (the last 24), and those from windows whose overlap was 4 ms or narrower: the carried period is the narrow ones' median — a narrow overlap (the camera's looks swept the hold) pins the period, a wide one lets a step at the window's edge tilt it by a tenth of a millisecond, 14 ms of phase by the end of the next window
   while (true) {
@@ -1049,7 +1050,7 @@ async function harvestDecode(v, geo, file) {
       tileHints: tileHints.length ? tileHints : undefined,
       // a cure window decodes under the track's consensus pose (rung 3)
       regPrior: win.kind === "cure" && curePoses && curePoses.length ? curePoses : undefined,
-      frameClock: window.ocClockOff ? false : undefined, triage: window.ocTriage, beat: beatPrior || undefined,   // ?clock=0: the frame clock off (pipeline.js frameClock)
+      frameClock: window.ocClockOff ? false : undefined, triage: window.ocTriage, beat: beatPrior || undefined, clockPick: clockPickNext !== null ? clockPickNext : undefined,   // ?clock=0: the frame clock off (pipeline.js frameClock)
       gpu: window.ocGpuSample !== false, gpuVerify: window.ocGpuVerify || undefined,   // the sampler on the GPU in the decode worker (gpusample.js); ?gpu=0 / ?gpuverify=1
       diag: window.ocDiag ? true : undefined   // ?diag=1: the beacon row's raw receipts ride into the field log
     });
@@ -1102,7 +1103,7 @@ async function harvestDecode(v, geo, file) {
         loopSeconds: +$("m_loop").value || 60, mirror: mirrorOpt(),
         maxEmitters: isV3h ? 6 : 4, payload: true,
         plateSolve: isV3h && $("m_solve").checked, beacon: isV3h && $("m_beacon").checked,
-        frameClock: window.ocClockOff ? false : undefined, triage: window.ocTriage, beat: beatPrior || undefined,
+        frameClock: window.ocClockOff ? false : undefined, triage: window.ocTriage, beat: beatPrior || undefined, clockPick: clockPickNext !== null ? clockPickNext : undefined,
         gpu: window.ocGpuSample !== false, gpuVerify: window.ocGpuVerify || undefined,
         regPrior: poses
       });
@@ -1127,6 +1128,25 @@ async function harvestDecode(v, geo, file) {
       line += " — clock " + fc.looks + " looks → " + fc.frames + " frames" +
         (fc.dropped ? ", " + fc.dropped + " straddling dropped" : "") +
         (fc.gaps ? ", <span class='warn'>" + fc.gaps + " gap" + (fc.gaps > 1 ? "s" : "") + "</span>" : "");
+      // the clock's pick (a5aa): the ring walked, a promotion within the window, and the shadow walk's disagreement
+      if (fc.pick) {
+        const sh = fc.shadow && fc.shadow.length ? fc.shadow[0] : null;
+        line += " · clock ring a" + fc.pick.ring + (fc.pick.promoted ? " <span class='warn'>(promoted from a" + fc.pick.promoted.from + ")</span>" : "") +
+          (sh ? (sh.unreadable ? " · shadow a" + sh.ring + " unreadable" : " · shadow a" + sh.ring + ": " + sh.disagree + " of " + sh.pairs + " boundaries differ" + (sh.drop_diff ? ", " + sh.drop_diff + " kept/dropped apart" : "")) : "");
+      }
+    }
+    // THE CLOCK'S PICK (2026-12-31): the next window's clock ring from this window's verdicts on the union rings — the
+    // fallback (a0) when it locked and no other union ring read 3 dB stronger; else the strongest other ring that locked
+    if (profile.clock_ring === "union" && res.emitters && res.emitters[0] && Array.isArray(res.emitters[0].annuli)) {
+      const union = (profile.clock_union && profile.clock_union.length) ? profile.clock_union : [profile.clock_fallback], fb = profile.clock_fallback;
+      const verdict = ix => { const a = res.emitters[0].annuli.find(x => x && x.annulus === ix); if (!a) return null;
+        const vals = a.snr_db ? Object.values(a.snr_db).filter(v => typeof v === "number") : []; return { locked: a.alignLag != null, snr: vals.length ? vals.reduce((u, v) => u + v, 0) / vals.length : null }; };
+      const vf = verdict(fb), others = union.filter(ix => ix !== fb).map(ix => ({ ix, v: verdict(ix) })).filter(o => o.v && o.v.locked).sort((a, b) => (b.v.snr || 0) - (a.v.snr || 0));
+      let choice = fb, why = "the fallback ring locked";
+      if (!vf || !vf.locked) { if (others.length) { choice = others[0].ix; why = "the fallback ring did not lock; a" + others[0].ix + " did"; } else why = "nothing locked: the fallback ring"; }
+      else if (others.length && others[0].v.snr != null && vf.snr != null && others[0].v.snr >= vf.snr + 3) { choice = others[0].ix; why = "a" + others[0].ix + " read " + (others[0].v.snr - vf.snr).toFixed(1) + " dB stronger"; }
+      clockPickNext = choice;
+      wRec.clock_pick_next = { ring: choice, why };
     }
     // THE LOOK TRIAGE, shadow mode (pipeline.js triageShadow, 2026-12-30): what the triage would have picked against what the clock decided; its beat becomes the next window's prior
     const tris = (res.emitters || []).map(e => e && e.triage).filter(Boolean);
@@ -2881,6 +2901,14 @@ window.ocIntakeReady = (async function () {
         ? (r.annuli || []).some(a => a && a.beacon && (a.method === "stream" || a.method === "preamble"))
         : (r.annuli || []).some(a => a && !a.beacon && a.lag != null))).length
     } : undefined;
+    // THE CLOCK'S PICK (2026-12-31): the rings the clock walked over the trial's windows, the switches, and the shadow walks' disagreement
+    const clockPicks = wins.map(w => (w.clock && !Array.isArray(w.clock)) ? w.clock : null).filter(c => c && c.pick);
+    const clockPickRow = clockPicks.length ? (() => {
+      const counts = {}; let switches = 0, prev = null, pairs = 0, dis = 0, dropDiff = 0, promoted = 0;
+      clockPicks.forEach(c => { const k = "a" + c.pick.ring; counts[k] = (counts[k] || 0) + 1; if (prev !== null && prev !== c.pick.ring) switches++; prev = c.pick.ring; if (c.pick.promoted) promoted++;
+        (c.shadow || []).forEach(sh => { pairs += sh.pairs || 0; dis += sh.disagree || 0; dropDiff += sh.drop_diff || 0; }); });
+      return { windows: clockPicks.length, counts, switches, promoted, shadow_pairs: pairs, shadow_disagree: dis, shadow_drop_diff: dropDiff, shadow_disagree_pct: pairs ? Math.round(1000 * dis / pairs) / 10 : null };
+    })() : undefined;
     return {
       trial: B.trial, label: B.label, started: log ? log.started : new Date().toISOString(),
       log_name: log ? "field-" + String(log.started).replace(/[^0-9]/g, "").slice(0, 14) + ".json" : undefined,
@@ -2898,6 +2926,7 @@ window.ocIntakeReady = (async function () {
       beacon: beaconState,
       gpu: gpuRow,
       triage: triageRow,
+      clock_pick: clockPickRow,
       snr_db: snr, skipped_s: fs.skipped_s || 0, waits: fin.waits, grabs: fin.grabs,
       live_capture: fin.live_capture, camera: log ? log.camera : undefined,
       // the plate's health: its rendered fps and the pacer's receipt (emit.html) —
@@ -3263,6 +3292,8 @@ window.ocIntakeReady = (async function () {
         ];
         // THE BEACON AS A CONSTRUCT (a5aa, 2026-12-30): the identity on the data rings seals from the headers within three windows
         if (synthCode === "a5aa") asserts.push({ name: "the identity sealed from the headers (header B) by the second window — the kinds alternating in time across the rings, two distinct reads of each component", ok: !!(row.beacon && row.beacon.sealed_w != null && row.beacon.sealed_w <= 2), detail: JSON.stringify(row.beacon) });
+        // THE CLOCK'S PICK (a5aa, 2026-12-31): the clock walked the fallback ring on every window, with a4 in shadow agreeing on the boundaries
+        if (synthCode === "a5aa") asserts.push({ name: "the clock walked the union's fallback ring a0 on every window, a4 in shadow agreeing on at least 99 % of the frame boundaries", ok: !!(row.clock_pick && row.clock_pick.counts && row.clock_pick.counts.a0 === row.clock_pick.windows && row.clock_pick.shadow_pairs > 0 && row.clock_pick.shadow_disagree_pct <= 1), detail: JSON.stringify(row.clock_pick) });
         // THE SAMPLER ON THE GPU (stage 2): with ?gpuverify=1 the CPU sampler ran beside it on every look
         if (window.ocGpuVerify) asserts.push({ name: "the GPU sampler ran and agreed with the CPU sampler on every look (max |Δr| < 0.01 units, found differing on under 0.5 % of rays)",
           ok: !!(row.gpu && row.gpu.used && row.gpu.parity && row.gpu.parity.max_dr < 0.01 && row.gpu.parity.found_diff <= 0.005 * Math.max(1, row.gpu.parity.n)),

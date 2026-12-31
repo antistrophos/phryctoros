@@ -658,9 +658,31 @@
     if (!p.beacon) {
       var crg = p.clock_ring, cfb = p.clock_fallback;
       var namesRing = function (ix) { return p.annuli.some(function (a) { return a.index === ix; }); };
-      if (crg === undefined) errors.push("a plate without a beacon names its clock ring: clock_ring = an annulus index, or \"union\" with clock_fallback");
-      else if (crg === "union") { if (!namesRing(cfb)) errors.push("clock_ring \"union\" needs clock_fallback naming an annulus"); }
+      // a clocking ring's phase levels (omega + the symbol steps over F) must stay clear of zero — a duplicate frame —
+      // or the walk cannot tell a frame change from a repeat: a0 and a4 (M=4, F=2, 1.5 Hz) sit 0.31 rad clear at 20–30 fps,
+      // the finer rings within 0.05
+      var clockSep = function (ix) {
+        var an = null; for (var q = 0; q < p.annuli.length; q++) if (p.annuli[q].index === ix) an = p.annuli[q];
+        if (!an || !an.rotation || !p.frame_rate_hz) return null;
+        var TAU2 = 2 * Math.PI, om = TAU2 * an.rotation.nominal_hz / p.frame_rate_hz, Mc = an.rotation.M, Fc = an.rotation.frames_per_symbol || 1, best = Infinity;
+        for (var sy = 0; sy < Mc; sy++) { var st = (sy * TAU2 / Mc) % TAU2; if (st > Math.PI) st -= TAU2; var L = om + st / Fc; if (Math.abs(L) < best) best = Math.abs(L); }
+        return best;
+      };
+      var cannotClock = function (ix, what) { var sep = clockSep(ix); if (sep !== null && sep < 0.2) errors.push(what + " ring " + ix + " cannot clock: its phase levels sit " + sep.toFixed(3) + " rad from a duplicate frame at " + p.frame_rate_hz + " fps (0.2 needed)"); };
+      if (crg === undefined) errors.push("a plate without a beacon names its clock ring: clock_ring = an annulus index, or \"union\" with clock_union and clock_fallback");
+      else if (crg === "union") {
+        if (!namesRing(cfb)) errors.push("clock_ring \"union\" needs clock_fallback naming an annulus");
+        var cu = p.clock_union;
+        if (cu !== undefined) {
+          if (!Array.isArray(cu) || !cu.length || !cu.every(namesRing)) errors.push("clock_union must list annulus indices");
+          else {
+            if (cu.indexOf(cfb) < 0) errors.push("clock_union must include clock_fallback (" + cfb + ")");
+            cu.forEach(function (ix) { cannotClock(ix, "clock_union"); });
+          }
+        } else if (namesRing(cfb)) cannotClock(cfb, "clock_fallback");
+      }
       else if (!namesRing(crg)) errors.push("clock_ring " + crg + " names no annulus");
+      else cannotClock(crg, "clock_ring");
     }
 
     // Countdown: freeze ≥ 1 s is the optical-intrinsic floor (AF/AE settle
@@ -738,7 +760,7 @@
       p.beacon = JSON.parse(JSON.stringify(DEFAULT_BEACON));
     }
     if (p.carriage) delete p.carriage.header_b;   // the stale-trap rule holds for a5aa's marks too
-    delete p.clock_ring; delete p.clock_fallback;
+    delete p.clock_ring; delete p.clock_fallback; delete p.clock_union;
     p.beacon.harmonics = [1, 2, 3];
     p.beacon.amplitudes = [0.010, 0.008, 0.007];
     p.beacon.phases_deg = [0, 45, 90];
@@ -770,7 +792,13 @@
       if (p.plate.corners) p.plate.corners.key = "TL";
       delete p.beacon;
       if (p.carriage) p.carriage.header_b = true;
-      p.clock_ring = 0;
+      // THE CLOCK'S PICK (ruled 2026-12-31): the clocking rings are a0 and a4 —
+      // the two in the M=4/F=2 class whose phase levels the walk can tell apart —
+      // and the clock walks one of them per window (a0 by default, the other in
+      // shadow; pipeline.js frameClock). The merge of the two walks is not
+      // built: they share the walk's levels, so it would add nothing about where
+      // the frames change, and the shadow count measures that.
+      p.clock_ring = "union"; p.clock_union = [0, 4]; p.clock_fallback = 0;
       // THE FIFTH RING (build 2, 2026-12-30 night): a4 at band A's inner
       // edge — the D-ring's place and class (r0 1.00; the a42q split
       // [0.012, 0.018, 0.045] = 0.075, the a-inner class 1.00 − 0.80 −

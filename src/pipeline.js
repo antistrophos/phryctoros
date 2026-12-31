@@ -483,7 +483,7 @@
         var series = [], contrastAct = 0, valid = 0, firstValidIdx = -1, tornRejected = 0;
         var candsPerGroup = new Array(fgroups.length);
         // The clock ring's looks were sampled by the clock already: reuse them.
-        var cacheA = (fc.clock && fc.clock.annulus === a) ? fc.clock.cache : null;
+        var cacheA = (fc.clock && fc.clock.caches && fc.clock.caches[a.index]) || ((fc.clock && fc.clock.annulus === a) ? fc.clock.cache : null);   // the clock ring's, or a shadow ring's (the union)
         for (var i = 0; i < fgroups.length; i++) {
           // Candidate selection, pass 1 (spatial): sample every look of this
           // displayed frame; keep the lowest inactive-bin residual — a torn frame's
@@ -1143,49 +1143,127 @@
     var ca = null;
     for (var ai = 0; ai < chans.length; ai++) if (chans[ai].beacon) { ca = chans[ai]; break; }
     // A plate without a beacon (a5aa) names its clock ring: clock_ring an
-    // annulus index, or "union" with clock_fallback the ring that stands in
-    // until the union walk exists. The walk's levels come from the ring's
-    // own omega, M and F; a0, the base ring (paced M=4/F=2 at 1.5 Hz), keeps
-    // them 0.31 rad clear of a duplicate at 20–30 fps, which the finer rings do not.
+    // annulus index, or "union" with clock_union the clocking rings and
+    // clock_fallback the one that walks by default. The walk's levels come
+    // from the ring's own omega, M and F; a0, the base ring (paced M=4/F=2 at
+    // 1.5 Hz), keeps them 0.31 rad clear of a duplicate at 20–30 fps, which
+    // the finer rings do not, and a4 shares its class.
+    // THE CLOCK'S PICK (ruled 2026-12-31, "let's do the pick"): the union is
+    // walked ONE ring per window — the caller's pick (opts.clockPick, chosen
+    // from the previous window's lock and signal on the union rings) when it
+    // names a union ring, else clock_fallback — and the other union rings are
+    // sampled on the same looks and walked in SHADOW, steering nothing, so the
+    // receipt counts the look pairs where a merge of the walks would have had
+    // to arbitrate. A picked ring unreadable in the window gives way to a
+    // readable union ring there and then. The two rings share the walk's
+    // phase levels, so a merge would add a second reading of the same
+    // transitions and nothing about where the frames change; the shadow count
+    // is that claim measured.
+    var pick = null, shadowRings = [];
     if (!ca && profile.clock_ring !== undefined) {
-      var wantRing = profile.clock_ring === "union" ? profile.clock_fallback : profile.clock_ring;
-      for (var ac = 0; ac < chans.length; ac++) if (!chans[ac].beacon && chans[ac].index === wantRing) { ca = chans[ac]; break; }
+      var ringAt = function (ix) { for (var ac = 0; ac < chans.length; ac++) if (!chans[ac].beacon && chans[ac].index === ix) return chans[ac]; return null; };
+      var wantRing = profile.clock_ring;
+      if (profile.clock_ring === "union") {
+        var union = (profile.clock_union && profile.clock_union.length) ? profile.clock_union : [profile.clock_fallback];
+        var carried = (opts.clockPick !== undefined && opts.clockPick !== null && union.indexOf(opts.clockPick) >= 0) ? opts.clockPick : null;
+        wantRing = carried !== null ? carried : profile.clock_fallback;
+        pick = { ring: wantRing, union: union.slice(),
+                 why: carried === null ? (opts.clockPick === undefined || opts.clockPick === null ? "the fallback ring: no pick carried" : "the fallback ring: the pick named no union ring")
+                                       : (carried === profile.clock_fallback ? "carried: the fallback ring" : "carried: the previous window's verdicts") };
+        for (var ui = 0; ui < union.length; ui++) if (union[ui] !== wantRing && ringAt(union[ui])) shadowRings.push(ringAt(union[ui]));
+      }
+      ca = ringAt(wantRing);
     }
     if (!ca) return identity(profile.beacon ? "no beacon channel" : "no clock ring");
     // every look's spectrum on the clock ring, in camera order (the ring's
-    // own pick reuses these: the cache)
-    var ks = ca.boundary.harmonics, kmax = Math.max.apply(null, ks) + 4, sampOpts = sampOptsFor(ca);
-    var looks = [], cache = new Array(groups.length), nInvalid = 0, lookSet = opts.lookSet || null;   // steer mode: the band's looks only
-    for (var gi = 0; gi < groups.length; gi++) {
-      cache[gi] = new Array(groups[gi].imgs.length);
-      for (var ci = 0; ci < groups[gi].imgs.length; ci++) {
-        if (lookSet && !lookSet[gi + ":" + ci]) continue;
-        var tSm = T && tnow();
-        var s = sampleLook ? sampleLook(gi, ci, ca) : sample.sampleBoundary(groups[gi].imgs[ci], Hs[gi], ca, sampOpts);
-        var rRaw = new Float64Array(s.r);
-        var gapFrac = sample.fillGaps(s.r);
-        if (T) { T.sample += tnow() - tSm; T.samples++; }
-        var lk = { gi: gi, ci: ci, f: groups[gi].f, t: groups[gi].ts[ci], valid: false, spec: null };
-        if (gapFrac >= 0 && s.found >= s.N * 0.7) {
-          var tDf = T && tnow();
-          var spec = transform.dft(s.r, kmax);
-          lk.valid = true; lk.spec = spec;
-          cache[gi][ci] = { spec: spec, sigma: transform.noiseSigma(spec, ks, kmax), contrast: s.contrast, rRaw: rRaw };
-          if (T) T.dft += tnow() - tDf;
-        } else { cache[gi][ci] = false; nInvalid++; }
-        looks.push(lk);
+    // own pick reuses these: the cache); the union's other rings are sampled
+    // the same way for their shadow walks, and cached for their own picks
+    var lookSet = opts.lookSet || null;   // steer mode: the band's looks only
+    var sampleRing = function (ring) {
+      var ks = ring.boundary.harmonics, kmax = Math.max.apply(null, ks) + 4, sampOpts = sampOptsFor(ring);
+      var looks = [], cache = new Array(groups.length), nInvalid = 0;
+      for (var gi = 0; gi < groups.length; gi++) {
+        cache[gi] = new Array(groups[gi].imgs.length);
+        for (var ci = 0; ci < groups[gi].imgs.length; ci++) {
+          if (lookSet && !lookSet[gi + ":" + ci]) continue;
+          var tSm = T && tnow();
+          var s = sampleLook ? sampleLook(gi, ci, ring) : sample.sampleBoundary(groups[gi].imgs[ci], Hs[gi], ring, sampOpts);
+          var rRaw = new Float64Array(s.r);
+          var gapFrac = sample.fillGaps(s.r);
+          if (T) { T.sample += tnow() - tSm; T.samples++; }
+          var lk = { gi: gi, ci: ci, f: groups[gi].f, t: groups[gi].ts[ci], valid: false, spec: null };
+          if (gapFrac >= 0 && s.found >= s.N * 0.7) {
+            var tDf = T && tnow();
+            var spec = transform.dft(s.r, kmax);
+            lk.valid = true; lk.spec = spec;
+            cache[gi][ci] = { spec: spec, sigma: transform.noiseSigma(spec, ks, kmax), contrast: s.contrast, rRaw: rRaw };
+            if (T) T.dft += tnow() - tDf;
+          } else { cache[gi][ci] = false; nInvalid++; }
+          looks.push(lk);
+        }
       }
+      return { ring: ring, looks: looks, cache: cache, nInvalid: nInvalid, readable: looks.length - nInvalid >= looks.length * 0.6 };
+    };
+    var main = sampleRing(ca), shadows = [], caches = {};
+    caches[ca.index] = main.cache;
+    for (var si = 0; si < shadowRings.length; si++) { var shS = sampleRing(shadowRings[si]); caches[shadowRings[si].index] = shS.cache; shadows.push(shS); }
+    if (!main.readable) {
+      // the picked ring is unreadable in this window: a readable union ring takes the walk here and now
+      var promoted = null;
+      for (var pi = 0; pi < shadows.length; pi++) if (shadows[pi].readable && (!promoted || shadows[pi].nInvalid < promoted.nInvalid)) promoted = shadows[pi];
+      if (!promoted) return identity(ca.beacon ? "beacon unreadable" : "clock ring unreadable");
+      shadows = shadows.filter(function (x) { return x !== promoted; }).concat([main]);
+      if (pick) pick.promoted = { from: ca.index, to: promoted.ring.index, why: "the picked ring was unreadable in this window" };
+      ca = promoted.ring; main = promoted;
     }
-    if (looks.length - nInvalid < looks.length * 0.6) return identity(ca.beacon ? "beacon unreadable" : "clock ring unreadable");
+    var looks = main.looks, cache = main.cache, nInvalid = main.nInvalid;
     var walk = clockWalk(looks, ca, profile);
+    // the shadow walks: the same looks on the union's other rings, compared with the walk pair by pair
+    var shadowBriefs = [];
+    for (var sj = 0; sj < shadows.length; sj++) {
+      var shd = shadows[sj];
+      if (!shd.readable) { shadowBriefs.push({ ring: shd.ring.index, unreadable: true, looks: shd.looks.length, invalid: shd.nInvalid }); continue; }
+      var wS = clockWalk(shd.looks, shd.ring, profile), cmp = walkCompare(walk, wS, looks, shd.looks);
+      shadowBriefs.push({ ring: shd.ring.index, looks: shd.looks.length, frames: wS.frames.length, dropped: wS.dropped, gaps: wS.gaps,
+                          pairs: cmp.pairs, disagree: cmp.disagree, drop_diff: cmp.dropDiff,
+                          agree_pct: cmp.pairs ? Math.round(1000 * (cmp.pairs - cmp.disagree) / cmp.pairs) / 10 : null });
+    }
     var fg = walk.frames.map(function (fr) {
       return { f: fr.f, looks: fr.looks.map(function (l) { return { gi: l.gi, ci: l.ci }; }),
                ts: fr.looks.map(function (l) { return l.t; }) };
     });
-    var brief = { looks: looks.length, frames: fg.length, dropped: walk.dropped, gaps: walk.gaps, timed: walk.timed || undefined, faint: walk.faint || undefined, invalid: nInvalid || undefined };
-    return { groups: fg, clock: { annulus: ca, cache: cache, brief: brief, looks: looks,
+    var brief = { looks: looks.length, frames: fg.length, dropped: walk.dropped, gaps: walk.gaps, timed: walk.timed || undefined, faint: walk.faint || undefined, invalid: nInvalid || undefined,
+                  pick: pick || undefined, shadow: shadowBriefs.length ? shadowBriefs : undefined };   // the union's pick and its shadow walks (a5aa)
+    return { groups: fg, clock: { annulus: ca, cache: cache, caches: caches, brief: brief, looks: looks,
                                   // each displayed frame's anchor (its strongest look) with its camera time: the look triage's beat is fitted from these
                                   anchors: walk.frames.map(function (fr) { return { gi: fr.anchor.gi, ci: fr.anchor.ci, t: fr.anchor.t, f: fr.f }; }) } };
+  }
+
+  /* Two walks of the same looks on two rings, pair by pair: for consecutive
+     looks both walks kept, do they agree on whether a frame boundary falls
+     between them? A look one walk kept and the other dropped counts apart
+     (dropDiff); a look either ring could not read is no evidence. The union's
+     shadow receipt (the clock's pick, 2026-12-31): where a merge of the walks
+     would have had to arbitrate. */
+  function walkCompare(walkA, walkB, looksA, looksB) {
+    var key = function (l) { return l.gi + ":" + l.ci; };
+    var frameOf = function (walk) {
+      var m = {};
+      for (var i = 0; i < walk.frames.length; i++) for (var j = 0; j < walk.frames[i].looks.length; j++) m[key(walk.frames[i].looks[j])] = i;
+      return m;
+    };
+    var fA = frameOf(walkA), fB = frameOf(walkB), validB = {}, pairs = 0, disagree = 0, dropDiff = 0, prev = null;
+    for (var b = 0; b < looksB.length; b++) validB[key(looksB[b])] = looksB[b].valid;
+    for (var i = 0; i < looksA.length; i++) {
+      var l = looksA[i], k = key(l);
+      if (!l.valid || !validB[k]) continue;
+      var inA = fA[k] !== undefined, inB = fB[k] !== undefined;
+      if (inA !== inB) { dropDiff++; continue; }
+      if (!inA) continue;
+      if (prev !== null) { pairs++; if ((fA[k] !== fA[prev]) !== (fB[k] !== fB[prev])) disagree++; }
+      prev = k;
+    }
+    return { pairs: pairs, disagree: disagree, dropDiff: dropDiff };
   }
 
   /* The walk itself, pure: looks in camera order — { t, f (the source's
