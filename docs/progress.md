@@ -35,6 +35,9 @@ carries the detail; [decisions.md](decisions.md) says why, and
 | 2026-12-29 | **The beacon seals at 20 fps.** | 30 of 31 steady trials; time to payload 18.4 s on median over them, from 47 s that morning; 16.2 s over the whole 84-trial run (the payload clock below). |
 | 2026-12-28 to 29 | **The GPU pipeline.** The grab, then the ring sampler, on the GPU. | Grab 13.9 to 4.3 ms a frame; decode 10.6 to 2.2 ms a look; every envelope sealed, time to payload 14.1 s (`5dc46b4`, `bce7cdc`). |
 | 2026-12-29 | **The knife-edge found and fixed.** The 8-bit case the GPU sampler's oracle had missed. | Seals back from window 9 to the morning's 4, pending the field's parity run (`eca169f`). |
+| 2026-12-30 | **The look triage steers.** One look per displayed frame sampled first; the rest only where the display's beat is unsure. | Shadow mode measured it first. In steer mode 34 to 36% of looks sampled, the GPU job a third to a half, time to payload about 12 s against 25, the plate's stalls a third as often (`355a5ed`, `153b9d5`, `9265b21`, `fef839a`, `9f69ebe`). |
+| 2026-12-30 | **The lattice pacer.** The emitter keeps the display's grid across a stall instead of the frame count. | The carried beat's agreement with the clock from 58–84% to 93–97%; phase resets from six a trial to none to three; the panel at 60.06 Hz in camera time (`9265b21`). |
+| 2026-12-30 to 31 | **The identity rides the data rings.** The a5aa family: no beacon, a second header kind on every ring, a fifth data ring in the beacon's band. | Sealed at window 3 on median where the envelope took 14, then window 2 after the lease fixes; 47 of 47 trials complete on the staggered layout, the payload at 12.3 s (`4041d97`, `dcc144e`, `919c83a`, `6a592ab`, `9a15e09`, `cab8805`). |
 
 ## The payload clock
 
@@ -54,6 +57,10 @@ cap. Before the phase ledger the payload took about 90 s.
 | 2026-12-29 | a42qx at 20 fps | the frame rate | 13.0 s | 16.2 s | 68 of 84 |
 | 2026-12-29 | a42qx at 20 fps | the camera grab on the GPU | 10.9 s | 14.1 s | 35 of 35 |
 | 2026-12-29 | a42qx at 20 fps | the ring sampler on the GPU | 9.8 s | 13.9 s | 48 of 49 |
+| 2026-12-30 | a42qx at 20 fps | the look triage steers | 10.6 s | 16.3 s | 25 of 25 |
+| 2026-12-30 | a5aa at 20 fps | the identity on the data rings; the fifth ring | 9.4 s | 12.7 s | 99 of 99 |
+| 2026-12-31 | a5aa at 20 fps | the lease fixes | 10.2 s | 15.9 s | 87 of 87 |
+| 2026-12-31 | a5aa at 20 fps | the header slots staggered in time | 10.1 s | 12.3 s | 47 of 47 |
 
 The 20 fps run's sixteen incomplete trials were not the display's: four fell
 among the first six, run before the plate window's pinch zoom was cleared;
@@ -92,6 +99,8 @@ time, because a larger payload amortises the lock.
 | 2026-12-27 | 9 of 135 trials, across windows | | |
 | 2026-12-28 | 4 of 14 at 30 fps; 0 of 15 at four frames per symbol | | |
 | 2026-12-29 | 30 of 31 at 20 fps; 27 of 27 with the GPU grab; 47 of 49 on the GPU sampler, late | | |
+| 2026-12-30 | 11 of 25 in steer mode, at window 14 on median | | |
+| 2026-12-30 to 31 | a5aa's identity in the envelope's place: 96 of 99 at window 3 on median; 83 of 87 at window 2 after the lease fixes; 47 of 47 at window 2 on the staggered slots | | |
 
 ## Range and conditions
 
@@ -115,15 +124,17 @@ every day since 24 December. Handheld captures at range remain untested.
 - **September 2026** (7 commits): the continuous receiver in three phases,
   the live receiver with its synthetic twin, and the documentation.
 - **October and November 2026**: no commits; the project waited for a camera.
-- **December 2026** (35 commits in six days): the bench and the camera over
+- **December 2026** (57 commits in eight days): the bench and the camera over
   USB; the phase ledger; the sight; the keyed corner and handedness; the frame
   clock; the bank hold; the frame pacer; emission at 20 fps; the GPU grab and
   sampler; tickets with a checklist; the top bar; the viewer and these
-  documents.
+  documents; then the look triage and the lattice pacer, and the beacon as a
+  construct: the a5aa family, with the identity on the data rings and a fifth
+  data ring in the beacon's band.
 
-The suites today hold 127 cases across five pages (v2 59, v3 31, saddle 10,
-the beacon 10, the continuous receiver 17), with nine page selftests beside
-them ([testing.md](testing.md)).
+The suites today hold 141 cases across five pages (v2 59, v3 43, saddle 10,
+the beacon and the identity 11, the continuous receiver 18), with nine page
+selftests beside them ([testing.md](testing.md)).
 
 ## Reading the numbers
 

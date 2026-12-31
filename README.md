@@ -20,8 +20,11 @@ receiver may start filming at any point in the loop.
 
 One ring, the **beacon** (the D-ring), carries a 20-byte **envelope** that names
 the emission: a session id, the payload's size and fingerprint, the tile layout,
-and the loop length. A screen can show several plates at once (an **array**);
-each plate is an emitter, and the receiver pools what it reads from all of them.
+and the loop length. In the **a5aa** family of December 2026 there is no beacon:
+the identity rides the data rings as a second header kind, and the beacon's
+band carries a fifth data ring. A screen can show several plates at once (an
+**array**); each plate is an emitter, and the receiver pools what it reads from
+all of them.
 
 [docs/architecture.md](docs/architecture.md) describes the wire and the
 receiver in full.
@@ -47,6 +50,15 @@ Built and covered by the suites:
   different frames as one.
 - **The beacon** — chunked framing with a whitening rotor, a fast identity tag,
   and a lease that binds, holds, and releases an emitter's identity.
+- **The identity on the data rings** — the a5aa family (December 2026): every
+  ring carries a second header kind with the payload's fingerprint and the
+  session, the kinds alternating in time across the rings; two distinct reads
+  confirm each component and the lease binds on the seal; the beacon's band
+  carries a fifth data ring. On the bench the identity seals at window 2 on
+  median where the envelope took 14.
+- **The look triage** — one look per displayed frame sampled first, the rest
+  only where the display's beat is unsure; the emitter's lattice pacer keeps
+  the display's grid across a stall.
 - **Arrays** — 2-up and 6-up tilings, with per-tile beacon variants so that one
   capture can compare two configurations under identical conditions.
 - **The continuous receiver** — registration state that survives window
@@ -64,8 +76,10 @@ What changed after September is in [docs/decisions.md](docs/decisions.md). The
 largest change is the camera bench of December 2026: a camera over the plate
 on the same machine, the frame clock and the frame pacer, emission at 20 fps
 so that a 60 Hz panel's pixel settling no longer blends the camera's looks,
-and the camera grab and the ring sampler on the GPU. With those, the beacon's
-envelope seals and the payload completes in about 14 s on the bench.
+and the camera grab and the ring sampler on the GPU. With those, and the look
+triage that followed, the payload completes in about 12 s on the bench; the a5aa
+family then moved the emission's identity from the beacon ring onto the data
+rings, where it seals in two windows on median.
 The bench camera is an instrument, not the platform: the project is built for
 what a phone's camera and a phone's processor can do, and a phone filming
 handheld at range remains the test it answers to (floor-first development,
@@ -138,7 +152,7 @@ Testing ([docs/testing.md](docs/testing.md)):
 | `harness/test.html` | suite 1: the v2 core and the harvest family |
 | `harness/test-v3.html` | suite 2: conic correction, the v3 emitter and decoder core, tiling |
 | `harness/test-saddle.html` | suite 3: saddle registration and the tilt referees |
-| `harness/test-v3-dring.html` | suite 4: the beacon, chunked framing, the lease, arrays |
+| `harness/test-v3-dring.html` | suite 4: the beacon, chunked framing, the lease, arrays, the identity on the data rings |
 | `harness/test-track.html` | suite 5: the continuous receiver |
 | `harness/runner.html` | the job channel: runs suites and scripts from `harness/jobs/next.json` |
 

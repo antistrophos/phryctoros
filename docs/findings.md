@@ -178,6 +178,87 @@ laptop screen.
   sealed 47 of 49 envelopes but at window 9 on median where the morning sealed
   at 4, with chunk passes down from 2.9 to 2.4 a sweep and the data rings
   unchanged; the cause and the fix are under Costs.
+- **The browser's GPU process is the plate's competitor** (2026-12-30). With
+  the plate window and the receiver in one Chrome, the plate held a frame for
+  nine or more refreshes 59 times in 13 minutes and fell 33 frames a trial
+  behind the wall clock; with the plate in another browser on the same GPU
+  the long holds, the lag and the receiver's phase resets vanished. The
+  receiver's per-window GPU job, 178 ms after the knife-edge fix's exact
+  texel fetches, was the load. Steer mode later cut the job to a third and
+  the plate's stalls with it.
+- **The carried beat holds two or three windows, then jumps** (2026-12-30).
+  In shadow mode the carried beat agreed with the clock on 99 to 100% of
+  looks for the first three windows of a trial and on 13 to 98% after. Every
+  one of 267 jumps in 234 windows measured ±16.7 ms, one refresh of the 60 Hz
+  panel: the frame pacer never skipped a frame, so each plate stall shifted
+  every later change by whole refreshes, and a period fitted across a jump
+  tilted by 0.1 ms, which is 50 ms of phase by the end of the next window.
+  With the beat fitted in runs and the emitter's lattice pacer, the carried
+  beat's agreement rose to 93 to 97% (the window's own beat reaching 98 to
+  99%), the clock's phase resets fell from six a trial to none to three, the
+  labels' fit locked on every window where it had locked on none, and the
+  panel's period measured 49.95 ms (60.06 Hz) in the camera's time. The
+  jumps that remain, under one a window and often in opposite-sign pairs a
+  quarter second apart, are presentation-latency transients of the
+  compositor, invisible to a canvas.
+- **Steer mode on photons** (2026-12-30). Over 15 trials every window
+  steered; 34 to 36% of the camera's looks were sampled; the GPU job's looks
+  per window fell from about 510 to 165–229, its upload from 82 ms to 23–59
+  and its readback from 143 ms to 62–83; droplets per window held (11 to 19
+  against 12.9 before); time to payload fell to about 12 s on median from 25;
+  and the plate window stalled a third as often. The fallback restored about
+  one rejected pick a window, most for a gap in the run or a pulled look.
+- **The envelope is a coupon collector at 20 fps** (2026-12-30). About one
+  chunk a window, random among the five: over 17 trials, 251 catches of which
+  158 were duplicates; the first four indices arrived in three or four
+  windows and the fifth took five to ten more; 14 trials sealed at their last
+  window and 3 ended at the hold's cap with four of five. Over the 25 trials
+  of the steer run the envelope sealed at window 14 on median and never in
+  14 of them, while the payload completed in 16 s. This is the measurement
+  behind the beacon as a construct.
+
+## The identity on the data rings
+
+The a5aa family of 2026-12-30 carries no beacon: the identity rides the data
+rings as header B and the beacon's band carries a fifth data ring. The bench
+is the same throughout: the Sony α6700 at 1080p60 with a 1/250 s shutter over
+the plate at 850 px and 20 fps in Chrome, steer mode, a 28-character payload.
+
+- **The first night** (99 trials). The identity sealed at window 3 on median
+  where the envelope had taken 14, and failed in 3 trials of 99 where the
+  envelope had failed in 14 of 25; the payload completed in 12.7 s on median
+  against 16.3 s; the fifth ring yielded droplets like the other four at 1.7
+  dB less signal than the base ring. Two trials ran to the window cap with
+  the payload complete and unvalidated: a storm of plate stalls had clipped
+  the lease context, and the rebind did not adopt the operator ledger.
+- **After the lease fixes** (87 trials): window 2 on median, 33% at window 1
+  and 61% by window 2, four trials unsealed, none capped, the payload at
+  15.9 s.
+- **The dead slot** (2026-12-31). The live windows slide: each ends at the
+  live edge and the next begins where the previous decode finished, so
+  consecutive windows shared 85% of their frames, and the slow trials
+  repeated the same identity tallies window after window. With every ring's
+  header slots at the same slot numbers and the rings on one droplet
+  cadence, a header slot sat at the same instant on all five rings, and one
+  plate stall took a header kind off every ring for a whole 9.6 s cycle; the
+  two-window seal had then counted the re-decode of a surviving slot as a
+  second read. One trial sealed at window 10 and one never.
+- **The staggered layout** (47 trials, ring r's headers at slots r and r+4):
+  window 2 on median, none unsealed, none capped, the latest seal at window 8
+  where it had been 10, the payload at 12.3 s on median (9.5 s at best); every
+  ring in every window locked by the CRC scan; but the seals at window 1
+  fell from 33% to 11%. The miss is geometry. The first window, 8.0 to 8.4 s,
+  holds five to seven of the header cycle's eight slots; every header slot
+  inside a window's span was read (the in-range misses, 10%, are the ordinary
+  decode loss); and the kind of a ring's header B flipped every cycle, so a
+  window spanning a cycle boundary read one kind three or four times and the
+  other once or never. The five trials that sealed at window 1 were the five
+  whose first window held slots 4 to 7 of a single cycle. Replaying the run's
+  own windows with the kinds alternating in time predicted 36% at window 1
+  and 83% by window 2.
+- **Five rings' signal** (the same 47 trials): 43.0, 41.3, 40.6, 41.5 and
+  41.9 dB on median for a0 to a4; the fifth ring, innermost, reads above the
+  three fine rings and 1.1 dB under the base ring.
 
 ## The payload and the peel
 

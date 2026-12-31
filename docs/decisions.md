@@ -92,6 +92,15 @@ rate variants (20 and 30 fps) were removed on 2026-08-21 (the prune).
 - [The GPU pipeline, stages 1 and 2 (2026-12-28)](#the-gpu-pipeline-stages-1-and-2-2026-12-28)
 - [The knife-edge (2026-12-29)](#the-knife-edge-2026-12-29)
 
+**Steering the receiver, and the beacon as a construct (30 to 31 December 2026)**
+
+- [The look triage (2026-12-30)](#the-look-triage-2026-12-30)
+- [The beat in runs, and the lattice pacer (2026-12-30)](#the-beat-in-runs-and-the-lattice-pacer-2026-12-30)
+- [The beacon as a construct (2026-12-30)](#the-beacon-as-a-construct-2026-12-30)
+- [Two distinct reads seal a component (2026-12-31)](#two-distinct-reads-seal-a-component-2026-12-31)
+- [The header slots staggered in time (2026-12-31)](#the-header-slots-staggered-in-time-2026-12-31)
+- [The kinds alternate in time (2026-12-31)](#the-kinds-alternate-in-time-2026-12-31)
+
 [Open questions](#open-questions) · [Paths not taken](#paths-not-taken)
 
 ## Before the contract (13 to 15 August 2026)
@@ -868,6 +877,172 @@ no found mismatch. The parity on camera frames is a queued bench ticket.
 Landed: `eca169f`; the ticket, and the oracle as a capture setting,
 `b16eb6a`.
 
+## Steering the receiver, and the beacon as a construct (30 to 31 December 2026)
+
+### The look triage (2026-12-30)
+
+**The receiver samples one look per displayed frame first, and the rest only
+where the display's beat is unsure.** A 60 fps camera over a 20 fps plate
+takes three looks of every displayed frame, and the ring sampler on the GPU had
+been sampling all of them. The frame clock already told the looks apart after
+the fact; the triage predicts them before the sampler runs. It fits the
+display's **beat**, the lattice of frame changes at the panel's refresh
+period, from the clock's own straddling looks of the previous windows, carries
+it into the next window, and labels every look by its place in the lattice: a
+clean look near the centre of a frame's hold is a **pick**, a look near a
+change is a straddler. In steer mode the picks are sampled first, one per
+frame; the clock walks them; and where the clock's verdict disagrees with the
+beat, the window's other looks are sampled as the fallback. Shadow mode, built
+first, computed the plan on every window and steered nothing, so that the
+plan's agreement with the clock could be measured before it was trusted: the
+per-window agreement between the carried beat and the clock's own frames, and
+the ceiling the window's own beat would reach.
+
+Evidence, on the bench with the camera at 1080p60 and 1/250 s over the plate
+at 20 fps: in steer mode every window steered, 34 to 36% of the looks were
+sampled, the GPU job's looks, upload and readback fell to a third to a half,
+droplets per window did not fall (11 to 19 against 12.9), the time to payload
+halved (about 12 s on median against 25), and the plate window stalled a third
+as often, because the receiver's GPU job had been competing with the plate's
+own rendering for the same GPU process. Steer became the receiver's default
+the same evening; `?triage=shadow` keeps the measuring mode and `?triage=0`
+turns the triage off. Landed: shadow mode `355a5ed`; steer mode `fef839a`; the
+default `9f69ebe`.
+
+### The beat in runs, and the lattice pacer (2026-12-30)
+
+**The beat is one lattice shifted by whole refreshes at the plate's stalls,
+and the emitter keeps the lattice instead of the frame count.** The first
+shadow bench showed the carried beat holding for two or three windows and then
+agreeing with the clock anywhere from 13 to 98% of the time. It was not drift.
+The frame pacer never skipped a frame: when the plate window stalled, the
+emission fell behind the wall clock by the stall and every later frame change
+moved by whole refreshes, so the lattice jumped (267 jumps in 234 windows,
+every one of them ±16.7 ms, one refresh of a 60 Hz panel) and a period fitted
+across a jump tilted by a tenth of a millisecond, which is 50 ms of phase by
+the end of the next window. Two changes. The receiver's fit became one lattice
+in **runs**: a chain walk in time order finds the break points where the
+changes sit a whole refresh from the run before, each run keeps its own phase,
+only the period carries across windows (the median of the last eight locked
+windows), and a window's straddlers narrow its brackets so that a step cannot
+hide inside them. The emitter's pacer became the **lattice pacer**: the frame
+index follows the refresh count, so a stall skips the frames whose refreshes
+have passed and the display's grid holds across it (`?pace=hold` keeps the
+old pacing). Beside them, three small changes of the same afternoon: the clock
+numbers a gap of four frames or more by the elapsed time rather than the
+phase, the capture's grab pool grew from 3 frames to 16, and a plate stall is
+told from the camera's own drops by the plate's heartbeat.
+
+Evidence: with the plate in Chrome beside the receiver the plate window had
+held one frame for nine or more refreshes 59 times in 13 minutes and lagged
+the wall clock by 33 frames a trial; with the plate in another browser on the
+same GPU the long holds, the lag and the receiver's phase resets vanished, so
+the choke was the browser's GPU process, not the GPU. After the lattice pacer,
+the carried beat's agreement with the clock rose from 58–84% to 93–97% of
+looks, the ceiling from 92–97% to 98–99%, the clock's phase resets fell from
+six a trial to none to three, the lattice's label fit locked on every window
+where it had locked on none, and the panel's refresh period measured 49.95 ms
+(60.06 Hz) in the camera's time. The jumps that remain, under one a window,
+are transients of the compositor's presentation latency, which neither pacer
+nor receiver can see from a canvas. Landed: the beat in runs `153b9d5`; the
+straddle rule, the carried period and the lattice pacer `9265b21`; the three
+small changes `84612c8`.
+
+### The beacon as a construct (2026-12-30)
+
+**The identity rides the data rings; the beacon ring is retired from the new
+family, and its band carries data.** The beacon had been the control ring
+since August: a ring of its own carrying the 20-byte envelope as a stream of
+chunks, sealed when all five chunk indices were in hand. On the bench at 20
+fps it sealed, but as a coupon collector: about one chunk caught a window,
+random among the five, so the first four arrived in three or four windows and
+the fifth took five to ten more. Over 25 steer-mode trials the envelope
+sealed at window 14 on median and never in 14 of them, while the payload
+completed in 16 s. The practitioner's observation settled the direction: the
+receiver has to process the image to reach the beacon in any case, so a
+separate control channel cannot admit or exclude an emitter before the rings
+are read, and what the envelope carried that the receiver needs (the content
+fingerprint and the session) fits in the data rings' own headers.
+
+Ruled, with the profile named **a5aa**: the identity rides the data rings as a
+second header kind, **header B**, four slots after each ring's header A, its
+two bytes either the wire's CRC16 (the content fingerprint) or the low half of
+the session id; the kind is bound into the droplet's CRC8 by an XOR twist, so
+a receiver that declares no header B reads nothing at those slots and a header
+B receiver on a plain plate reads no identity. The identity's **tag** is a
+CRC16 over the session, K and the fingerprint. The **seal** is the same
+identity read twice, which does what the envelope's seal did: binds the lease
+context, adopts the operator ledger into the content ledger, and holds,
+coasts, and releases as the lease always has. No descriptors travel: the
+operator's declaration of the plate is the configuration. The inner band,
+where the beacon stood, carries a fifth data ring, a4, in the base ring's
+rotation class (four phase steps, two frames a symbol, 1.5 Hz, the band's
+amplitude class as the validator already priced it). A plate without a beacon
+names the ring the frame clock walks: a0, the base ring, whose phase levels
+sit 0.31 rad clear of a duplicate at 20 to 30 fps where the finer rings' do
+not. a42qx stays the comparison baseline. Built in three steps, with a bench
+evening after the first two.
+
+Evidence, 99 trials on the bench the same night: the identity sealed at
+window 3 on median where the beacon had taken 14, failed in 3 trials of 99
+where the beacon had failed in 14 of 25, the payload completed in 12.7 s
+against 16.3, and the fifth ring's droplet yield matched the other four at
+1.7 dB less signal. Landed: header B, the seal and the clock on the base ring
+`4041d97`; the fifth ring `dcc144e`; header B's kinds spread across the rings
+`919c83a`.
+
+### Two distinct reads seal a component (2026-12-31)
+
+**A component of the identity is confirmed by two distinct droplets, a
+different ring or a different slot, never by the same slot decoded twice.**
+The first bench of a5aa left two trials capped at the window limit: a storm
+of plate stalls had clipped the context, and the rebind that followed did not
+adopt the operator ledger the rings had banked meanwhile, so the payload sat
+complete and unvalidated. And the slow seals repeated the same identity
+tallies window after window. The live windows slide: each ends at the live
+edge and the next begins where the decode of the previous one finished, so
+consecutive windows share most of their frames (85% on the bench), and a
+re-decode of the same header slot is the same droplet. The two-window rule had
+counted it as a second read. Ruled: the rebind adopts the operator ledger; two
+rings reading a component in one window confirm it; and a confirmation needs
+two distinct (ring, slot) droplets. Landed: `6a592ab`, `9a15e09`.
+
+### The header slots staggered in time (2026-12-31)
+
+**Ring r carries header A at slot r and header B at slot r + 4 of every
+eight.** With every ring's headers at the same slots, and the paced rings
+sharing one droplet cadence, a header slot sat at the same instant on every
+ring, and one plate stall took a header kind off all five rings for a whole
+cycle: the dead slot, which held a trial at window 10 and left another never
+sealed. Staggered, a stall takes one ring's header of one kind. With it, a
+preamble lock that passes no droplets is dropped so that the CRC scan runs; the
+new inner ring had taken such a lock. Evidence, 87 trials before and 47 after under
+the same optics: no trial unsealed where four had been, the latest seal at
+window 8 where it had been 10, the payload at 12.3 s against 15.9; but the
+seals at window 1 fell from 33% to 11%, for the reason the next ruling repairs.
+Landed: `9a15e09`.
+
+### The kinds alternate in time (2026-12-31)
+
+**Header B's two kinds alternate along the plate's B slots in time order,
+across the rings and across the cycle boundary.** The header cycle is eight
+droplets, 9.6 s at 20 fps; the first window is 8 s and holds five to seven of
+them. Under the staggered layout the kind of a ring's B slot had flipped every
+cycle and been offset between rings by the seed's parity, which is balanced
+over a whole cycle but not over part of one: the two-ring group at the end of
+a cycle carried the kind the three-ring group opened the next with, so a
+window spanning the boundary read one kind three or four times and the other
+once or never. Every header slot inside a window's span was read; the loss was
+the window's length against the cycle. The rule became positional in time:
+the B slot's ordinal is the ring count times its cycle plus its ring's rank in
+the cycle's time order, so consecutive B slots carry opposite kinds, any four
+in a row hold two of each, and with five rings every ring still carries both
+kinds over time. Replaying the 47-trial run's own windows under the new rule
+predicted 36% of seals at window 1 and 83% by window 2, against 11% and 66%
+under the old. The ceiling is the window: 8 s cannot hold a 9.6 s cycle, so a
+first-window seal needs four consecutive B slots inside it. Landed:
+`cab8805`.
+
 ## Open questions
 
 - The analysis width, since 2026-12-25: 640 pixels today. 960 or 1280 would
@@ -875,7 +1050,15 @@ Landed: `eca169f`; the ticket, and the oracle as a capture setting,
   times the scan and ring-buffer cost.
 - 20 fps as the profile's standing rate rather than an overlay, and the
   window's bounds (8 s by default) as fields of the capture preset.
-- A shorter beacon envelope, so that it fits one window at 20 fps.
+- A shorter beacon envelope, so that it fits one window at 20 fps, for the
+  beacon plates; the a5aa family carries no envelope.
+- The frame clock over both of a5aa's clocking rings, a0 and a4, ruled as the
+  union with one ring as the fallback: a0 walks the clock, and the merge is not built. The two clocking rings share the walk's phase levels (four steps, two frames a symbol, 1.5 Hz), so a merge adds a second reading of the same transitions and no information about frame boundaries, at the cost of sampling two rings per look in steer mode; a per-window choice between the two, the fallback made live, is the proposal before the practitioner (2026-12-31).
+- The plate self-describing its family, so that a receiver can tell what to
+  decode by looking at it: the keyed corner names an orientation; nothing yet
+  names the family.
+- Whether a42qx retires once a5aa has sealed on the bench for long enough; and
+  header B at a lower cadence if the headers' quarter share of the slots matters.
 - Stage 3 of the GPU pipeline: frames staying on the GPU from the grab to the
   sampler.
 - The GPU sampler's parity on camera frames: a bench ticket is queued.

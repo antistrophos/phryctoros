@@ -13,7 +13,7 @@ dates and evidence in [decisions.md](decisions.md), and the vocabulary is in
 
 | term | meaning |
 |---|---|
-| plate | the emission's image: the data rings, the registration marks, the beacon ring |
+| plate | the emission's image: the data rings, the registration marks, and on a plate that has one the beacon ring |
 | emitter | one plate on a screen; an array shows several |
 | ring (annulus) | one modulated ring edge; each ring carries its own droplet carousel |
 | symbol | one phase step of a ring's rotation |
@@ -21,7 +21,7 @@ dates and evidence in [decisions.md](decisions.md), and the vocabulary is in
 | carousel | a ring's droplet sequence, sized to fill the loop and repeated with it |
 | block | one fixed-size piece of the framed payload; a payload has K blocks |
 | peel | rebuilding the K blocks from droplets |
-| envelope | the beacon's 20-byte description of the emission |
+| envelope | the beacon's 20-byte description of the emission; the a5aa family carries none (see header B) |
 | tag | the envelope's CRC16: the emission's short identity |
 | window | one span of frames decoded as a unit |
 | harvest | the receiver's decode run over a clip or a live camera: plans windows, pools droplets, stops when the payload validates |
@@ -153,15 +153,68 @@ restarts, and clips, and the key's fingerprint arms the peel's full validation.
 
 **Beacon configurations.** `dring=<code>` selects the beacon's placement,
 modulation, and plate revision (`profile.applyDring`; the codes are
-`profile.DRING_CHUNKED`). `a42qx` is the plate in use: the beacon on band A's
+`profile.DRING_CHUNKED`). `a42qx` is the beacon plate in use: the beacon on band A's
 inner edge at M=4 and 2 frames per symbol, with the three-section center and
-the keyed corner (2026-12-26). `a42q` is its unkeyed base, the working
+the keyed corner (2026-12-26); `a5aa` (2026-12-30) is the same plate without its
+beacon — the identity on the data rings as header B (below) and a fifth data
+ring in the beacon's band — and the plate on the bench since. `a42q` is a42qx's
+unkeyed base, the working
 configuration since 2026-08-27; `a44qx` and `a44q` are the same at four frames
 per symbol, the rate lever; `a42k` is the array rig's variant; `a42` and `a82`
 are the chunked family's bases. The trials that led to them went to
 [the attic](attic.md) on 2026-12-28. A comma list, such as `dring=a42q,a42k`,
 gives each tile of an array its own code: geometry and symbol clock stay
 shared, and the validator enforces that.
+
+### Header B: the identity on the data rings
+
+The **a5aa** family (2026-12-30) carries no beacon. What the envelope carried
+that the receiver needs rides the data rings as a second header kind, and the
+beacon's band carries a fifth data ring.
+
+**Slots.** On a plate that declares `carriage.header_b`, ring r (its annulus
+index) carries header A at every slot c ≡ r (mod 8) and **header B** at every
+slot c ≡ r + 4: the header slots are staggered in time across the rings, so a
+plate stall at one instant takes one ring's header of one kind, not every
+ring's (2026-12-31). A header B droplet's two data bytes are either the wire's
+CRC16 (the **content** kind: the fingerprint the envelope used to carry) or
+the low 16 bits of the session id (the **session** kind). The kinds alternate
+along the plate's B slots in time order (`fountain.headerBKind`): a B slot's
+ordinal is the ring count times its carousel cycle plus its ring's rank in the
+cycle's time order, so consecutive B slots carry opposite kinds, any four in a
+row hold two of each, and with an odd ring count every ring carries both kinds
+over time. No magic byte is spent: the kind is positional, and it is bound into
+the droplet's CRC8 by an XOR twist per kind, so a receiver that declares no
+header B reads nothing at those slots (what it takes for data fails the CRC),
+and a header B receiver on a plate without one reads no identity. The headers'
+share of a ring's slots is a quarter, up from an eighth.
+
+**The identity.** A window's header sightings per emitter are tallied by
+majority (`fountain.identityOf`): K from header A, the fingerprint from the
+content kind, the session from the session kind, each with the distinct
+(ring, slot) pairs that read it. The identity's **tag** is a CRC16 over the
+session, K and the fingerprint. The **identity bank** (`harvest.js`, in the
+lease) follows the emitter across windows: a component is confirmed by two
+distinct droplets, a different ring or a different slot, never by the same slot
+decoded again in a sliding window; when all three components are confirmed the
+identity **seals**, which does what the envelope's seal did: it binds the
+lease context under the tag, adopts the operator ledger into the content
+ledger, and from there the lease holds, coasts and releases as before. A known
+tag is confirmed by one complete sighting. The content key of an a5aa ledger is
+`24:<K>:-:<pcrc16>`: the wire's length is not on the air, so the peel validates
+by the self-frame's own length and the fingerprint's CRC16.
+
+**The plate.** a5aa is a42qx's plate (the keyed upper-left mark, the
+three-section centre, the quiet radius 0.80) with the beacon removed and its
+band carrying **a4**, a fifth data ring in the base ring's rotation class:
+four phase steps, two frames a symbol, 1.5 Hz nominal, its own seed, at the
+amplitude class the band's geometry already priced for the beacon. A plate
+without a beacon names the ring the frame clock walks (`clock_ring`): a0, the
+base ring, whose phase levels sit 0.31 rad clear of a duplicate at 20 to 30
+fps where the finer rings' sit within 0.05 rad. No descriptors travel: the
+operator's declaration of the plate (`dring=a5aa` in the settings string) is
+the configuration, as the validator checks it. a42qx stays the comparison
+baseline, and everything that decodes it is unchanged.
 
 ## The decode pipeline (one window)
 
@@ -175,13 +228,14 @@ worker (`harness/worker.js`).
    into the frames the display actually showed (`pipeline.js`, `frameClock`;
    F10): the source's index is the camera's clock, and the display's frame
    changes fall where they fall in it, so a 60 fps camera's two looks of one
-   index are two different frames about half the time. The beacon ring's
-   own phases say which looks are one frame; a look whose exposure straddled
+   index are two different frames about half the time. The clock ring's
+   own phases (the beacon's, or on a plate without one the data ring the
+   profile names) say which looks are one frame; a look whose exposure straddled
    a change is dropped; a frame the display skipped leaves a gap in the
    numbering. A look under half the window's median beacon magnitude is a
    deep blend and founds nothing (`faint` in the receipt); a step that reads
    as three levels numbers +3. One look per index, no timestamps, or no
-   beacon: the groups stay as the source made them. The emitter, for its
+   clock ring: the groups stay as the source made them. The emitter, for its
    part, paces frames by counted vsync callbacks (`emit.html`, the pacer),
    so no frame reaches the screen for less than its hold.
 2. **Register** every plate in frame (`register.registerAll`: saddle
@@ -208,7 +262,10 @@ worker (`harness/worker.js`).
    collect the droplets whose CRC passes (`fountain.collect`).
 6. **Beacon**: align on the chunk stream or frame (`plate.beaconAlign`), parse
    the envelope, or report a partial chunk sweep. The beacon row also exports its
-   phase track for the receiver's streams.
+   phase track for the receiver's streams. On a plate without a beacon (a5aa)
+   this step reads the headers instead: the window's header sightings per
+   emitter (`fountain.identityOf`) go to the identity bank in the lease (header
+   B, above).
 7. **Pool** the tiles' droplets and peel.
 
 ## The receiver
@@ -395,7 +452,7 @@ F1 to F9 are the findings of the spec's first review; F10 to F12 are the bench's
 The rulings and amendments the code cites by name — v3 ruling 1, v3.1
 amendment 2, D-ring rulings 1b to 4, v4 clauses 1 to 4, the keyed corner,
 handedness from the keyed plate, the frame clock, the frame pacer, the bank
-hold, and those since — are recorded with their dates, reasons and evidence in
+hold, the beacon as a construct, and those since — are recorded with their dates, reasons and evidence in
 [decisions.md](decisions.md).
 
 Test IDs (T…, TH…, TR…) name the cases on the suite pages ([testing.md](testing.md)).

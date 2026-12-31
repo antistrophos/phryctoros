@@ -6,6 +6,10 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
 [architecture.md](architecture.md#reference-ids); the dated decisions are in
 [decisions.md](decisions.md).
 
+- **a5aa** — the plate family of December 2026 with no beacon: a42qx's plate
+  with the identity on the data rings as header B and a fifth data ring in
+  the beacon's band. `dring=a5aa` in a settings string. *(architecture: header
+  B; `src/profile.js`, `applyDring`)*
 - **analysis width** — the width, 640 pixels, that every captured frame is
   reduced to before registration and decoding. The sight and the receiver
   share it, so their numbers compare. *(`src/register.js`, `ANALYSIS_W`)*
@@ -24,7 +28,13 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
   stream of chunks instead of data droplets. In the working configurations it
   sits on band A's inner edge, with four phase steps and two frames per
   symbol. Its phases also give the frame clock its reference. Earlier
-  documents call it the D-ring. *(architecture: beacon; `src/plate.js`)*
+  documents call it the D-ring; the a5aa family carries none (see header B).
+  *(architecture: beacon; `src/plate.js`)*
+- **beat** — the display's lattice of frame changes at the panel's refresh
+  period, fitted from the clock's straddling looks and carried into the next
+  window as one lattice in runs, each run shifted by whole refreshes at a
+  plate stall. The look triage reads every look's place in it.
+  *(`src/pipeline.js`, `beatFit`; decisions: the beat in runs)*
 - **bench** — the receive page opened with `?bench=1`: one window shows the
   plate, the bench window films it with the camera and decodes, and every
   trial lands as a row. *(`harness/receive.html?bench=1`; field-workflow: the
@@ -44,6 +54,9 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
 - **chunk** — one unit of the beacon's stream: a tag chunk (the envelope's
   CRC16) or a data chunk (an index and four envelope bytes), each with its own
   CRC8. *(architecture: chunked framing)*
+- **clock ring** — on a plate without a beacon, the data ring the frame clock
+  walks, named by the profile (`clock_ring`): a0, the base ring, on a5aa.
+  *(architecture: header B; `src/pipeline.js`, `frameClock`)*
 - **constellation** — the registration points a pose is solved from: the four
   corner marks and the centre target. In a ring's description, the symbol
   alphabet. *(`src/register.js`, `src/saddle.js`)*
@@ -111,12 +124,26 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
 - **harvest** — the receiver's decode run over a clip or a live camera: it
   plans windows, pools droplets, and stops when the payload validates.
   *(`src/harvest.js`)*
+- **header A, header B** — the header droplets of a ring's carousel. Header A,
+  every eighth slot, carries the magic byte and K. Header B, on a plate that
+  declares it, sits four slots after each ring's header A and carries either
+  the wire's CRC16 or the low half of the session id, the kinds alternating
+  in time across the rings; its kind is bound into the droplet's CRC8.
+  *(architecture: header B; `src/fountain.js`)*
 - **hold** (the plate's hold) — the number of display refreshes each emission
   frame stays on the glass: two at 30 fps on a 60 Hz panel, three at 20 fps.
   *(the plate's health record; field-workflow: the bench)*
 - **hypothesis** (registration) — one candidate pose trajectory in the track.
   A jump in scale starts a new one rather than moving the old.
   *(`src/track.js`)*
+- **identity bank** — on an a5aa plate, the lease's tally of header sightings
+  per emitter across windows: K, the fingerprint and the session, each
+  confirmed by two distinct (ring, slot) droplets; it seals when all three
+  are confirmed, and the lease binds on the seal. *(`src/harvest.js`; the
+  bench's beacon column on an a5aa plate)*
+- **identity tag** — on an a5aa plate, the CRC16 over the session, K and the
+  fingerprint: the lease context's key, as the envelope's tag is on a beacon
+  plate. *(`src/fountain.js`, `identityTag`)*
 - **K** — the number of blocks in the framed payload, at most 200.
   *(architecture: the wire)*
 - **keyed plate** — `a42qx` or `a44qx`: the upper-left corner mark is turned
@@ -128,6 +155,11 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
   half, and two arithmetics can choose different ramps. Both samplers carry a
   margin there. *(`src/sample.js`, `src/gpusample.js`; decisions: the
   knife-edge)*
+- **lattice pacer** — the emitter's pacing since 2026-12-30: the frame index
+  follows the display's refresh count, so a stall skips the frames whose
+  refreshes have passed and the display's grid holds across it; `?pace=hold`
+  keeps the earlier pacer. *(`harness/emit.html`; decisions: the beat in runs,
+  and the lattice pacer)*
 - **lease** — the identity layer: contexts keyed by the emission's tag over
   ledgers keyed by content, with the four hold states. *(architecture: store
   and lease)*
@@ -141,6 +173,11 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
 - **look** — one camera frame's view of the plate, as distinct from an
   emission frame: at 60 fps over a 20 fps emission there are three looks of
   every frame. *(architecture: the decode pipeline, step 1)*
+- **look triage** — the receiver's choice of which camera looks to sample:
+  in steer mode the picks (one clean look per displayed frame under the
+  carried beat) first, the rest where the clock's verdict disagrees; in
+  shadow mode the plan is computed and steers nothing; `?triage=0` turns it
+  off. Steer is the default. *(`src/pipeline.js`; decisions: the look triage)*
 - **loop** — the emission's repeat period in seconds; the carousels are sized
   to it. *(`loop=` in a settings string)*
 - **M** — the number of phase steps in a ring's symbol alphabet: 4, 8, 16 or
@@ -197,7 +234,9 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
   in `src/sample.js`, on the GPU in `src/gpusample.js`. *(architecture: the
   decode pipeline, step 5)*
 - **seal** — the moment the bank holds all five envelope indices and the
-  envelope's CRC16 checks; the bench reports the window it happened in.
+  envelope's CRC16 checks; on an a5aa plate, the moment the identity bank has
+  confirmed K, the fingerprint and the session, each by two distinct reads.
+  The lease binds on it; the bench reports the window it happened in.
   *(the bench's beacon column)*
 - **settling** — a display panel's pixel transition from one frame's value to
   the next (grey-to-grey), about 10 ms on the current laptop panel; the
@@ -216,6 +255,10 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
 - **store** — the harvest's durable state as JSON: droplet ledgers and
   identity contexts. A later harvest can carry it in. *(architecture:
   outputs)*
+- **straddler** — a look whose exposure straddled a frame change, told by the
+  clock walk from its phase and by the triage from its place in the beat;
+  dropped from the frame's candidates, and the beat's own evidence.
+  *(`src/pipeline.js`, `clockWalk`)*
 - **stream** (beacon stream) — the per-emitter accumulation of beacon phase
   across windows, so that an envelope longer than a window still frames.
   *(`src/stream.js`)*

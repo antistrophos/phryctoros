@@ -165,8 +165,8 @@ it posts:
 
 Within 10 s the order window counts the log against its tickets.
 
-With `?diag=1` on the receiver's URL (the bench too), every window's beacon
-row also carries its raw receipts: the per-frame phase track, each camera
+With `?diag=1` on the receiver's URL (the bench too), every window's clock ring's
+row (the beacon's, or a0's on an a5aa plate) also carries its raw receipts: the per-frame phase track, each camera
 look's camera time, noise sigma, harmonic magnitudes and phases with the look
 the decoder kept, and the per-frame registration centre. A no-lock window can
 then be re-decoded offline from what the camera delivered. Since 2026-12-27 the
@@ -179,12 +179,12 @@ about 80 KB a window; nothing in the decode changes.
 
 Every window line also carries the **frame clock's receipt** — `clock 312
 looks → 159 frames, 23 straddling dropped` — the camera's looks regrouped into
-the frames the display showed (the pipeline reads them from the beacon ring's
-phases; the camera's own clock cannot tell them apart). A `gap` means a frame
+the frames the display showed (the pipeline reads them from the clock ring's
+phases — the beacon's, or a0's on a5aa; the camera's own clock cannot tell them apart). A `gap` means a frame
 the display skipped or the camera never caught; `faint` counts looks under
 half the window's median beacon magnitude — deep blends — dropped before the
 walk. Where the clock stood aside
-(one look per frame, no timestamps, no beacon channel) the field log's row
+(one look per frame, no timestamps, no clock ring) the field log's row
 says why: `clock: {"identity": "one look per index"}`. On a synthetic run the camera
 can be emulated: `?cam=58.4&exp=4&phase=11` takes looks at 58.4 fps with a
 4 ms exposure, the display's frame changes falling 11 ms into the camera's
