@@ -81,10 +81,13 @@ function orderState(order) {
   const twins = logs.filter(l => logMatches(l, order, "synthetic"));
   const need = order.count || 1;
   const twinOk = order.twin === false || twins.length > 0;
+  // a ticket the queue file marks done or closed (`status`, 2026-12-31) is done here whatever the evidence says, and the
+  // bench's drop-down leaves it out
+  const closed = order.status === "done" || order.status === "closed";
   return {
-    cams: cams.length, need, twinOk,
-    done: twinOk && cams.length >= need,
-    nextStep: !twinOk ? "① run the synthetic twin" :
+    cams: cams.length, need, twinOk, closed,
+    done: closed || (twinOk && cams.length >= need),
+    nextStep: closed ? (order.status + (order.closed ? ": " + order.closed : "")) : !twinOk ? "① run the synthetic twin" :
               cams.length < need ? "②③ film + ingest capture " + (cams.length + 1) + " of " + need :
               "complete"
   };
@@ -132,7 +135,7 @@ function render() {
     "<div class='card" + (s.done ? " done" : "") + "'><b>" + (i + 1) + ". " + o.title + "</b> " +
     "<span class='chip " + (s.twinOk ? "done'>twin ✓" : "todo'>twin") + "</span>" +
     "<span class='chip " + (s.cams >= s.need ? "done" : "todo") + "'>cam " + s.cams + "/" + s.need + "</span>" +
-    (s.done ? " <span class='ok'>done</span>" : "") +
+    (s.done ? " <span class='ok'>" + (s.closed ? o.status + (o.closed ? " · " + String(o.closed).replace(/&/g, "&amp;").replace(/</g, "&lt;") : "") : "done") + "</span>" : "") +
     (o.draft ? " <span class='warn'>draft (results/ticket-" + o.id + ".json — not in the committed queue)</span>" : "") +
     "<br><span class='dim'>" + (o.why || "") + "</span></div>").join("");
   const doneN = states.filter(x => x.s.done).length;

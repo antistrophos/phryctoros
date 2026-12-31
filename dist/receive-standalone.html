@@ -14104,7 +14104,11 @@ window.ocIntakeReady = (async function () {
     T.list = out.filter(t => t && t.id);
     const sel = $("s_ticket"); if (!sel) return;
     const keep = sel.value;
-    sel.innerHTML = "<option value=''>— none —</option>" + T.list.map(t => "<option value='" + esc(t.id) + "'" + (t.shot ? "" : " disabled") + ">" + esc(t.id) + (t.draft ? " (draft)" : "") + (t.shot ? "" : " (no shot)") + "</option>").join("");
+    // a ticket the queue marks done or closed (its `status`, 2026-12-31) stays out of the list — the order window shows it
+    // dimmed — unless ?alltickets=1, a selftest wants the whole list, or it is the ticket chosen (the select, or ?ticket=)
+    const uq = new URLSearchParams(location.search), showAll = !!(uq.get("alltickets") || uq.get("tickettest"));
+    const listed = T.list.filter(t => showAll || !(t.status === "done" || t.status === "closed") || t.id === keep || t.id === uq.get("ticket"));
+    sel.innerHTML = "<option value=''>— none —</option>" + listed.map(t => "<option value='" + esc(t.id) + "'" + (t.shot ? "" : " disabled") + ">" + esc(t.id) + (t.draft ? " (draft)" : "") + (t.shot ? "" : " (no shot)") + "</option>").join("");
     if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
   }
   function applyTicket(t) {
