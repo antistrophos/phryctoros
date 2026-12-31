@@ -180,6 +180,53 @@
    }
   },
   {
+   "id": "a5aa-20fps-a6700",
+   "title": "a5aa on photons: the identity on the data rings and the fifth ring — a42qx's plate without its beacon, at 20 fps with the plate in Chrome",
+   "why": "The beacon as a construct (ruled 2026-12-30, built in two commits: 4041d97 and this one): a42qx's plate with no beacon. The identity rides the data rings as header B — four slots after every header A, the wire's CRC16 and the emission's session alternating, each bound into its droplet's CRC by kind — and seals when every component has been read in two windows; the inner band carries a fifth data ring, a4, in the base ring's rotation class (dqpsk M=4, two frames a symbol, 1.5 Hz) at the D-ring's place and amplitude class; the frame clock walks a0. On the twin with the inner band still quiet the identity sealed at the third window and the payload came one window after a42qx's (an eighth of the slots had gone to the headers); a4 returns a quarter more slots. What to read in each row: the beacon column, which is now the identity bank's — sealed at which window (want 2–3 where a42qx's bank took 8–18) and the six reads in hand, lock beside it counting the windows with a data lock; t_payload against the steer run's median of about 12 s; droplets a window and a4's share of them, with the a4 dB column beside a0–a3 (want within a few dB of a0: same rotation class, a smaller radius, the 0.075 class against 0.090); the clock's receipt on a0 — gaps, dropped, timed — no worse than the steer run's on the beacon; triage.steer unchanged in kind (every window steered, 35–45 % sampled, the labels the anchor); and in the field log each window's rows[].identity tallies (A, content, session) with the id-bank events. The plate, optics, browser and body settings as the steer run, so the rows read against it. Twelve trials; until Stop is welcome.",
+   "twin": false,
+   "count": 12,
+   "bench": true,
+   "match": {},
+   "shot": {
+    "plate": {
+     "dring": "a5aa",
+     "prof": "v3",
+     "tiling": "1",
+     "quad": true,
+     "overlay": {
+      "frame_rate_hz": 20
+     },
+     "surround": "#000000"
+    },
+    "camera": {
+     "dev": "ILCE-6700",
+     "res": "1920x1080",
+     "capfps": 60,
+     "body": "M mode · 1/250 s · AF off · AE locked (set on the body)"
+    },
+    "capture": {
+     "diag": true,
+     "gpuverify": false,
+     "triage": "steer",
+     "cap": 240,
+     "trials": 0,
+     "loop": 180
+    }
+   },
+   "checklist": [
+    "Both pages hard-refreshed (Ctrl+F5) since the a5aa build 2 commit of 2026-12-30 night — the page checks below show both build dates; the plate's D-ring select reads a5aa and the bench's plate preset reads a5aa · 20 fps (no beacon); the settings intake's summary reads 'a5aa — NO BEACON'",
+    "The plate in Chrome as in the steer run: Open plate window at 850 px, surround black, dragged clear of the camera's view, clicked once; its HUD reads hold 3 and pace lattice; five rings turn — the inner band's edge wobbles where the beacon's did",
+    "Body: M mode, shutter 1/250 s, AF off, AE locked; the aperture as the steer run's, unchanged for the whole run; ISO as it meters",
+    "Camera on the tripod, the plate centred; the sight shows the fiducial at 125–159 px, grade A",
+    "Capture: diag on, the parity oracle off, triage steer; twelve trials or until Stop",
+    "Nothing else on the GPU during the run; a disturbance you caused goes in the chat with its trial number"
+   ],
+   "needs_page_after": {
+    "receiver": "2026-12-31T04:45:00Z",
+    "plate": "2026-12-31T04:45:00Z"
+   }
+  },
+  {
    "id": "plate-in-edge-20fps-a6700",
    "title": "The plate in another browser: a42qx at 20 fps emitted from Edge while Chrome receives — does the receiver's GPU job still stall it?",
    "why": "Since the knife-edge fix (eca169f) the receiver's per-window GPU sampler job runs about 178 ms (77 before it) and reads back synchronously. In bench-20261230032111 the plate window held one frame 9+ refreshes once per receiver window (251 such holds in 18 trials, against 2 in the 49 trials of bench-20261229071323); the pacer never skips an index, so the emission fell 26–63 frames behind the wall clock per trial; the receiver's wall-clock frame axis reset the phase every 2–4 windows by 5–9 frames; the bank sealed in 9 trials of 18, at windows 11–17, where the baseline sealed 47 of 49 at a median of 8. This ticket moves the plate to a second browser — Edge, the same engine with a GPU process of its own — on the same GPU. If the long holds, the lag and the resets vanish, the choke is Chrome's GPU process and the receive-side fix (a chunked sampler job with an asynchronous readback) is sufficient; if they persist at one per window, the GPU itself is held by the 178 ms dispatch and only a shorter job or a second device escapes it. Everything else as in the knife-edge run: the oracle on, diag on, 1/250 s, the aperture as that run's last trials left it and unchanged throughout. Five Edge trials, then two or three with the plate back in Chrome as the control, same optics. What to read: each row's phase resets, the bank's sealing window, gaps and waits; and at the end the Edge plate's own pacer receipt — pacer.health() in the Edge plate's console — pasted into the chat. The plate column of these rows is the Chrome plate window's last heartbeat before it was closed, not the Edge plate's: ignore it. The Edge plate is armed from its console through the page's own bench arm (the intake this bench uses): ocBenchArm({type:\"arm\", id:\"edge\", settings:\"oc1 prof=v3 payload=1 tiling=1 quad=1 qrp=0 dring=a42qx loop=180 freeze=0 capfps=60\", msg:\"PHRYCTOROS CARRIES THE STORE\", overlay:{frame_rate_hz:20}, plate_px:850, surround:\"#000000\"}) — Edge's console wants the words allow pasting typed first; close DevTools before the run.",

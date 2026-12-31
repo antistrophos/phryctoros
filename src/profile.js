@@ -544,10 +544,12 @@
         errors.push("breaker + beacon excursion " + (pl.breaker.r_out + brExc).toFixed(3) + " exceeds the donut budget " + pl.quiet_r);
     }
     var innermostLo = bandBoundary(p, p.bands[0].lo);
-    var quietFloor = dringAt ? 0.125 : 0.15;
+    // a data ring at band A's inner edge (a5aa's a4) spends the D-ring's quiet floor: 0.125, its excursion priced in innermostLo.sum
+    var innerEdge = p.bands[0].lo.edge !== undefined;
+    var quietFloor = (dringAt || innerEdge) ? 0.125 : 0.15;
     if (pl.quiet_r + quietFloor > innermostLo.r0 - innermostLo.sum + 1e-9)
       errors.push("donut budget " + pl.quiet_r + " leaves under " + quietFloor + " quiet to the innermost band edge" +
-                  (dringAt ? " (a-inner D-ring: 1.05 − excursion " + innermostLo.sum.toFixed(3) + ")" : ""));
+                  (dringAt ? " (a-inner D-ring: 1.05 − excursion " + innermostLo.sum.toFixed(3) + ")" : innerEdge ? " (a data ring at A-inner: " + innermostLo.r0 + " − excursion " + innermostLo.sum.toFixed(3) + " — the a-inner class is " + (innermostLo.r0 - pl.quiet_r - 0.125).toFixed(3) + ")" : ""));
 
     if (p.beacon) {
     // Beacon: M ∈ {2,4}; amplitude bound keeps the ring's quiet gaps.
@@ -580,8 +582,8 @@
       errors.push("profile.family must be absent (v3, b[1]=3) or 4 (the v4 geometry dividend)");
     if (p.family === 4 && ctr !== "quadrant3")
       errors.push("family 4 requires center_style quadrant3 — the v4 plate is the three-section target plate (v4 clause 2′)");
-    if ((dringAt || !p.beacon) && (p.bands[0].lo.fixed < 1.00 - 1e-9 || pl.quiet_r < 0.80 - 1e-9) && p.family !== 4)
-      errors.push("geometry past the a42g bridge (floor " + p.bands[0].lo.fixed + " / quiet_r " + pl.quiet_r +
+    if ((dringAt || !p.beacon) && (innermostLo.r0 < 1.00 - 1e-9 || pl.quiet_r < 0.80 - 1e-9) && p.family !== 4)
+      errors.push("geometry past the a42g bridge (floor " + innermostLo.r0 + " / quiet_r " + pl.quiet_r +
                   ") requires the family-4 version signal (v4 clause 3)");
     else if (!dringAt && beaconSum > 0.045 + 1e-9)
       errors.push("beacon amplitude sum " + beaconSum.toFixed(3) + " exceeds the ring-gap bound 0.045");
@@ -744,7 +746,8 @@
     // restores the frozen defaults FIRST, so toggling codes on a live profile
     // can never carry a previous trial's geometry (T22w's stale-split trap,
     // one level up).
-    if (p.bands && p.bands[0] && p.bands[0].lo) p.bands[0].lo.fixed = 1.05;
+    if (p.bands && p.bands[0]) p.bands[0].lo = { fixed: 1.05 };   // a5aa's edge ref at band A's floor goes too
+    if (p.annuli) p.annuli = p.annuli.filter(function (a) { return a.index !== 4; });   // a5aa's fifth ring: the stale-trap rule
     if (p.plate) { p.plate.quiet_r = 0.90; p.plate.center_style = "bullseye"; if (p.plate.corners) delete p.plate.corners.key; }
     delete p.family;
     delete p.beacon_variants;   // the stale-trap rule: no prior variant map rides a toggle
@@ -759,17 +762,31 @@
       // ladder puts dqpsk M=4 innermost, at band A's outer edge), whose
       // paced M=4/F=2 at 1.5 Hz keeps its phase levels 0.31 rad clear of a
       // duplicate at 20–30 fps (the other three rings' finer constellations
-      // put a level within 0.05 rad of zero, and at 24 fps on it). Build 1:
-      // the inner band is QUIET; build 2 puts the fifth data ring there;
-      // build 3 walks the union. The name carries no M/F digits — a42's
-      // named the beacon's.
-      p.bands[0].lo.fixed = 1.00;
+      // put a level within 0.05 rad of zero, and at 24 fps on it). Build 2
+      // (below): the fifth data ring takes the inner band; build 3 walks the
+      // union. The name carries no M/F digits — a42's named the beacon's.
       p.plate.quiet_r = 0.80;
       p.plate.center_style = "quadrant3";
       if (p.plate.corners) p.plate.corners.key = "TL";
       delete p.beacon;
-      p.carriage.header_b = true;
+      if (p.carriage) p.carriage.header_b = true;
       p.clock_ring = 0;
+      // THE FIFTH RING (build 2, 2026-12-30 night): a4 at band A's inner
+      // edge — the D-ring's place and class (r0 1.00; the a42q split
+      // [0.012, 0.018, 0.045] = 0.075, the a-inner class 1.00 − 0.80 −
+      // 0.125, which the validator's quiet floor prices exactly as it priced
+      // the beacon's), a DATA ring in the base ring's rotation class — dqpsk
+      // M=4, two frames a symbol, 1.5 Hz (the levels the clock can walk; the
+      // pacing rule gives the same F for D = 12 at 24 bits). Walking outward
+      // the quiet donut's light meets band A's dark: crossing "down". Seed
+      // 405. Band A's floor is this edge now, not a fixed circle; the
+      // renderers and the validator resolve it as they resolve every edge.
+      if (p.annuli) {
+        p.annuli.push({ index: 4, layer: 4, band: 0, edge: "A-inner", crossing: "down", r0: 1.00,
+          rotation: { nominal_hz: 1.5, rate_tier_fps: 30, constellation: "dqpsk", M: 4, gray: true, frames_per_symbol: 2, seed: 405 },
+          boundary: { harmonics: [1, 2, 3], amplitudes: [0.012, 0.018, 0.045], phases_deg: [0, 45, 90] } });
+        p.bands[0].lo = { edge: 4 };
+      }
       return p;
     }
     if (DRING_CHUNKED.indexOf(code) >= 0) {
