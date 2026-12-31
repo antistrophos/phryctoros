@@ -86,6 +86,7 @@
       <option value="a44q">a44q — a42q at F=4: tag ~2.7 s, +3 dB/symbol at half rate (the rate lever; freeze OFF)</option>
       <option value="a42qx">a42qx — a42q KEYED: the upper-left corner mark turned an eighth, its dark lobes along the plate's horizontal (full roll + handedness at the receiver; set the receiver to a42qx too)</option>
       <option value="a44qx">a44qx — a44q KEYED: the same key at F=4</option>
+      <option value="a5aa">a5aa — THE BEACON AS A CONSTRUCT: a42qx's plate with NO beacon; the identity rides the data rings as a second header (the wire's CRC16 and the session) and seals when two windows agree; the inner band quiet (build 1; set the receiver to a5aa too; freeze OFF)</option>
       <option value="a42k">a42k — k-SPLIT RESCUE: [2,3,5] no-k1 at the full 0.075 class (+3.6 dB over a42q; freeze OFF)</option>
       <option value="a82">a82 — D-ring @ A-inner, M=8/F=2 (1b + the rate A/B)</option>
     </select></label>
@@ -583,7 +584,7 @@ function drawFrameV3(f) {
       bp.arc(c.cx, c.cy, pl.breaker.r_in * scale, 0, 2 * Math.PI);
       ctx.fillStyle = gray(shade);
       ctx.fill(bp, "evenodd");
-    } else if (t === 0) {
+    } else if (t === 0 && profile.beacon) {
       // the beacon ring pair, designated tile only: both edges share one δ
       const bphi = OC.emission.phaseAt({ rotation: profile.beacon.rotation }, beaconSchedule, profile.frame_rate_hz, f);
       if (!thTab) buildThetaTables();
@@ -836,7 +837,7 @@ function prepareV3() {
   }
   beaconSchedule = OC.emission.buildBeaconSchedule(profile, effLoopFrames, envBytes);
   beaconSchedulesT = null;
-  if (profile.beacon.placement === "a-inner" && layout.n > 1) {
+  if (profile.beacon && profile.beacon.placement === "a-inner" && layout.n > 1) {
     // D-ring ruling 1b: per-tile envelopes (b[16] = the carrying tile) → per-tile
     // beacon schedules. The QR keeps tile 0's envelope.
     beaconSchedulesT = [];

@@ -247,6 +247,7 @@
     // descriptor moves. bv (the array rig, phase 1): a per-tile VARIANT's
     // beacon params — the descriptor's boundary lists come from the tile's
     // own code while geometry and rotation stay the shared profile's.
+    if (!profile.beacon) return null;   // a5aa: no beacon channel (callers guard; a stray call stays honest)
     var b = bv || profile.beacon;
     if (profile.beacon.placement === "a-inner")
       return {

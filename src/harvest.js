@@ -461,7 +461,8 @@
      time axis); the driver keys them per context. */
 
   function contentKeyOf(fields, dropletBits) {
-    return dropletBits + ":" + fields.K + ":" + fields.len + ":" + (fields.pcrc >>> 0).toString(16);
+    // a key from the headers (a5aa) carries no length — "-" there; the self-frame names the wire (fountain.framedWireLen)
+    return dropletBits + ":" + fields.K + ":" + (fields.len == null ? "-" : fields.len) + ":" + (fields.pcrc >>> 0).toString(16);
   }
 
   function createStore(profile) {
@@ -651,6 +652,7 @@
       var confirmedTag = (!fields && beacon && beacon.tagConfirmed && beacon.tag) ? beacon.tag : null;
       return { em: em, index: ei, beacon: beacon, fields: fields || null, sealedTag: sealedTag,
                confirmedTag: confirmedTag, dataLocked: dataLocked,
+               identity: em.identity || null,   // a5aa: this window's header sightings (fountain.identityOf)
                center: em.center || null, fid: em.fiducialWidthPx || 0 };
     });
 
@@ -693,7 +695,7 @@
       if (!plate) { plate = { }; ctx.plates.push(plate); }
       plate.center = o.center; plate.fid = o.fid;
       plate.tile = o.fields.tile; plate.lastSeen = w;
-      o.ctx = ctx; o.viaSeal = true;
+      o.ctx = ctx; o.plate = plate; o.viaSeal = true;   // the plate rides the observation (the identity bank follows the emitter onto it)
       // a provisional track at this plate is claimed by the seal
       for (var pid in lease.provisionals) {
         var pr = lease.provisionals[pid];
@@ -861,6 +863,79 @@
       }
     });
 
+    // ——— the identity bank (a5aa, 2026-12-30): the headers across windows ———
+    // A plate without a beacon (carriage.header_b) carries its identity on
+    // the data rings: header A names K, header B alternates the wire's CRC16
+    // and the emission's 16-bit session (fountain.js). The pipeline tallies a
+    // window's sightings per emitter (em.identity: each kind's majority); the
+    // bank on the routed target carries each component with the windows it
+    // was read in, and a component is CONFIRMED when two distinct windows
+    // read the same value — another value replaces it and starts the count
+    // again, so a chance-passed droplet (one window, one value) never seals
+    // anything. The identity SEALS when all three are confirmed: the tag —
+    // CRC16 over (session16, K, pcrc16) — keys the context, and the
+    // envelope's fields are synthesised from the headers and the operator's
+    // declaration (tiling, loop, freeze), so routeSeal, the operator merge,
+    // adoption and the hold matrix run unchanged. A tag the store already
+    // holds rebinds or confirms on one complete sighting, as a tag chunk
+    // confirmed the known tag before; a window with no sighting confirms
+    // nothing and the matrix coasts as it always did. The bank FOLLOWS the
+    // emitter: at a seal it moves onto the context's plate (a bind, a
+    // content or session switch), so the components read before the bind
+    // keep confirming after it and a switch is read against the plate's own
+    // history — only a plate lost to grace starts again, on the provisional
+    // it returns through. The ruling: "the same tag read in two windows"
+    // (2026-12-30).
+    var identityFields = function (bank, o) {
+      var tn = store.tiling || 1;
+      return { version: 1, family: profile.family || 3, flags: 0, preset: profile.preset || "resilient",
+               session32: bank.session.v, session16: bank.session.v, K: bank.A.v, len: null, pcrc: bank.content.v,
+               capability: 1, freeze_s: profile.countdown ? profile.countdown.freeze_s : 0, loop_s: profile.countdown ? profile.countdown.loop_s : 0,
+               tiling: tn, tile: (o.em.tile !== undefined && o.em.tile >= 0) ? o.em.tile : 0,
+               grid: tn <= 1 ? { cols: 1, rows: 1 } : { cols: tn === 2 ? 2 : 3, rows: tn === 2 ? 1 : 2 },
+               headers: true };
+    };
+    obs.forEach(function (o) {
+      var idn = o.identity;
+      if (!idn || (idn.K === null && idn.pcrc === null && idn.session16 === null)) return;
+      var bank = null, opKey = "operator";
+      if (o.ctx && o.plate) bank = o.plate.idBank || (o.plate.idBank = {});
+      else if (o.prov) bank = o.prov.idBank || (o.prov.idBank = {});
+      else if (o.operator) {
+        if (opts && opts.emIds && opts.emIds[o.index] != null) {
+          opKey = "operator:" + opts.emIds[o.index];
+          var ibanks = lease.operatorIdBanks || (lease.operatorIdBanks = {});
+          bank = ibanks[opKey] || (ibanks[opKey] = {});
+        } else bank = lease.operatorIdBank || (lease.operatorIdBank = {});
+      } else return;
+      var targetLabel = o.ctx ? o.ctx.tag : (o.provId || opKey);
+      var seen = [];
+      var take = function (kind, v) {
+        if (v === null || v === undefined) return;
+        seen.push(kind);
+        var c = bank[kind];
+        if (c && c.v === v) { if (c.ws.indexOf(w) < 0) c.ws.push(w); }
+        else bank[kind] = { v: v, ws: [w] };
+      };
+      var haveOf = function () { var h = 0; ["A", "content", "session"].forEach(function (k) { if (bank[k]) h += Math.min(2, bank[k].ws.length); }); return h; };
+      var before = haveOf();
+      take("A", idn.K); take("content", idn.pcrc); take("session", idn.session16);
+      var complete = !!(bank.A && bank.content && bank.session);
+      var tag = complete ? F().identityTag(bank.session.v, bank.A.v, bank.content.v) : null;
+      var confirmed = complete && bank.A.ws.length >= 2 && bank.content.ws.length >= 2 && bank.session.ws.length >= 2;
+      var known = !!(tag && store.contexts[tag]);
+      var have = haveOf();
+      events.push({ ev: "id-bank", seen: seen.join("+"), tag: tag, have: have, of: 6, fresh: have - before,
+                    confirmed: confirmed, target: targetLabel, index: o.index });
+      if (o.fields || !tag || !(confirmed || known)) return;
+      o.fields = identityFields(bank, o);
+      o.sealedTag = tag;
+      routeSeal(o);                                // binds, rebinds or refreshes; operator-merge + adoption ride along
+      if (o.plate) o.plate.idBank = bank;          // the bank follows the emitter onto the (new) context's plate
+      events.push(known ? { ev: "id-confirm", tag: tag, target: targetLabel, index: o.index }
+                        : { ev: "bank-seal", tag: tag, session: bank.session.v, target: targetLabel, index: o.index, by: "headers" });
+    });
+
     // ——— bank ———
     obs.forEach(function (o) {
       var target = null, tileForBank;
@@ -1013,8 +1088,8 @@
     // key) is the only source of BOTH the exact wire length and the full
     // fingerprint. This closes the validation gap for the 24-bit mode as
     // well, not just the 48-bit high byte.
-    var kp = /^\d+:\d+:(\d+):([0-9a-f]+)$/.exec(contentKey);
-    var aOpts = kp ? { expectLen: +kp[1], expectPcrc16: parseInt(kp[2], 16) } : undefined;
+    var kp = /^\d+:\d+:(\d+|-):([0-9a-f]+)$/.exec(contentKey);
+    var aOpts = kp ? { expectLen: kp[1] === "-" ? undefined : +kp[1], expectPcrc16: parseInt(kp[2], 16) } : undefined;
     var coalitions = opts && opts.coalitions;
     if (!coalitions || !coalitions.length)
       return peelView(store, lease, contentKey, profile, aOpts, null, false);

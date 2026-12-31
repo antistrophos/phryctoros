@@ -23,6 +23,24 @@
   function P() { return (typeof module !== "undefined" && module.exports) ? require("./prng.js") : global.OC.prng; }
 
   var MAGIC = 0xA7;
+  /* HEADER B — the beacon as a construct (a5aa, ruled 2026-12-30). A profile
+     that declares carriage.header_b carries its identity on the data rings:
+     four slots after every header A (c % 8 === 4) rides a droplet of kind B,
+     its two data bytes alternating by c % 16 — at 4 the wire's CRC16 (the
+     content fingerprint the envelope used to carry), at 12 the emission's
+     16-bit session (session32's low half). A B droplet's CRC8 is XORed with
+     its kind's twist, so the kind is bound into the CRC exactly as the slot
+     index is: a receiver that declares no header B reads nothing at those
+     slots (what it takes for data fails the CRC and is dropped, never
+     peeled), and a header-B receiver on a plate without one reads no
+     identity (the data droplets there fail the twisted CRC). No magic byte
+     is spent — 24-bit droplets hold two data bytes — the kind is
+     positional, and the within-window majority (identityOf) plus the lease's
+     two-window seal (harvest.js) do for B what the magic does for A. Header A
+     is unchanged, [magic, K] at 24 bits, so the first peel waits no longer
+     than before; the headers' share rises from an eighth to a quarter. */
+  var HEADER_B_AT = 4;
+  var B_TWIST = { content: 0x5A, session: 0xA5 };
 
   function crc8(bytes, n) {
     var c = 0;
@@ -60,7 +78,8 @@
     // ringCarouselLen). 1 is the original fixed 2K+12 and stays the DEFAULT for
     // any profile that does not declare one.
     var cv = (profile.carriage && profile.carriage.carousel_version) || 1;
-    return { dropletBits: db, dataBits: db - 8, dataBytes: (db - 8) / 8, subsetVersion: sv, carouselVersion: cv };
+    return { dropletBits: db, dataBits: db - 8, dataBytes: (db - 8) / 8, subsetVersion: sv, carouselVersion: cv,
+             headerB: !!(profile.carriage && profile.carriage.header_b) && (db - 8) / 8 >= 2 };   // header B needs two data bytes a droplet
   }
   // D = symbols per droplet. Ceil: droplet_bits divisible by 12 covers the
   // 2/3/4-bit constellations exactly; M=32 (5 bits, the v3 high-rate preset)
@@ -72,7 +91,30 @@
   // droplet is a header — 12.5% overhead buys a header sighting every few
   // seconds of pooled 3-ring capture.
   var HEADER_EVERY = 8;
-  function isHeaderSlot(c) { return c % HEADER_EVERY === 0; }
+  // g (fountain.geom): with header B declared the B slots are header slots too; without g, header A's alone (every legacy caller)
+  function isHeaderSlot(c, g) { return c % HEADER_EVERY === 0 || (!!(g && g.headerB) && c % HEADER_EVERY === HEADER_B_AT); }
+  // the kind header-B slot c carries — "content" (c % 16 === 4) or "session" (c % 16 === 12) — or null
+  function headerBKind(c, g) {
+    if (!g || !g.headerB || c % HEADER_EVERY !== HEADER_B_AT) return null;
+    return (c % (2 * HEADER_EVERY)) === HEADER_B_AT ? "content" : "session";
+  }
+  function headerBBytes(kind, session16, pcrc16, g) {
+    var h = new Uint8Array(g.dataBytes);
+    var v = kind === "content" ? pcrc16 : session16;
+    h[0] = (v >> 8) & 0xFF; h[1] = v & 0xFF;
+    return h;
+  }
+  function parseHeaderB(bytes, kind) {
+    if (!bytes || bytes.length < 2) return null;
+    var v = ((bytes[0] << 8) | bytes[1]) & 0xFFFF;
+    return kind === "content" ? { pcrc: v } : { session16: v };
+  }
+  // The identity's tag — CRC16 over [session16, K, pcrc16], hex 4: the lease's context key for a plate without a beacon
+  function identityTag(session16, K, pcrc16) {
+    var b = new Uint8Array(5);
+    b[0] = (session16 >> 8) & 255; b[1] = session16 & 255; b[2] = K & 255; b[3] = (pcrc16 >> 8) & 255; b[4] = pcrc16 & 255;
+    return ("0000" + crc16(b).toString(16)).slice(-4);
+  }
   function carouselLen(K) { return 2 * K + 12; }
 
   /* PER-RING carousel length (carousel_version 2).
@@ -199,9 +241,10 @@
   }
 
   /* Droplet c's wire bytes: data(dataBytes) + crc8(c || data). */
-  function dropletBytes(c, blocks, K, ringSeed, payloadBytes, g) {
-    var data;
-    if (isHeaderSlot(c)) data = headerBytes(K, payloadBytes, g);
+  function dropletBytes(c, blocks, K, ringSeed, payloadBytes, g, session16) {
+    var data, kindB = headerBKind(c, g);
+    if (kindB) data = headerBBytes(kindB, session16 || 0, crc16(payloadBytes), g);
+    else if (isHeaderSlot(c, g)) data = headerBytes(K, payloadBytes, g);
     else {
       data = new Uint8Array(g.dataBytes);
       var sub = subsetFor(ringSeed, c, K, g.subsetVersion);
@@ -211,7 +254,7 @@
     var buf = new Uint8Array(g.dataBytes + 2);
     buf[0] = c & 0xFF;
     buf.set(data, 1);
-    buf[g.dataBytes + 1] = crc8(buf, g.dataBytes + 1);
+    buf[g.dataBytes + 1] = crc8(buf, g.dataBytes + 1) ^ (kindB ? B_TWIST[kindB] : 0);   // header B: the kind rides the CRC
     return { data: data, crc: buf[g.dataBytes + 1] };
   }
 
@@ -309,7 +352,7 @@
       Ls.push(Lr);
       var syms = new Uint8Array(Lr * D);
       for (var c = 0; c < Lr; c++) {
-        var dr = dropletBytes(c, tb.blocks, tb.K, tileSeed(a.rotation.seed, tShift), payloadBytes, g);
+        var dr = dropletBytes(c, tb.blocks, tb.K, tileSeed(a.rotation.seed, tShift), payloadBytes, g, (profile.session32 || 0) & 0xFFFF);
         syms.set(bitsToSymbols(dr.data, dr.crc, a, g), c * D);
       }
       return syms;
@@ -319,7 +362,8 @@
     // wireCrc16 = the content fingerprint over the (framed) wire — what the
     // envelope's pcrc carries on the air, and what expectPcrc16 validates.
     return { carousels: carousels, K: tb.K, L: L, Ls: Ls, geom: g, framed: framed,
-             wireLen: payloadBytes.length, wireCrc16: crc16(payloadBytes) };
+             wireLen: payloadBytes.length, wireCrc16: crc16(payloadBytes),
+             session16: g.headerB ? ((profile.session32 || 0) & 0xFFFF) : undefined };   // what header B carries (a5aa)
   }
 
   /* Decoder side: decoded symbol list (+erasures) at a known lag → verified
@@ -361,7 +405,8 @@
       for (var j2 = 0; j2 < 8; j2++) crcRead = (crcRead << 1) | bits[g.dataBits + j2];
       var buf = new Uint8Array(g.dataBytes + 1);
       buf[0] = (+ck) & 0xFF; buf.set(bytes, 1);
-      if (crc8(buf, g.dataBytes + 1) === crcRead) passed.push({ c: +ck, bytes: bytes });
+      var kB = headerBKind(+ck, g);   // a header-B slot's CRC carries its kind's twist (none without header B declared)
+      if ((crc8(buf, g.dataBytes + 1) ^ (kB ? B_TWIST[kB] : 0)) === crcRead) passed.push({ c: +ck, bytes: bytes });
     }
     passed.sort(function (a, b2) { return a.c - b2.c; });
     return { passed: passed, tried: tried };
@@ -550,10 +595,11 @@
   function assembleEliminating(perRing, profile, opts) {
     var first = assemble(perRing, profile, opts);
     if (first.ok === true || first.recovered == null || first.recovered !== first.K) return first;
+    var gE = geom(profile);
     var flat = [];
     perRing.forEach(function (ring, ri) {
       if (ring && ring.droplets) ring.droplets.forEach(function (d, di) {
-        if (!isHeaderSlot(d.c)) flat.push({ ri: ri, di: di, seed: ring.seed, c: d.c, ep: d.ep, lock: d.lock });
+        if (!isHeaderSlot(d.c, gE)) flat.push({ ri: ri, di: di, seed: ring.seed, c: d.c, ep: d.ep, lock: d.lock });
       });
     });
     var CAP = 1200, tried = 0;
@@ -689,7 +735,8 @@
       if (!ring || !ring.droplets) continue;
       for (var i = 0; i < ring.droplets.length; i++) {
         var d = ring.droplets[i];
-        if (isHeaderSlot(d.c)) {
+        if (headerBKind(d.c, g)) continue;   // header B: the identity's droplets (identityOf), never the peel's
+        if (isHeaderSlot(d.c, g)) {
           var h = parseHeader(d.bytes, g);
           if (h) {
             var hk = h.K + ":" + h.len + ":" + h.pcrc + ":" + (h.pcrcBits || 0);
@@ -761,8 +808,12 @@
     // (24-bit droplets) — from the content key / the envelope. Without it the
     // padded K·dataBytes buffer stands in, and a wire-length fingerprint
     // could never match.
+    // A content key from the headers (a5aa) carries the fingerprint but no
+    // length: the self-frame's own len16 names the wire once the peel completes.
     var len = header.len !== null ? header.len
-            : (opts && opts.expectLen != null ? opts.expectLen : K * g.dataBytes);
+            : (opts && opts.expectLen != null) ? opts.expectLen
+            : (opts && opts.expectPcrc16 != null && profile.carriage && profile.carriage.self_framing) ? framedWireLen(blocks, g, K)
+            : K * g.dataBytes;
     var out = new Uint8Array(len);
     for (var b3 = 0; b3 < len; b3++) out[b3] = blocks[Math.floor(b3 / g.dataBytes)][b3 % g.dataBytes];
     var ok = true, why = null;
@@ -802,6 +853,56 @@
              ftype: ftype, validatedBy: ok ? validatedBy : undefined,
              headerVotes: headerVotes, headerOutvoted: headerOutvoted || undefined,
              text: bytesToText(out) };
+  }
+
+  /* The wire's length from the peeled blocks when neither the header nor the
+     caller carries one (24-bit droplets: the header is [magic, K]; a content
+     key from the headers — a5aa — carries K and the CRC16 but no length):
+     the self-frame opens with len16, type8, reserved8, so the frame's own
+     length sits in blocks 0–1 once the peel completes. The padded
+     K·dataBytes stands in when the frame does not parse (the validation
+     then refuses it, as it would have). */
+  function framedWireLen(blocks, g, K) {
+    var pad = K * g.dataBytes;
+    if (pad < 4 || !blocks[0]) return pad;
+    var b = new Uint8Array(4);
+    for (var i = 0; i < 4; i++) { var bl = blocks[Math.floor(i / g.dataBytes)]; if (!bl) return pad; b[i] = bl[i % g.dataBytes]; }
+    var len = (b[0] << 8) | b[1], type = b[2];
+    if (len < 1 || b[3] !== 0) return pad;
+    var wire = 4 + len + (type === 1 ? 2 : 0);
+    return wire <= pad ? wire : pad;
+  }
+
+  /* A window's identity sightings per emitter (a5aa): the majority of each
+     header kind over every ring's verified droplets — A (K; the magic byte
+     checked by parseHeader), B-content (the wire's CRC16), B-session (the
+     emission's 16-bit session). A tie is no majority. The lease carries these
+     across windows (harvest.js, the identity bank); the peel never reads
+     them. null for a profile without header B. */
+  function identityOf(perRing, profile) {
+    var g = geom(profile);
+    if (!g.headerB) return null;
+    var tally = { A: {}, content: {}, session: {} }, n = { A: 0, content: 0, session: 0 };
+    for (var r = 0; r < perRing.length; r++) {
+      var ring = perRing[r];
+      if (!ring || !ring.droplets) continue;
+      for (var i = 0; i < ring.droplets.length; i++) {
+        var d = ring.droplets[i], kb = headerBKind(d.c, g), key = null, kind = null;
+        if (kb) { var hb = parseHeaderB(d.bytes, kb); if (hb) { kind = kb; key = kb === "content" ? hb.pcrc : hb.session16; } }
+        else if (isHeaderSlot(d.c, g)) { var ha = parseHeader(d.bytes, g); if (ha) { kind = "A"; key = ha.K; } }
+        if (kind === null) continue;
+        tally[kind][key] = (tally[kind][key] || 0) + 1; n[kind]++;
+      }
+    }
+    var maj = function (t) {
+      var best = null, bn = 0, tie = false;
+      for (var k in t) { if (t[k] > bn) { bn = t[k]; best = +k; tie = false; } else if (t[k] === bn) tie = true; }
+      return best === null || tie ? null : { v: best, n: bn };
+    };
+    var A = maj(tally.A), C = maj(tally.content), S = maj(tally.session);
+    return { K: A ? A.v : null, pcrc: C ? C.v : null, session16: S ? S.v : null,
+             n: { A: n.A, content: n.content, session: n.session },
+             outvoted: { A: A ? n.A - A.n : 0, content: C ? n.content - C.n : 0, session: S ? n.session - S.n : 0 } };
   }
 
   /* CHUNK WHITENING — the rotor (ruled 2026-08-28). The beacon's data chunks
@@ -858,6 +959,8 @@
               assembleEliminating: assembleEliminating,
               geom: geom, ringD: ringD, carouselLen: carouselLen, ringCarouselLen: ringCarouselLen, subsetFor: subsetFor,
               isHeaderSlot: isHeaderSlot, parseHeader: parseHeader, HEADER_EVERY: HEADER_EVERY,
+              headerBKind: headerBKind, headerBBytes: headerBBytes, parseHeaderB: parseHeaderB, identityOf: identityOf, identityTag: identityTag,
+              framedWireLen: framedWireLen, HEADER_B_AT: HEADER_B_AT, B_TWIST: B_TWIST,
               crc8: crc8, crc16: crc16, toGray: toGray, fromGray: fromGray, chunkMask: chunkMask,
               selfFrame: selfFrame, unframe: unframe, tileSeed: tileSeed,
               textToBytes: textToBytes, bytesToText: bytesToText, MAGIC: MAGIC };

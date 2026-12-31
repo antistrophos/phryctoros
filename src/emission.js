@@ -247,6 +247,7 @@
   }
 
   function buildBeaconSchedule(profile, nFrames, envBytes) {
+    if (!profile.beacon) return null;   // a5aa: no beacon, no schedule (the renderers take null as "no beacon contour")
     var M = profile.beacon.rotation.M;
     var syms = profile.beacon.framing === "chunked"
       ? beaconPack(beaconChunkStream(envBytes), M)
@@ -437,10 +438,10 @@
     // renders STATIC (the derived-identity degrade rung) — and since the ring
     // no longer shares the donut with the QR, it keeps its (frozen) contour
     // through the countdown face too.
-    var dringAt = profile.beacon.placement === "a-inner";
+    var dringAt = !!(profile.beacon && profile.beacon.placement === "a-inner");
     var centerQR = !!(opts.countdown || profile.qr_persistent);
     var beacon = null;
-    if (!centerQR || dringAt) {
+    if (profile.beacon && (!centerQR || dringAt)) {
       var bs = opts.beaconSchedule;
       if (bs === undefined) bs = buildBeaconSchedule(profile, f + 1, opts.envBytes || envelopeBytes(profile, opts.payloadInfo || null));
       var phiB = bs ? phaseAt({ rotation: profile.beacon.rotation }, bs, fps, f) : 0;
@@ -645,7 +646,7 @@
       return s;
     }
 
-    var dringAt = profile.beacon.placement === "a-inner";
+    var dringAt = !!(profile.beacon && profile.beacon.placement === "a-inner");
     var centerQR = !!(opts.countdown || profile.qr_persistent);
     var mkBetas = function (bp, phiB) {
       var bSum = 0;
@@ -686,7 +687,7 @@
         bandsT[bt1][0].lo.sum = bItem.sum;
         bandsT[bt1][0].rMin = bandsT[bt1][0].lo.r0 - bItem.sum - pad;
       }
-    } else if (!centerQR) {
+    } else if (!centerQR && profile.beacon) {
       var bs = opts.beaconSchedule;
       if (bs === undefined) bs = buildBeaconSchedule(profile, f + 1, opts.envBytes || envelopeBytes(profile, opts.payloadInfo || null));
       beacon = mkBetas(profile.beacon, bs ? phaseAt({ rotation: profile.beacon.rotation }, bs, fps, f) : 0);
@@ -919,7 +920,7 @@
       // so the tiled path carries one beacon schedule PER TILE.
       var beaconSchedulesT = opts.beaconSchedulesT;
       var layout = tileLayout(profile);
-      if (layout.n > 1 && profile.beacon.placement === "a-inner" && !beaconSchedulesT) {
+      if (layout.n > 1 && profile.beacon && profile.beacon.placement === "a-inner" && !beaconSchedulesT) {
         beaconSchedulesT = [];
         for (var bst = 0; bst < layout.n; bst++)
           beaconSchedulesT.push(buildBeaconSchedule(profile, n, envelopeBytes(profile, pInfo, bst)));

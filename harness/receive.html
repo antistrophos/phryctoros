@@ -42,7 +42,7 @@
   <label>handheld <input id="m_hand" type="checkbox" checked></label>
   <label>emitter loop (s) <input id="m_loop" type="number" value="60" style="width:4rem"></label>
   <label>profile <select id="m_prof"><option value="v2">v2 (current)</option><option value="v2p">v2 + payload (Phase 1)</option><option value="v3">v3.1 resilient (paced standard; payload; film at 60 fps)</option><option value="v3hr">v3.1 high-rate (paced; payload; film at 60 fps)</option><option value="v3a">V3 auto-detect preset (payload)</option></select></label>
-  <label id="v3opts" style="display:none"><input id="m_solve" type="checkbox" checked> plate solve <input id="m_beacon" type="checkbox" checked> beacon <input id="m_quad" type="checkbox"> quadrant corners (v3.1) <input id="m_qrp" type="checkbox"> persistent QR (diagnostic) D-ring <select id="m_dring"><option value="f24">v0 M=2/F=4</option><option value="a42">A-inner M=4/F=2 (1b)</option><option value="a42q">a42q center revision (quadrant3 + variant)</option><option value="a44q">a44q center revision @ F=4 (rate lever)</option><option value="a42qx">a42qx center revision, keyed TL (full roll, handedness)</option><option value="a44qx">a44qx keyed TL @ F=4</option><option value="a42k">a42k k-split rescue [2,3,5] no-k1 (class 0.075)</option><option value="a82">A-inner M=8/F=2 (1b+A/B)</option></select></label>
+  <label id="v3opts" style="display:none"><input id="m_solve" type="checkbox" checked> plate solve <input id="m_beacon" type="checkbox" checked> beacon <input id="m_quad" type="checkbox"> quadrant corners (v3.1) <input id="m_qrp" type="checkbox"> persistent QR (diagnostic) D-ring <select id="m_dring"><option value="f24">v0 M=2/F=4</option><option value="a42">A-inner M=4/F=2 (1b)</option><option value="a42q">a42q center revision (quadrant3 + variant)</option><option value="a44q">a44q center revision @ F=4 (rate lever)</option><option value="a42qx">a42qx center revision, keyed TL (full roll, handedness)</option><option value="a44qx">a44qx keyed TL @ F=4</option><option value="a5aa">a5aa — NO BEACON: the identity rides the data rings (header B), a42qx's plate, the inner band quiet (build 1)</option><option value="a42k">a42k k-split rescue [2,3,5] no-k1 (class 0.075)</option><option value="a82">A-inner M=8/F=2 (1b+A/B)</option></select></label>
   <label>capture fps <select id="m_capfps"><option value="30">30</option><option value="60">60</option></select></label>
   <label title="the beacon's look record (every look the clock saw) rides into the field log — about 80 KB a window; remembered in this browser; ?diag=1 or ?diag=0 in the URL overrides it for that load"><input id="m_diag" type="checkbox"> diag</label>
   <label title="the parity oracle: the CPU sampler runs beside the GPU sampler on every look and their disagreement rides into the row and the log (the knife-edge, 2026-12-29) — about the decode's cost before the GPU sampler; off unless a capture preset or ?gpuverify=1 turns it on"><input id="m_gpuv" type="checkbox"> parity oracle</label>
@@ -692,7 +692,7 @@ async function harvestDecode(v, geo, file) {
   // once and no two tiles ever pool. Rolling span: 60 s (drift-bounded; the
   // a82 lesson), long enough for any envelope to complete across one seam.
   const streams = OC.stream.streamsCreate({ spanFrames: Math.round(60 * R) });
-  const beaconAnnFor = (tile) => profile.beacon_variants
+  const beaconAnnFor = (tile) => !profile.beacon ? null : profile.beacon_variants   // a5aa carries no beacon: no stream to read
     ? OC.plate.beaconAnnulus(profile, OC.profile.beaconVariantFor(profile, tile))
     : OC.plate.beaconAnnulus(profile);
   const streamStep = (resX, troX, fBaseX, liveTagsX) => {
@@ -895,14 +895,15 @@ async function harvestDecode(v, geo, file) {
   // — at 20 fps the envelope (240 frames, 12 s) outlasts the 8 s window by
   // design. The results table, the window record, the bench's live line and
   // its trial row read this instead of the window's own lock.
-  const bankView = { have: 0, sealedW: null, sealedS: null, target: null };
+  const bankView = { have: 0, of: 5, sealedW: null, sealedS: null, target: null };   // of: five chunk indices for a beacon's bank; six for a5aa's identity bank (three components, read in two windows each)
   window.ocBankView = bankView;
   const bankTargetsOfIndex = {};   // emitter index → every bank label it has used (phase B)
   const bankLiveNow = (tNowS) => Object.keys(bankState).some(t => {
     const bs = bankState[t];
-    if (!(bs.have > 0 && bs.have < 5)) return false;
-    if (HOLD_STALE_S) return (tNowS - bs.freshT) <= (bs.have >= 4 ? HOLD_CAP_S : HOLD_STALE_S);
-    return (wrun - bs.freshW) <= (bs.have >= 4 ? HOLD_BANK_CAP : HOLD_BANK_N);
+    const of = bs.of || 5;
+    if (!(bs.have > 0 && bs.have < of)) return false;
+    if (HOLD_STALE_S) return (tNowS - bs.freshT) <= (bs.have >= of - 1 ? HOLD_CAP_S : HOLD_STALE_S);
+    return (wrun - bs.freshW) <= (bs.have >= of - 1 ? HOLD_BANK_CAP : HOLD_BANK_N);
   });
   let curePoses = null;
   let beatPrior = null;   // the look triage's beat carried into the next window (the display's frame grid in camera time): the last locked window's end phase with the trial's period
@@ -1177,16 +1178,16 @@ async function harvestDecode(v, geo, file) {
         if (e.ev === "bank") { added += e.added || 0; dup += e.dup || 0; quarantined += e.quarantined || 0; conflicts += e.conflicts || 0;
                                heldN += e.held || 0; promotedN += e.promoted || 0; discardedN += e.discarded || 0; }
         if (e.ev === "phase" || e.ev === "phase-reset") phaseEv = e;
-        if (e.ev === "chunk-bank") {
-          const bs = bankState[e.target] || (bankState[e.target] = { have: 0, freshW: -1, freshT: -1e9 });
-          bs.have = e.have || 0;
-          if (bankView.sealedW === null) { bankView.have = Math.max(bankView.have, bs.have); bankView.target = e.target; }
+        if (e.ev === "chunk-bank" || e.ev === "id-bank") {   // the beacon's chunk bank, or a5aa's identity bank (the headers across windows)
+          const bs = bankState[e.target] || (bankState[e.target] = { have: 0, of: e.of || 5, freshW: -1, freshT: -1e9 });
+          bs.have = e.have || 0; bs.of = e.of || 5;
+          if (bankView.sealedW === null) { bankView.have = Math.max(bankView.have, bs.have); bankView.of = bs.of; bankView.target = e.target; }
           if (e.fresh > 0) { bs.freshW = wrun; bs.freshT = wf1 / R; }
           if (e.index !== undefined) (bankTargetsOfIndex[e.index] || (bankTargetsOfIndex[e.index] = {}))[e.target] = true;
         }
         if (e.ev === "bank-seal" || e.ev === "bind" || e.ev === "rebind") {
           if (bankView.sealedW === null) { bankView.sealedW = wrun; bankView.sealedS = +((performance.now() - t0Wall) / 1000).toFixed(1); }
-          bankView.have = 5;
+          bankView.have = bankView.of || 5;
           // Only THIS emitter's banks are done (phase B: banks are per
           // emitter; a 2-up's second tile keeps its own hold) — every label
           // the emitter ever banked under (its pre-bind operator bank, its
@@ -1195,8 +1196,8 @@ async function harvestDecode(v, geo, file) {
           if (e.index !== undefined) {
             const labels = Object.assign({}, bankTargetsOfIndex[e.index] || {});
             if (e.target) labels[e.target] = true;
-            for (const t in labels) if (bankState[t]) bankState[t].have = 5;
-          } else for (const t2 in bankState) bankState[t2].have = 5;
+            for (const t in labels) if (bankState[t]) bankState[t].have = bankState[t].of || 5;
+          } else for (const t2 in bankState) bankState[t2].have = bankState[t2].of || 5;
         }
       });
       wRec.added = added;
@@ -1234,6 +1235,13 @@ async function harvestDecode(v, geo, file) {
         else if (a.envelope)
           line += " — <span class='warn'>beacon frame " + a.envelope + " (unparsed)</span>";
       }
+      // a5aa: the window's header sightings per emitter (header A: K; header B: the wire's CRC16 and the session)
+      for (const em of res.emitters) if (em.identity) {
+        const idn = em.identity;
+        line += " — <span class='dim'>headers A×" + idn.n.A + " C×" + idn.n.content + " S×" + idn.n.session +
+          (idn.session16 != null ? " session " + idn.session16.toString(16).padStart(4, "0") : "") +
+          (idn.pcrc != null ? " pcrc " + idn.pcrc.toString(16).padStart(4, "0") : "") + "</span>";
+      }
       // The lease's receipt stream: binds, adoptions, holds ending, clips.
       const leaseBits = got.events.filter(e => e.ev !== "bank" && e.ev !== "ledger" && e.ev !== "state")
         .map(e => {
@@ -1247,6 +1255,9 @@ async function harvestDecode(v, geo, file) {
           if (e.ev === "clip") return "<span class='warn'>CLIP " + e.tag + " (grace expired)</span>";
           if (e.ev === "tile-disagree") return "<span class='bad'>tile disagree on " + e.tag + " (announced " + e.announced + " vs derived " + e.derived + ") — not banked</span>";
           if (e.ev === "chunk-bank") return "<span class='dim'>chunks +" + e.fresh + " fresh (bank " + e.have + "/5 idx → " + e.target + ")</span>";
+          if (e.ev === "id-bank") return "<span class='dim'>identity " + e.seen + " seen (" + e.have + "/" + e.of + (e.tag ? " · tag " + e.tag + (e.confirmed ? " confirmed" : "") : "") + " → " + e.target + ")</span>";
+          if (e.ev === "id-confirm") return "<span class='ok'>IDENTITY " + e.tag + " confirmed</span>";
+          if (e.ev === "bank-seal" && e.by === "headers") return "<span class='ok'>IDENTITY SEAL " + e.tag + " — the headers agreed across windows (session " + (e.session >>> 0).toString(16).padStart(4, "0") + ")</span>";
           if (e.ev === "bank-seal") return "<span class='ok'>BANK SEAL " + e.tag + " — envelope assembled ACROSS windows</span>";
           return null;
         }).filter(Boolean);
@@ -1268,7 +1279,7 @@ async function harvestDecode(v, geo, file) {
       if (discardedN) wRec.discarded = discardedN;
       if (phaseEv) wRec.phase = { ev: phaseEv.ev, f: phaseEv.f != null ? phaseEv.f : phaseEv.to, by: phaseEv.by };
       wRec.locked = lockedAny;
-      wRec.bank = { have: bankView.have, sealed_w: bankView.sealedW };   // the beacon's state as of this window: the bank's, across windows
+      wRec.bank = { have: bankView.have, of: bankView.of, sealed_w: bankView.sealedW };   // the beacon's state as of this window: the bank's, across windows (a5aa: the identity bank's)
       if (res.gpu) {   // the GPU sampler's receipt (stage 2): looks × rings, the job's costs, the CPU parity when verified
         wRec.gpu = res.gpu;
         const g = res.gpu;
@@ -1282,6 +1293,7 @@ async function harvestDecode(v, geo, file) {
         partial: em.partial || undefined, missing: em.partial ? (["TL", "TR", "BR", "BL"][em.missing] || em.missing) : undefined,   // registered on three marks and the centre
         partial_frames: em.plateSolve && em.plateSolve.partial ? em.plateSolve.partial : undefined,
         clock: em.frameClock || undefined,   // the camera's looks → displayed frames, straddling exposures dropped, gaps
+        identity: em.identity || undefined,   // a5aa: the header sightings (the K, pcrc and session16 majorities with their counts)
         c: em.center, hyp: tro.out[ei] ? tro.out[ei].hyp : undefined,
         ep: tro.out[ei] ? tro.out[ei].ep : undefined,
         annuli: (em.annuli || []).map(a => a && ({
@@ -1397,7 +1409,7 @@ async function harvestDecode(v, geo, file) {
   $("harvest").innerHTML += receipt + "<br>";
   fieldLog.final = {
     done, wall_s: +wall, seeks, baseline, skipped_pct: saved,
-    beacon: { sealed_w: bankView.sealedW, sealed_s: bankView.sealedS, have: bankView.have },   // the bank's verdict for the run
+    beacon: { sealed_w: bankView.sealedW, sealed_s: bankView.sealedS, have: bankView.have, of: bankView.of },   // the bank's verdict for the run (a5aa: the identity bank's)
     grabs: source.live ? grabs : undefined, waits: source.live ? waits : undefined,
     live_capture: source.live && window.ocLiveStats ? window.ocLiveStats() : undefined,   // the camera grab loop's receipt
     visited_s: +visitedS.toFixed(1), windows: wrun,
@@ -1497,6 +1509,7 @@ async function camWindow(S, tA, tB, emitFps, onStep, cam) {
 }
 function synthSource(msg, loopS) {
   const p = currentProfile();
+  p.session32 = (Math.random() * 4294967296) >>> 0;   // stamped as the emit page stamps it: the envelope's session, and header B's (a5aa)
   // Suite-standard raster (the optical cases' scale) — the emit page's 1024
   // canvas would cost 5× per render for nothing a synthetic run measures.
   p.render = Object.assign({}, p.render, { size_px: 448, scale_px_per_unit: 70 });
@@ -1976,7 +1989,7 @@ function ocApplySettings(str) {
   if ($("m_qrp")) $("m_qrp").checked = kv.qrp === "1";
   // The array rig (phase 1): dring= may be a comma list (one code per tile).
   // The allow-list is profile.js's own registry — no drift.
-  const dringAllow = OC.profile.DRING_CHUNKED.concat(["f24"]);
+  const dringAllow = OC.profile.DRING_CODES.concat(["f24"]);
   const dringList = (kv.dring || "").split(",").filter(Boolean);
   const dringOk = dringList.length > 0 && dringList.every(c => dringAllow.indexOf(c) >= 0);
   window.ocDringVariants = dringOk && dringList.length > 1 ? dringList : null;
@@ -1987,6 +2000,8 @@ function ocApplySettings(str) {
   if (kv.qrp === "1") bits.push("persistent QR");
   if (window.ocDringVariants && window.ocDringVariants.length > 1)
     bits.push("D-ring VARIANTS per tile: " + window.ocDringVariants.join(" | ") + " (the array rig — shared geometry and clock)");
+  else if (dringOk && kv.dring === "a5aa")
+    bits.push("a5aa — NO BEACON: the identity rides the data rings (header B — the wire's CRC16 and the session, sealed when two windows agree); a42qx's plate; the inner band quiet (build 1)");
   else if (dringOk && kv.dring !== "f24")
     bits.push("D-ring " + (kv.dring[0] === "a" ? "A-INNER " : "") + "chunked " + (kv.dring[1] === "8" ? "M=8/F=2" : (kv.dring === "a44q" || kv.dring === "a44qx") ? "M=4/F=4" : "M=4/F=2") +
       (kv.dring === "a42q" ? " · CENTER REVISION quadrant3 + variant" :
@@ -2173,14 +2188,14 @@ window.ocIntakeReady = (async function () {
   const sum = a => a.reduce((s, x) => s + x, 0);
   const KNOBS = [
     { id: "amp", label: "beacon class Σ", path: "beacon.amplitudes", min: 0.02, max: 0.15, step: 0.005, dp: 3,
-      get: p => sum(p.beacon.amplitudes),
+      get: p => p.beacon ? sum(p.beacon.amplitudes) : NaN,   // NaN: no such field on this plate (a5aa) — the knob stands disabled
       set: (p, v) => { const s = sum(p.beacon.amplitudes); return p.beacon.amplitudes.map(a => +(a * v / s).toFixed(4)); } },
     { id: "floor", label: "floor (A inner)", path: "bands.0.lo.fixed", min: 0.85, max: 1.10, step: 0.01, dp: 2, get: p => p.bands[0].lo.fixed },
     { id: "quiet", label: "quiet_r", path: "plate.quiet_r", min: 0.60, max: 0.90, step: 0.01, dp: 2, get: p => p.plate.quiet_r },
     { id: "bg", label: "background", path: "render.background", min: 0.20, max: 0.95, step: 0.01, dp: 2, get: p => p.render.background },
     { id: "fill", label: "fill (+ plate shade)", path: "render.fill", min: 0.05, max: 0.70, step: 0.01, dp: 2, get: p => p.render.fill, also: "plate.shade" },
-    { id: "M", label: "beacon M", path: "beacon.rotation.M", options: [2, 4, 8], get: p => p.beacon.rotation.M },
-    { id: "F", label: "beacon F", path: "beacon.rotation.frames_per_symbol", options: [2, 4], get: p => p.beacon.rotation.frames_per_symbol }
+    { id: "M", label: "beacon M", path: "beacon.rotation.M", options: [2, 4, 8], get: p => p.beacon ? p.beacon.rotation.M : NaN },
+    { id: "F", label: "beacon F", path: "beacon.rotation.frames_per_symbol", options: [2, 4], get: p => p.beacon ? p.beacon.rotation.frames_per_symbol : NaN }
   ];
   const baseProfile = () => {
     const p = $("b_prof").value === "v3hr" ? OC.profile.profileV3("high-rate") : OC.profile.profileV3();
@@ -2219,7 +2234,10 @@ window.ocIntakeReady = (async function () {
     if (r.err) { status("overlay JSON: " + r.err, "bad"); return; }
     const ov = r.ov;
     KNOBS.forEach(k => {
-      const el = $("bk_" + k.id), bv = +k.get(base);
+      const el = $("bk_" + k.id), bv = +k.get(base), vs = $("bkv_" + k.id);
+      // a knob with no field on this plate (a5aa has no beacon) stands disabled and owns nothing
+      if (!isFinite(bv)) { el.disabled = true; delete ov[k.path]; if (k.also) delete ov[k.also]; if (vs) vs.textContent = "— (no beacon)"; return; }
+      el.disabled = false;
       let shown = bv;
       if (k.id === moved) {
         const v = +el.value;
@@ -2231,7 +2249,6 @@ window.ocIntakeReady = (async function () {
         if (isFinite(n)) { el.value = k.options ? String(n) : String(+n.toFixed(4)); shown = n; }   // the label says the overlay's value, not the slider's nearest step
       } else el.value = k.options ? String(bv) : String(+bv.toFixed(4));
       const own = (k.path in ov);
-      const vs = $("bkv_" + k.id);
       if (vs) vs.textContent = (k.options ? shown : (+shown).toFixed(k.dp === 3 ? 4 : k.dp)) + (own ? " (code: " + (k.options ? bv : bv.toFixed(k.dp)) + ")" : "");
     });
     $("b_overlay").value = Object.keys(ov).length ? JSON.stringify(ov, null, 1) : "{}";
@@ -2277,6 +2294,7 @@ window.ocIntakeReady = (async function () {
       "a42qx · 30 fps": { dring: "a42qx", prof: "v3", tiling: "1", quad: true, overlay: {}, surround: "#000000" },
       "a42qx · 20 fps (settle trial)": { dring: "a42qx", prof: "v3", tiling: "1", quad: true, overlay: { "frame_rate_hz": 20 }, surround: "#000000" },
       "a44qx · F4 beacon": { dring: "a44qx", prof: "v3", tiling: "1", quad: true, overlay: {}, surround: "#000000" },
+      "a5aa · 20 fps (no beacon)": { dring: "a5aa", prof: "v3", tiling: "1", quad: true, overlay: { "frame_rate_hz": 20 }, surround: "#000000" },
       "a42q · unkeyed": { dring: "a42q", prof: "v3", tiling: "1", quad: true, overlay: {}, surround: "#000000" }
     },
     camera: {
@@ -2769,7 +2787,7 @@ window.ocIntakeReady = (async function () {
     const peel = (pa && pa.best) ? (pa.best.p.ok === true ? "PEEL COMPLETE" : (pa.best.p.recovered || 0) + "/" + pa.best.p.K) : (pa && pa.list && pa.list.length ? pa.list.map(x => x.p.K ? (x.p.recovered || 0) + "/" + x.p.K : "no header").join(" ") : "no ledger");
     const line = "t" + B.trial + " w" + w.w + " [" + w.t0 + "–" + w.t1 + " s] wall " + w.wall_s + " s · " + (w.locked ? "LOCKED" : (w.error ? "no registration" : "no lock")) +
       (rings.length ? " · " + rings.join("  ") : "") + " · +" + (w.added || 0) + " droplets · peel " + peel +
-      (w.bank ? " · beacon " + (w.bank.sealed_w != null ? "SEALED w" + w.bank.sealed_w : "bank " + w.bank.have + "/5") : "");
+      (w.bank ? " · beacon " + (w.bank.sealed_w != null ? "SEALED w" + w.bank.sealed_w : "bank " + w.bank.have + "/" + (w.bank.of || 5)) : "");
     const el = $("b_live");
     el.textContent = (line + "\n" + el.textContent).split("\n").slice(0, 6).join("\n");
   };
@@ -2853,7 +2871,11 @@ window.ocIntakeReady = (async function () {
       sealed_w: fin.beacon ? fin.beacon.sealed_w : (sealWin ? sealWin.bank.sealed_w : null),
       sealed_s: fin.beacon && fin.beacon.sealed_s != null ? fin.beacon.sealed_s : (sealWin ? sealWin.wall_s : null),
       have: fin.beacon ? fin.beacon.have : (lastBank ? lastBank.bank.have : 0),
-      lock_windows: wins.filter(w => (w.rows || []).some(r => (r.annuli || []).some(a => a && a.beacon && (a.method === "stream" || a.method === "preamble")))).length
+      of: (fin.beacon && fin.beacon.of) || (lastBank && lastBank.bank.of) || 5,
+      // the windows that locked the beacon on their own; on a plate without a beacon (a5aa), the windows with a data ring locked
+      lock_windows: wins.filter(w => (w.rows || []).some(r => (r.annuli || []).some(a => a && a.beacon)
+        ? (r.annuli || []).some(a => a && a.beacon && (a.method === "stream" || a.method === "preamble"))
+        : (r.annuli || []).some(a => a && !a.beacon && a.lag != null))).length
     } : undefined;
     return {
       trial: B.trial, label: B.label, started: log ? log.started : new Date().toISOString(),
@@ -2896,7 +2918,7 @@ window.ocIntakeReady = (async function () {
       h += "<tr><td>" + r.trial + "</td><td title='" + String(r.overlay ? JSON.stringify(r.overlay) : "no overlay").replace(/'/g, "&#39;") + "'>" + (r.label || "") + (r.overlay ? " <span class='dim'>+overlay</span>" : "") + "</td><td>" + r.dring + "</td>" +
         "<td class='" + cls + "' title='" + String(r.error || "").replace(/'/g, "&#39;") + "'>" + r.exit + (r.capped ? " (cap)" : "") + (r.error ? " ✖ " + String(r.error).slice(0, 70) : "") + "</td><td>" + fmtS(r.t_lock_s) + "</td><td>" + fmtS(r.t_payload_s) + "</td>" +
         "<td>" + r.locked_windows + "/" + (r.windows || 0) + "</td><td>" + (r.recovered != null ? r.recovered + "/" + (r.K || "?") : "—") + "</td>" +
-        "<td>" + (r.beacon ? ((r.beacon.sealed_w != null ? "<span class='ok'>sealed w" + r.beacon.sealed_w + " · " + fmtS(r.beacon.sealed_s) + " s</span>" : "<span class='" + (r.beacon.have ? "warn" : "bad") + "'>" + (r.beacon.have || 0) + "/5</span>") +
+        "<td>" + (r.beacon ? ((r.beacon.sealed_w != null ? "<span class='ok'>sealed w" + r.beacon.sealed_w + " · " + fmtS(r.beacon.sealed_s) + " s</span>" : "<span class='" + (r.beacon.have ? "warn" : "bad") + "'>" + (r.beacon.have || 0) + "/" + (r.beacon.of || 5) + "</span>") +
           " <span class='dim'>lock " + r.beacon.lock_windows + "/" + (r.windows || 0) + "</span>") : "—") + "</td>" +
         keys.map(k => "<td>" + (r.snr_db && r.snr_db[k] != null ? r.snr_db[k] : "—") + "</td>").join("") +
         "<td>" + fmtS(r.skipped_s) + " s</td><td class='" + (r.plate && (r.plate.stalled || r.plate.short_frames > 0 || r.plate.skipped_pct > 5) ? "bad" : "") + "'>" +
@@ -3202,7 +3224,9 @@ window.ocIntakeReady = (async function () {
       try { await window.ocIntakeReady; } catch (e) {}
       if (!q.get("overlay")) {
         const base = baseProfile();
-        $("b_overlay").value = JSON.stringify({ "beacon.amplitudes": base.beacon.amplitudes.map(a => +(a * 0.9).toFixed(4)) }, null, 1);
+        // a plate without a beacon (a5aa) takes its legal move elsewhere: the background a shade down
+        $("b_overlay").value = JSON.stringify(base.beacon ? { "beacon.amplitudes": base.beacon.amplitudes.map(a => +(a * 0.9).toFixed(4)) }
+                                                          : { "render.background": +(base.render.background - 0.02).toFixed(2) }, null, 1);
         $("b_overlay").dispatchEvent(new Event("change"));
       }
       if (!q.get("trials")) $("b_n").value = "1";
@@ -3233,6 +3257,8 @@ window.ocIntakeReady = (async function () {
           { name: "the trial's log carries the bench record", ok: !!(row.overlay && row.plate_px) },
           { name: "the row carries the beacon's bank state (the seal's window, or the indices in hand)", ok: !!(row.beacon && (row.beacon.sealed_w != null || row.beacon.have != null)) }
         ];
+        // THE BEACON AS A CONSTRUCT (a5aa, 2026-12-30): the identity on the data rings seals from the headers within three windows
+        if (synthCode === "a5aa") asserts.push({ name: "the identity sealed from the headers (header B) by the third window", ok: !!(row.beacon && row.beacon.sealed_w != null && row.beacon.sealed_w <= 3), detail: JSON.stringify(row.beacon) });
         // THE SAMPLER ON THE GPU (stage 2): with ?gpuverify=1 the CPU sampler ran beside it on every look
         if (window.ocGpuVerify) asserts.push({ name: "the GPU sampler ran and agreed with the CPU sampler on every look (max |Δr| < 0.01 units, found differing on under 0.5 % of rays)",
           ok: !!(row.gpu && row.gpu.used && row.gpu.parity && row.gpu.parity.max_dr < 0.01 && row.gpu.parity.found_diff <= 0.005 * Math.max(1, row.gpu.parity.n)),

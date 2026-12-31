@@ -17,7 +17,7 @@
 </head>
 <body>
 <h1>phryctoros — suite page 4: the D-ring / beacon / lease family</h1>
-<p>Suite page 4 — T22e0/i/r/s/t/u/v/z/var/ov: the control plane's development home, split from test-v3.html (2026-08-29) so a parked run costs half, the heap stays low, and <code>?only=T22z</code> (comma-list ok) iterates one case without the archaeology in front of it. Filtered runs post to <code>results/v3dring-partial.json</code> and title as PARTIAL — only the unfiltered run certifies. Pages: <a href="test.html">test.html</a> · <a href="test-v3.html">test-v3.html</a> · <a href="test-saddle.html">test-saddle.html</a>.</p>
+<p>Suite page 4 — T22e0/i/r/s/t/u/v/z/var/ov/hb: the control plane's development home, split from test-v3.html (2026-08-29) so a parked run costs half, the heap stays low, and <code>?only=T22z</code> (comma-list ok) iterates one case without the archaeology in front of it. Filtered runs post to <code>results/v3dring-partial.json</code> and title as PARTIAL — only the unfiltered run certifies. Pages: <a href="test.html">test.html</a> · <a href="test-v3.html">test-v3.html</a> · <a href="test-saddle.html">test-saddle.html</a>.</p>
 <div id="status" class="info">loading…</div>
 <div id="log"></div>
 <h3>Summary</h3>
@@ -605,6 +605,125 @@ async function main() {
       moved && intact && copied && created && vOv.ok && undone && nul && ceiling,
       "moved " + moved + " · intact " + intact + " · copied " + copied + " · created " + created + " · valid " + vOv.ok +
       (vOv.errors.length ? " [" + vOv.errors[0].slice(0, 80) + "]" : "") + " · undone " + undone + " · null-inert " + nul + " · ceiling refused " + ceiling);
+  }
+  }
+
+  if (caseOn("T22hb")) {
+  await tick("T22hb: the beacon as a construct — header B on the data rings, the identity bank, the a5aa validator…");
+  {
+    // THE BEACON AS A CONSTRUCT (a5aa, ruled 2026-12-30). (a) The fountain: an
+    // a5aa carousel carries header A at every eighth slot and header B four
+    // after it — the wire's CRC16 and the 16-bit session alternating — each
+    // B droplet's CRC8 twisted by its kind; collected under a5aa every slot
+    // passes and the identity reads back; collected under a42qx (no header
+    // B) the B slots fail their CRC and nothing else changes; a42qx symbols
+    // collected under a5aa lose the data droplets at the B slots and read no
+    // identity. (b) The peel over a5aa droplets skips the B slots and
+    // validates. (c) The lease: two windows seal, one confirms a known tag,
+    // a content switch and a session switch each split, nothing locking
+    // drops to grace and one complete sighting rebinds through a
+    // provisional; the store's peel validates by the content key's CRC16
+    // over the frame's own length. (d) The validator. (e) The rendered plate.
+    const FN = OC.fountain, HVh = OC.harvest;
+    const mk = (code, sess, render) => { const p = OC.profile.profileV3(undefined, Object.assign({ session32: sess, countdown: { freeze_s: 0, loop_s: 60 }, plate: { corner_style: "quadrant" } }, render ? { render } : {})); OC.profile.applyDring(p, code); return p; };
+    const p5 = mk("a5aa", 0xC0DE5AA5), pX = mk("a42qx", 0xC0DE5AA5);
+    const v5 = OC.profile.validate(p5);
+    const text = "the identity rides the data rings";
+    const msg = FN.textToBytes(text);
+    const wire = FN.selfFrame(msg, 1), pcrc = FN.crc16(wire);
+    const enc5 = FN.encodeCarousels(p5, msg), encX = FN.encodeCarousels(pX, msg);
+    const g5 = FN.geom(p5);
+    const sym = (enc, ri) => Array.from(enc.carousels[ri], s => ({ s }));
+    const col = (enc, ri, p) => FN.collect(sym(enc, ri), p.preamble_symbols, p.annuli[ri], p).passed;
+    const nB = L => Math.floor((L + 3) / 8);   // the B slots in a carousel of L: c = 4, 12, 20, …
+    // a5aa symbols under a5aa: every slot of ring 3 passes; the B slots parse
+    const c55 = col(enc5, 3, p5), L3 = enc5.Ls[3];
+    const bSlots = c55.filter(d => FN.headerBKind(d.c, g5));
+    const contentOk = bSlots.filter(d => FN.headerBKind(d.c, g5) === "content").every(d => FN.parseHeaderB(d.bytes, "content").pcrc === pcrc);
+    const sessionOk = bSlots.filter(d => FN.headerBKind(d.c, g5) === "session").every(d => FN.parseHeaderB(d.bytes, "session").session16 === 0x5AA5);
+    const aOk = c55.filter(d => d.c % 8 === 0).every(d => { const h = FN.parseHeader(d.bytes, g5); return !!h && h.K === enc5.K; });
+    const okA1 = c55.length === L3 && bSlots.length === nB(L3) && bSlots.length >= 2 && contentOk && sessionOk && aOk && enc5.session16 === 0x5AA5;
+    // a5aa symbols under a42qx: the B slots fail, the rest pass
+    const c5X = col(enc5, 3, pX);
+    const okA2 = c5X.length === L3 - nB(L3) && c5X.every(d => d.c % 8 !== 4);
+    // a42qx symbols under a5aa: the data droplets at the B slots fail; no identity
+    const cX5 = col(encX, 3, p5), LX = encX.Ls[3];
+    const idX5 = FN.identityOf([{ seed: 404, droplets: cX5 }], p5);
+    const okA3 = cX5.every(d => d.c % 8 !== 4) && cX5.length === LX - nB(LX) && idX5.pcrc === null && idX5.session16 === null && idX5.K === encX.K;
+    // (b) identity + peel over the four rings' a5aa droplets
+    const rings5 = [0, 1, 2, 3].map(ri => ({ seed: p5.annuli[ri].rotation.seed, droplets: col(enc5, ri, p5) }));
+    const idn = FN.identityOf(rings5, p5);
+    const tagWant = FN.identityTag(0x5AA5, enc5.K, pcrc);
+    const peel = FN.assemble(rings5, p5);
+    const okB = !!(idn && idn.K === enc5.K && idn.pcrc === pcrc && idn.session16 === 0x5AA5 && idn.n.content >= 4 && idn.n.session >= 4 &&
+                   peel.ok === true && peel.text === text && /^[0-9a-f]{4}$/.test(tagWant) && FN.identityOf(rings5, pX) === null);
+    // (c) the lease on synthetic observations: one emitter, data locked unless said otherwise
+    const st = HVh.createStore(p5), lease = HVh.leaseCreate({ operator: true });
+    // the rings' lags agree in FRAMES (lag × F = 12 on every ring: F is 4, 4, 3, 2 under the paced standard), so absorb banks all four
+    const hexRings = rings5.map((r, ri) => ({ annulus: ri, alignLag: [3, 3, 4, 6][ri], alignOffset: 0, droplets: r.droplets.map(d => ({ c: d.c, hex: HVh.bytesToHex(d.bytes) })) }));
+    const obsOf = (id, locked, withDroplets) => ({ emitters: [{ center: [120, 120], fiducialWidthPx: 100, tile: 0, identity: id,
+      annuli: withDroplets ? hexRings : [{ annulus: 3, alignLag: locked ? 7 : undefined, alignOffset: locked ? 0 : undefined, droplets: [] }] }] });
+    const I = (K, pc, sess) => ({ K, pcrc: pc, session16: sess, n: { A: K == null ? 0 : 1, content: pc == null ? 0 : 1, session: sess == null ? 0 : 1 }, outvoted: { A: 0, content: 0, session: 0 } });
+    const step = (w, id, locked, withDroplets) => HVh.leaseObserve(st, lease, obsOf(id, locked !== false, withDroplets), p5, w);
+    step(1, I(enc5.K, pcrc, 0x5AA5));                 // one window: seen, nothing sealed
+    const noSeal1 = Object.keys(st.contexts).length === 0;
+    step(2, I(enc5.K, null, 0x5AA5));                 // K and the session read twice; the content once
+    const noSeal2 = Object.keys(st.contexts).length === 0;
+    const o3 = step(3, I(null, pcrc, null), true, true);   // the content's second window: SEAL — with the droplets, so the store's peel runs
+    const tag1 = Object.keys(st.contexts)[0];
+    const key1 = tag1 && st.contexts[tag1].contentKey;
+    const peelS = key1 && HVh.tryPeelStore(st, lease, key1, p5);
+    const okC1 = !!(noSeal1 && noSeal2 && tag1 && tag1 === tagWant && o3.events.some(e => e.ev === "bank-seal" && e.by === "headers") &&
+                    st.contexts[tag1].state === "bound" && key1 === "24:" + enc5.K + ":-:" + pcrc.toString(16) &&
+                    peelS && peelS.ok === true && peelS.validatedBy === "content-key-crc16" && peelS.text === text);
+    const o4 = step(4, I(enc5.K, null, null)); const s4 = st.contexts[tag1].state;   // one sighting of the known tag: confirmed
+    step(5, null); const s5 = st.contexts[tag1].state;                               // nothing seen, data locked: coasting
+    step(6, I(null, null, 0x5AA5)); const s6 = st.contexts[tag1].state;              // a sighting again: bound
+    const okC2 = o4.events.some(e => e.ev === "id-confirm") && s4 === "bound" && s5 === "coasting" && s6 === "bound";
+    // a content switch, the same session: the new fingerprint seals after two windows — a new context and ledger; the old drops out of bound
+    const pcrc2 = (pcrc ^ 0x1234) & 0xFFFF;
+    step(7, I(enc5.K, pcrc2, 0x5AA5)); const n7 = Object.keys(st.contexts).length;
+    step(8, I(null, pcrc2, null));
+    const tag2 = Object.keys(st.contexts).find(t => t !== tag1);
+    const ledgersN = () => Object.keys(st.ledgers).filter(k => k !== "operator").length;
+    const okC3 = !!(n7 === 1 && tag2 && tag2 === FN.identityTag(0x5AA5, enc5.K, pcrc2) && st.contexts[tag2].state === "bound" && ledgersN() === 2 && st.contexts[tag1].state !== "bound");
+    // a session switch, the same content: a new tag, the SAME content ledger
+    step(9, I(enc5.K, pcrc2, 0x0BAD)); step(10, I(enc5.K, null, 0x0BAD));
+    const tag3 = Object.keys(st.contexts).find(t => t !== tag1 && t !== tag2);
+    const okC4 = !!(tag3 && st.contexts[tag3].state === "bound" && st.contexts[tag3].contentKey === st.contexts[tag2].contentKey && ledgersN() === 2);
+    // nothing locks for two windows: grace; then one complete sighting of the known tag rebinds, through the provisional it rode in on
+    step(11, null, false); step(12, null, false);
+    const sG = st.contexts[tag3].state;
+    const o13 = step(13, I(enc5.K, pcrc2, 0x0BAD));
+    const okC5 = sG === "grace" && st.contexts[tag3].state === "bound" && o13.events.some(e => e.ev === "id-confirm") && o13.events.some(e => e.ev === "adopt");
+    // (d) the validator
+    const vX = OC.profile.validate(pX);
+    const pBad = JSON.parse(JSON.stringify(p5)); pBad.beacon = JSON.parse(JSON.stringify(pX.beacon));
+    const vBad = OC.profile.validate(pBad);
+    const pNoClock = JSON.parse(JSON.stringify(p5)); delete pNoClock.clock_ring;
+    const vNoClock = OC.profile.validate(pNoClock);
+    const pBack = JSON.parse(JSON.stringify(p5)); OC.profile.applyDring(pBack, "a42qx");
+    const vBack = OC.profile.validate(pBack);
+    const okD = v5.ok && vX.ok && !vBad.ok && vBad.errors.some(e => /header_b/.test(e)) && !vNoClock.ok && vNoClock.errors.some(e => /clock ring/.test(e)) &&
+                vBack.ok && pBack.carriage.header_b === undefined && pBack.clock_ring === undefined && !!pBack.beacon && pBack.beacon.amplitudes.join(",") === "0.012,0.018,0.045" &&
+                p5.annuli[0].rotation.frames_per_symbol === 2 && p5.annuli[0].rotation.M === 4 && p5.clock_ring === 0 && !p5.beacon && p5.plate.corners.key === "TL" && p5.bands[0].lo.fixed === 1.00 &&
+                OC.profile.DRING_CODES.indexOf("a5aa") >= 0;
+    // (e) the rendered a5aa plate: no beacon contour, no beacon row; the identity read and the payload byte-for-byte
+    await tick("T22hb: the a5aa plate renders without a beacon and decodes — identity, payload, the clock standing aside on one look per index…");
+    const p5o = mk("a5aa", 0x0A5AA001, { size_px: 448, scale_px_per_unit: 70 });
+    let seq5 = OC.emission.renderSequence(p5o, 420, { payloadBytes: FN.textToBytes("A5AA") });
+    const r5 = OC.pipeline.decodeSequence(seq5.frames.slice(30), p5o, { payload: true, beacon: true });
+    seq5 = null;
+    const em5 = r5.error ? null : r5.emitters[0];
+    const okE = !!(em5 && em5.payload && em5.payload.ok === true && em5.payload.text === "A5AA" && em5.identity && em5.identity.session16 === 0xA001 &&
+                   em5.identity.K === em5.payload.K && em5.identity.pcrc != null && em5.frameClock && em5.frameClock.identity === "one look per index" &&
+                   !(em5.annuli || []).some(a => a && a.beacon));
+    record("T22hb the beacon as a construct (a5aa): header B rides the data rings four slots after every header A — the wire's CRC16 and the 16-bit session alternating, each B droplet's CRC8 twisted by its kind, so an a42qx receiver drops the B slots and an a5aa receiver drops a42qx's data at them (no false identity either way); the peel skips the B slots; the identity bank seals when every component is read in two windows and the store's peel validates by the content key's CRC16 over the frame's own length; one sighting confirms a known tag, a content switch and a session switch each split, nothing locking drops to grace and one complete sighting rebinds through a provisional; the validator takes a5aa and refuses a beacon beside header B or a plate without a clock ring, and a42qx applied after a5aa restores the beacon; the rendered a5aa plate decodes with no beacon row, the identity read and the payload byte-for-byte",
+      okA1 && okA2 && okA3 && okB && okC1 && okC2 && okC3 && okC4 && okC5 && okD && okE,
+      "(a) " + okA1 + "/" + okA2 + "/" + okA3 + " [" + c55.length + "/" + L3 + " B " + bSlots.length + "] · (b) " + okB + " · (c) " + [okC1, okC2, okC3, okC4, okC5].map(x => x ? 1 : 0).join("") +
+      " tags " + [tag1, tag2, tag3].join(",") + " key " + key1 + " states " + [s4, s5, s6, sG].join("/") + (peelS ? " peel " + peelS.ok + "/" + peelS.validatedBy : "") +
+      " · (d) " + okD + (vBad.errors[0] ? " [" + vBad.errors[0].slice(0, 70) + "]" : "") + (v5.errors[0] ? " [a5aa: " + v5.errors[0].slice(0, 70) + "]" : "") +
+      " · (e) " + okE + (em5 ? " id " + JSON.stringify(em5.identity) + " clock " + JSON.stringify(em5.frameClock) + " payload " + (em5.payload && em5.payload.ok) : " " + (r5.error || "no emitter")));
   }
   }
 

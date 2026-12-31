@@ -43,7 +43,7 @@
   <label>handheld <input id="m_hand" type="checkbox" checked></label>
   <label>emitter loop (s) <input id="m_loop" type="number" value="60" style="width:4rem"></label>
   <label>profile <select id="m_prof"><option value="v2">v2 (current)</option><option value="v2p">v2 + payload (Phase 1)</option><option value="v3">v3.1 resilient (paced standard; payload; film at 60 fps)</option><option value="v3hr">v3.1 high-rate (paced; payload; film at 60 fps)</option><option value="v3a">V3 auto-detect preset (payload)</option></select></label>
-  <label id="v3opts" style="display:none"><input id="m_solve" type="checkbox" checked> plate solve <input id="m_beacon" type="checkbox" checked> beacon <input id="m_quad" type="checkbox"> quadrant corners (v3.1) <input id="m_qrp" type="checkbox"> persistent QR (diagnostic) D-ring <select id="m_dring"><option value="f24">v0 M=2/F=4</option><option value="a42">A-inner M=4/F=2 (1b)</option><option value="a42q">a42q center revision (quadrant3 + variant)</option><option value="a44q">a44q center revision @ F=4 (rate lever)</option><option value="a42qx">a42qx center revision, keyed TL (full roll, handedness)</option><option value="a44qx">a44qx keyed TL @ F=4</option><option value="a42k">a42k k-split rescue [2,3,5] no-k1 (class 0.075)</option><option value="a82">A-inner M=8/F=2 (1b+A/B)</option></select></label>
+  <label id="v3opts" style="display:none"><input id="m_solve" type="checkbox" checked> plate solve <input id="m_beacon" type="checkbox" checked> beacon <input id="m_quad" type="checkbox"> quadrant corners (v3.1) <input id="m_qrp" type="checkbox"> persistent QR (diagnostic) D-ring <select id="m_dring"><option value="f24">v0 M=2/F=4</option><option value="a42">A-inner M=4/F=2 (1b)</option><option value="a42q">a42q center revision (quadrant3 + variant)</option><option value="a44q">a44q center revision @ F=4 (rate lever)</option><option value="a42qx">a42qx center revision, keyed TL (full roll, handedness)</option><option value="a44qx">a44qx keyed TL @ F=4</option><option value="a5aa">a5aa — NO BEACON: the identity rides the data rings (header B), a42qx's plate, the inner band quiet (build 1)</option><option value="a42k">a42k k-split rescue [2,3,5] no-k1 (class 0.075)</option><option value="a82">A-inner M=8/F=2 (1b+A/B)</option></select></label>
   <label>capture fps <select id="m_capfps"><option value="30">30</option><option value="60">60</option></select></label>
   <label title="the beacon's look record (every look the clock saw) rides into the field log — about 80 KB a window; remembered in this browser; ?diag=1 or ?diag=0 in the URL overrides it for that load"><input id="m_diag" type="checkbox"> diag</label>
   <label title="the parity oracle: the CPU sampler runs beside the GPU sampler on every look and their disagreement rides into the row and the log (the knife-edge, 2026-12-29) — about the decode's cost before the GPU sampler; off unless a capture preset or ?gpuverify=1 turns it on"><input id="m_gpuv" type="checkbox"> parity oracle</label>
@@ -896,7 +896,7 @@
     // what this check exists to hold).
     var pl = p.plate;
     var beaconSum = 0;
-    for (var k2 = 0; k2 < p.beacon.amplitudes.length; k2++) beaconSum += p.beacon.amplitudes[k2];
+    if (p.beacon) for (var k2 = 0; k2 < p.beacon.amplitudes.length; k2++) beaconSum += p.beacon.amplitudes[k2];
     if (pl.corners.at + pl.corners.r_out + softU > halfSizeUnits)
       errors.push("corner bullseye " + pl.corners.r_out + " at ±" + pl.corners.at + " fails axis containment (needs " + (pl.corners.at + pl.corners.r_out).toFixed(3) + " vs half-size " + halfSizeUnits.toFixed(3) + ")");
     if (Math.hypot(pl.corners.at, pl.corners.at) - pl.corners.r_out < p.flat_circle_r + 0.03)
@@ -922,7 +922,7 @@
     if (ctr !== "bullseye" && ctr !== "quadrant3")
       errors.push("plate.center_style must be \"bullseye\" (frozen v3) or \"quadrant3\" (v4 clause 2′ trial)");
     if (ctr === "quadrant3") {
-      if (p.beacon.placement !== "a-inner")
+      if (p.beacon && p.beacon.placement !== "a-inner")   // a plate without a beacon (a5aa) needs no carrier justification
         errors.push("center_style quadrant3 requires beacon.placement \"a-inner\" — the breaker (retired by the target) was the beacon's carrier otherwise");
       if (!p.countdown || p.countdown.freeze_s !== 0)
         errors.push("center_style quadrant3 requires freeze_s 0 — no countdown face exists over the target (the matched-mean rule has nothing to govern)");
@@ -937,7 +937,7 @@
     // the breaker-gap checks see no excursion, and the donut-quiet floor
     // amends 0.15 → 0.125 (the v3.1 draft's own arithmetic: 1.05 − 0.025 −
     // 0.90). At the frozen default everything reads exactly as before.
-    var dringAt = p.beacon.placement === "a-inner";
+    var dringAt = !!(p.beacon && p.beacon.placement === "a-inner");
     var brExc = dringAt ? 0 : beaconSum;
     if (ctr !== "quadrant3") {
       // the breaker exists only under the bullseye center — quadrant3 retired
@@ -953,6 +953,7 @@
       errors.push("donut budget " + pl.quiet_r + " leaves under " + quietFloor + " quiet to the innermost band edge" +
                   (dringAt ? " (a-inner D-ring: 1.05 − excursion " + innermostLo.sum.toFixed(3) + ")" : ""));
 
+    if (p.beacon) {
     // Beacon: M ∈ {2,4}; amplitude bound keeps the ring's quiet gaps.
     // At a-inner the bound is the CONTROL CLASS itself: 0.025 is what the
     // pinch + donut budgets price (a full data edge breaks both).
@@ -963,6 +964,7 @@
     if (p.beacon.harmonics.length !== p.beacon.amplitudes.length ||
         p.beacon.harmonics.length !== p.beacon.phases_deg.length)
       errors.push("beacon harmonics/amplitudes/phases_deg length mismatch");
+    }
     // The class bound IS the geometry (2026-08-27, generalizing D-ring ruling 1b's
     // 0.025): at a-inner the sum may spend exactly what sits between the
     // band floor and the quiet reference, minus the 0.125 quiet floor. The
@@ -982,7 +984,7 @@
       errors.push("profile.family must be absent (v3, b[1]=3) or 4 (the v4 geometry dividend)");
     if (p.family === 4 && ctr !== "quadrant3")
       errors.push("family 4 requires center_style quadrant3 — the v4 plate is the three-section target plate (v4 clause 2′)");
-    if (dringAt && (p.bands[0].lo.fixed < 1.00 - 1e-9 || pl.quiet_r < 0.80 - 1e-9) && p.family !== 4)
+    if ((dringAt || !p.beacon) && (p.bands[0].lo.fixed < 1.00 - 1e-9 || pl.quiet_r < 0.80 - 1e-9) && p.family !== 4)
       errors.push("geometry past the a42g bridge (floor " + p.bands[0].lo.fixed + " / quiet_r " + pl.quiet_r +
                   ") requires the family-4 version signal (v4 clause 3)");
     else if (!dringAt && beaconSum > 0.045 + 1e-9)
@@ -996,7 +998,9 @@
     // band edges, M/F and framing are shared across the array — tiles
     // differ only in what the beacon contour spends); and each variant's
     // amplitude sum must fit the geometry-priced class on its own.
-    if (p.beacon_variants !== undefined) {
+    if (p.beacon_variants !== undefined && !p.beacon)
+      errors.push("beacon_variants need a beacon — a5aa carries none");
+    else if (p.beacon_variants !== undefined) {
       var bvv = p.beacon_variants, tilesNv = p.tiling || 1;
       if (!Array.isArray(bvv) || bvv.length < 2)
         errors.push("beacon_variants must be an array of ≥ 2 dring codes (a single code is just applyDring)");
@@ -1043,6 +1047,23 @@
       errors.push("tiling " + tn + " is not a contract density (1 / 2 / 6-up)");
     if (tn > 1 && (p.tile_pitch || 0) < p.flat_circle_r * 2 + 1.2 - 1e-9)
       errors.push("tile_pitch " + p.tile_pitch + " under " + (p.flat_circle_r * 2 + 1.2) + " — the 1.2-unit gutter is the plate's floor");
+
+    // THE BEACON AS A CONSTRUCT (a5aa, 2026-12-30): a v3 plate without a
+    // beacon carries its identity on the data rings and names its clock ring.
+    var hB = !!(p.carriage && p.carriage.header_b);
+    if (!p.beacon && !hB)
+      errors.push("a plate without a beacon must carry its identity on the data rings (carriage.header_b) — a5aa");
+    if (hB && p.beacon)
+      errors.push("carriage.header_b carries the identity on the data rings — a beacon beside it is refused (a5aa has none; a42qx has no header B)");
+    if (hB && ((p.carriage.droplet_bits || 48) - 8) / 8 < 2)
+      errors.push("carriage.header_b needs two data bytes a droplet (droplet_bits ≥ 24)");
+    if (!p.beacon) {
+      var crg = p.clock_ring, cfb = p.clock_fallback;
+      var namesRing = function (ix) { return p.annuli.some(function (a) { return a.index === ix; }); };
+      if (crg === undefined) errors.push("a plate without a beacon names its clock ring: clock_ring = an annulus index, or \"union\" with clock_fallback");
+      else if (crg === "union") { if (!namesRing(cfb)) errors.push("clock_ring \"union\" needs clock_fallback naming an annulus"); }
+      else if (!namesRing(crg)) errors.push("clock_ring " + crg + " names no annulus");
+    }
 
     // Countdown: freeze ≥ 1 s is the optical-intrinsic floor (AF/AE settle
     // + motion-onset anchor); the envelope is the only movable function.
@@ -1102,9 +1123,24 @@
   // Every chunked D-ring code applyDring recognizes (f24 is the default/else).
   // The validator's variant checks read this so a future code auto-qualifies.
   var DRING_CHUNKED = ["a42", "a82", "a42q", "a44q", "a42k", "a42qx", "a44qx"];
+  // Every code applyDring recognizes, the beaconless a5aa included (the receive page's allow-list reads this).
+  var DRING_CODES = DRING_CHUNKED.concat(["a5aa"]);
 
+  // The frozen v3 beacon block (profileV3's), restored when a code is applied
+  // to a profile a5aa left without one — toggling codes on a live profile
+  // must never strand it beaconless under a code that expects one.
+  var DEFAULT_BEACON = {
+    rotation: { nominal_hz: 0.75, rate_tier_fps: 30, constellation: "beacon-cpm", M: 2, gray: false, frames_per_symbol: 4, seed: 505 },
+    harmonics: [1, 2, 3], amplitudes: [0.010, 0.008, 0.007], phases_deg: [0, 45, 90]
+  };
   function applyDring(p, code) {
-    if (!p || !p.beacon) return p;
+    if (!p) return p;
+    if (!p.beacon) {
+      if (!p.bands || !p.plate) return p;   // v2: no beacon, no codes
+      p.beacon = JSON.parse(JSON.stringify(DEFAULT_BEACON));
+    }
+    if (p.carriage) delete p.carriage.header_b;   // the stale-trap rule holds for a5aa's marks too
+    delete p.clock_ring; delete p.clock_fallback;
     p.beacon.harmonics = [1, 2, 3];
     p.beacon.amplitudes = [0.010, 0.008, 0.007];
     p.beacon.phases_deg = [0, 45, 90];
@@ -1116,6 +1152,30 @@
     if (p.plate) { p.plate.quiet_r = 0.90; p.plate.center_style = "bullseye"; if (p.plate.corners) delete p.plate.corners.key; }
     delete p.family;
     delete p.beacon_variants;   // the stale-trap rule: no prior variant map rides a toggle
+    if (code === "a5aa") {
+      // THE BEACON AS A CONSTRUCT (ruled 2026-12-30): a42qx's plate — the
+      // bridge geometry (floor 1.00, quiet 0.80), the three-section centre,
+      // the keyed upper-left mark — and NO beacon. The identity rides the
+      // data rings as header B (fountain.js: the wire's CRC16 and the
+      // emission's 16-bit session, four slots after every header A) and
+      // seals when two windows agree (harvest.js, the identity bank); the
+      // frame clock walks a data ring — a0, the base ring (the inverted
+      // ladder puts dqpsk M=4 innermost, at band A's outer edge), whose
+      // paced M=4/F=2 at 1.5 Hz keeps its phase levels 0.31 rad clear of a
+      // duplicate at 20–30 fps (the other three rings' finer constellations
+      // put a level within 0.05 rad of zero, and at 24 fps on it). Build 1:
+      // the inner band is QUIET; build 2 puts the fifth data ring there;
+      // build 3 walks the union. The name carries no M/F digits — a42's
+      // named the beacon's.
+      p.bands[0].lo.fixed = 1.00;
+      p.plate.quiet_r = 0.80;
+      p.plate.center_style = "quadrant3";
+      if (p.plate.corners) p.plate.corners.key = "TL";
+      delete p.beacon;
+      p.carriage.header_b = true;
+      p.clock_ring = 0;
+      return p;
+    }
     if (DRING_CHUNKED.indexOf(code) >= 0) {
       p.beacon.framing = "chunked";
       p.beacon.rotation.M = code === "a82" ? 8 : 4;
@@ -1220,7 +1280,7 @@
     return q.beacon;
   }
 
-  var API = { defaultProfile: defaultProfile, profileV3: profileV3, isV3: isV3, bandBoundary: bandBoundary, validate: validate, sumAmp: sumAmp, sampleWindow: sampleWindow, deepMerge: deepMerge, applyOverlay: applyOverlay, applyDring: applyDring, applyDringVariants: applyDringVariants, beaconVariantFor: beaconVariantFor, DRING_CHUNKED: DRING_CHUNKED };
+  var API = { defaultProfile: defaultProfile, profileV3: profileV3, isV3: isV3, bandBoundary: bandBoundary, validate: validate, sumAmp: sumAmp, sampleWindow: sampleWindow, deepMerge: deepMerge, applyOverlay: applyOverlay, applyDring: applyDring, applyDringVariants: applyDringVariants, beaconVariantFor: beaconVariantFor, DRING_CHUNKED: DRING_CHUNKED, DRING_CODES: DRING_CODES };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   global.OC = global.OC || {}; global.OC.profile = API;
 })(typeof window !== "undefined" ? window : globalThis);
@@ -1477,6 +1537,7 @@
   }
 
   function buildBeaconSchedule(profile, nFrames, envBytes) {
+    if (!profile.beacon) return null;   // a5aa: no beacon, no schedule (the renderers take null as "no beacon contour")
     var M = profile.beacon.rotation.M;
     var syms = profile.beacon.framing === "chunked"
       ? beaconPack(beaconChunkStream(envBytes), M)
@@ -1667,10 +1728,10 @@
     // renders STATIC (the derived-identity degrade rung) — and since the ring
     // no longer shares the donut with the QR, it keeps its (frozen) contour
     // through the countdown face too.
-    var dringAt = profile.beacon.placement === "a-inner";
+    var dringAt = !!(profile.beacon && profile.beacon.placement === "a-inner");
     var centerQR = !!(opts.countdown || profile.qr_persistent);
     var beacon = null;
-    if (!centerQR || dringAt) {
+    if (profile.beacon && (!centerQR || dringAt)) {
       var bs = opts.beaconSchedule;
       if (bs === undefined) bs = buildBeaconSchedule(profile, f + 1, opts.envBytes || envelopeBytes(profile, opts.payloadInfo || null));
       var phiB = bs ? phaseAt({ rotation: profile.beacon.rotation }, bs, fps, f) : 0;
@@ -1875,7 +1936,7 @@
       return s;
     }
 
-    var dringAt = profile.beacon.placement === "a-inner";
+    var dringAt = !!(profile.beacon && profile.beacon.placement === "a-inner");
     var centerQR = !!(opts.countdown || profile.qr_persistent);
     var mkBetas = function (bp, phiB) {
       var bSum = 0;
@@ -1916,7 +1977,7 @@
         bandsT[bt1][0].lo.sum = bItem.sum;
         bandsT[bt1][0].rMin = bandsT[bt1][0].lo.r0 - bItem.sum - pad;
       }
-    } else if (!centerQR) {
+    } else if (!centerQR && profile.beacon) {
       var bs = opts.beaconSchedule;
       if (bs === undefined) bs = buildBeaconSchedule(profile, f + 1, opts.envBytes || envelopeBytes(profile, opts.payloadInfo || null));
       beacon = mkBetas(profile.beacon, bs ? phaseAt({ rotation: profile.beacon.rotation }, bs, fps, f) : 0);
@@ -2149,7 +2210,7 @@
       // so the tiled path carries one beacon schedule PER TILE.
       var beaconSchedulesT = opts.beaconSchedulesT;
       var layout = tileLayout(profile);
-      if (layout.n > 1 && profile.beacon.placement === "a-inner" && !beaconSchedulesT) {
+      if (layout.n > 1 && profile.beacon && profile.beacon.placement === "a-inner" && !beaconSchedulesT) {
         beaconSchedulesT = [];
         for (var bst = 0; bst < layout.n; bst++)
           beaconSchedulesT.push(buildBeaconSchedule(profile, n, envelopeBytes(profile, pInfo, bst)));
@@ -3065,6 +3126,7 @@
     // descriptor moves. bv (the array rig, phase 1): a per-tile VARIANT's
     // beacon params — the descriptor's boundary lists come from the tile's
     // own code while geometry and rotation stay the shared profile's.
+    if (!profile.beacon) return null;   // a5aa: no beacon channel (callers guard; a stray call stays honest)
     var b = bv || profile.beacon;
     if (profile.beacon.placement === "a-inner")
       return {
@@ -6012,6 +6074,24 @@
   function P() { return (typeof module !== "undefined" && module.exports) ? require("./prng.js") : global.OC.prng; }
 
   var MAGIC = 0xA7;
+  /* HEADER B — the beacon as a construct (a5aa, ruled 2026-12-30). A profile
+     that declares carriage.header_b carries its identity on the data rings:
+     four slots after every header A (c % 8 === 4) rides a droplet of kind B,
+     its two data bytes alternating by c % 16 — at 4 the wire's CRC16 (the
+     content fingerprint the envelope used to carry), at 12 the emission's
+     16-bit session (session32's low half). A B droplet's CRC8 is XORed with
+     its kind's twist, so the kind is bound into the CRC exactly as the slot
+     index is: a receiver that declares no header B reads nothing at those
+     slots (what it takes for data fails the CRC and is dropped, never
+     peeled), and a header-B receiver on a plate without one reads no
+     identity (the data droplets there fail the twisted CRC). No magic byte
+     is spent — 24-bit droplets hold two data bytes — the kind is
+     positional, and the within-window majority (identityOf) plus the lease's
+     two-window seal (harvest.js) do for B what the magic does for A. Header A
+     is unchanged, [magic, K] at 24 bits, so the first peel waits no longer
+     than before; the headers' share rises from an eighth to a quarter. */
+  var HEADER_B_AT = 4;
+  var B_TWIST = { content: 0x5A, session: 0xA5 };
 
   function crc8(bytes, n) {
     var c = 0;
@@ -6049,7 +6129,8 @@
     // ringCarouselLen). 1 is the original fixed 2K+12 and stays the DEFAULT for
     // any profile that does not declare one.
     var cv = (profile.carriage && profile.carriage.carousel_version) || 1;
-    return { dropletBits: db, dataBits: db - 8, dataBytes: (db - 8) / 8, subsetVersion: sv, carouselVersion: cv };
+    return { dropletBits: db, dataBits: db - 8, dataBytes: (db - 8) / 8, subsetVersion: sv, carouselVersion: cv,
+             headerB: !!(profile.carriage && profile.carriage.header_b) && (db - 8) / 8 >= 2 };   // header B needs two data bytes a droplet
   }
   // D = symbols per droplet. Ceil: droplet_bits divisible by 12 covers the
   // 2/3/4-bit constellations exactly; M=32 (5 bits, the v3 high-rate preset)
@@ -6061,7 +6142,30 @@
   // droplet is a header — 12.5% overhead buys a header sighting every few
   // seconds of pooled 3-ring capture.
   var HEADER_EVERY = 8;
-  function isHeaderSlot(c) { return c % HEADER_EVERY === 0; }
+  // g (fountain.geom): with header B declared the B slots are header slots too; without g, header A's alone (every legacy caller)
+  function isHeaderSlot(c, g) { return c % HEADER_EVERY === 0 || (!!(g && g.headerB) && c % HEADER_EVERY === HEADER_B_AT); }
+  // the kind header-B slot c carries — "content" (c % 16 === 4) or "session" (c % 16 === 12) — or null
+  function headerBKind(c, g) {
+    if (!g || !g.headerB || c % HEADER_EVERY !== HEADER_B_AT) return null;
+    return (c % (2 * HEADER_EVERY)) === HEADER_B_AT ? "content" : "session";
+  }
+  function headerBBytes(kind, session16, pcrc16, g) {
+    var h = new Uint8Array(g.dataBytes);
+    var v = kind === "content" ? pcrc16 : session16;
+    h[0] = (v >> 8) & 0xFF; h[1] = v & 0xFF;
+    return h;
+  }
+  function parseHeaderB(bytes, kind) {
+    if (!bytes || bytes.length < 2) return null;
+    var v = ((bytes[0] << 8) | bytes[1]) & 0xFFFF;
+    return kind === "content" ? { pcrc: v } : { session16: v };
+  }
+  // The identity's tag — CRC16 over [session16, K, pcrc16], hex 4: the lease's context key for a plate without a beacon
+  function identityTag(session16, K, pcrc16) {
+    var b = new Uint8Array(5);
+    b[0] = (session16 >> 8) & 255; b[1] = session16 & 255; b[2] = K & 255; b[3] = (pcrc16 >> 8) & 255; b[4] = pcrc16 & 255;
+    return ("0000" + crc16(b).toString(16)).slice(-4);
+  }
   function carouselLen(K) { return 2 * K + 12; }
 
   /* PER-RING carousel length (carousel_version 2).
@@ -6188,9 +6292,10 @@
   }
 
   /* Droplet c's wire bytes: data(dataBytes) + crc8(c || data). */
-  function dropletBytes(c, blocks, K, ringSeed, payloadBytes, g) {
-    var data;
-    if (isHeaderSlot(c)) data = headerBytes(K, payloadBytes, g);
+  function dropletBytes(c, blocks, K, ringSeed, payloadBytes, g, session16) {
+    var data, kindB = headerBKind(c, g);
+    if (kindB) data = headerBBytes(kindB, session16 || 0, crc16(payloadBytes), g);
+    else if (isHeaderSlot(c, g)) data = headerBytes(K, payloadBytes, g);
     else {
       data = new Uint8Array(g.dataBytes);
       var sub = subsetFor(ringSeed, c, K, g.subsetVersion);
@@ -6200,7 +6305,7 @@
     var buf = new Uint8Array(g.dataBytes + 2);
     buf[0] = c & 0xFF;
     buf.set(data, 1);
-    buf[g.dataBytes + 1] = crc8(buf, g.dataBytes + 1);
+    buf[g.dataBytes + 1] = crc8(buf, g.dataBytes + 1) ^ (kindB ? B_TWIST[kindB] : 0);   // header B: the kind rides the CRC
     return { data: data, crc: buf[g.dataBytes + 1] };
   }
 
@@ -6298,7 +6403,7 @@
       Ls.push(Lr);
       var syms = new Uint8Array(Lr * D);
       for (var c = 0; c < Lr; c++) {
-        var dr = dropletBytes(c, tb.blocks, tb.K, tileSeed(a.rotation.seed, tShift), payloadBytes, g);
+        var dr = dropletBytes(c, tb.blocks, tb.K, tileSeed(a.rotation.seed, tShift), payloadBytes, g, (profile.session32 || 0) & 0xFFFF);
         syms.set(bitsToSymbols(dr.data, dr.crc, a, g), c * D);
       }
       return syms;
@@ -6308,7 +6413,8 @@
     // wireCrc16 = the content fingerprint over the (framed) wire — what the
     // envelope's pcrc carries on the air, and what expectPcrc16 validates.
     return { carousels: carousels, K: tb.K, L: L, Ls: Ls, geom: g, framed: framed,
-             wireLen: payloadBytes.length, wireCrc16: crc16(payloadBytes) };
+             wireLen: payloadBytes.length, wireCrc16: crc16(payloadBytes),
+             session16: g.headerB ? ((profile.session32 || 0) & 0xFFFF) : undefined };   // what header B carries (a5aa)
   }
 
   /* Decoder side: decoded symbol list (+erasures) at a known lag → verified
@@ -6350,7 +6456,8 @@
       for (var j2 = 0; j2 < 8; j2++) crcRead = (crcRead << 1) | bits[g.dataBits + j2];
       var buf = new Uint8Array(g.dataBytes + 1);
       buf[0] = (+ck) & 0xFF; buf.set(bytes, 1);
-      if (crc8(buf, g.dataBytes + 1) === crcRead) passed.push({ c: +ck, bytes: bytes });
+      var kB = headerBKind(+ck, g);   // a header-B slot's CRC carries its kind's twist (none without header B declared)
+      if ((crc8(buf, g.dataBytes + 1) ^ (kB ? B_TWIST[kB] : 0)) === crcRead) passed.push({ c: +ck, bytes: bytes });
     }
     passed.sort(function (a, b2) { return a.c - b2.c; });
     return { passed: passed, tried: tried };
@@ -6539,10 +6646,11 @@
   function assembleEliminating(perRing, profile, opts) {
     var first = assemble(perRing, profile, opts);
     if (first.ok === true || first.recovered == null || first.recovered !== first.K) return first;
+    var gE = geom(profile);
     var flat = [];
     perRing.forEach(function (ring, ri) {
       if (ring && ring.droplets) ring.droplets.forEach(function (d, di) {
-        if (!isHeaderSlot(d.c)) flat.push({ ri: ri, di: di, seed: ring.seed, c: d.c, ep: d.ep, lock: d.lock });
+        if (!isHeaderSlot(d.c, gE)) flat.push({ ri: ri, di: di, seed: ring.seed, c: d.c, ep: d.ep, lock: d.lock });
       });
     });
     var CAP = 1200, tried = 0;
@@ -6678,7 +6786,8 @@
       if (!ring || !ring.droplets) continue;
       for (var i = 0; i < ring.droplets.length; i++) {
         var d = ring.droplets[i];
-        if (isHeaderSlot(d.c)) {
+        if (headerBKind(d.c, g)) continue;   // header B: the identity's droplets (identityOf), never the peel's
+        if (isHeaderSlot(d.c, g)) {
           var h = parseHeader(d.bytes, g);
           if (h) {
             var hk = h.K + ":" + h.len + ":" + h.pcrc + ":" + (h.pcrcBits || 0);
@@ -6750,8 +6859,12 @@
     // (24-bit droplets) — from the content key / the envelope. Without it the
     // padded K·dataBytes buffer stands in, and a wire-length fingerprint
     // could never match.
+    // A content key from the headers (a5aa) carries the fingerprint but no
+    // length: the self-frame's own len16 names the wire once the peel completes.
     var len = header.len !== null ? header.len
-            : (opts && opts.expectLen != null ? opts.expectLen : K * g.dataBytes);
+            : (opts && opts.expectLen != null) ? opts.expectLen
+            : (opts && opts.expectPcrc16 != null && profile.carriage && profile.carriage.self_framing) ? framedWireLen(blocks, g, K)
+            : K * g.dataBytes;
     var out = new Uint8Array(len);
     for (var b3 = 0; b3 < len; b3++) out[b3] = blocks[Math.floor(b3 / g.dataBytes)][b3 % g.dataBytes];
     var ok = true, why = null;
@@ -6791,6 +6904,56 @@
              ftype: ftype, validatedBy: ok ? validatedBy : undefined,
              headerVotes: headerVotes, headerOutvoted: headerOutvoted || undefined,
              text: bytesToText(out) };
+  }
+
+  /* The wire's length from the peeled blocks when neither the header nor the
+     caller carries one (24-bit droplets: the header is [magic, K]; a content
+     key from the headers — a5aa — carries K and the CRC16 but no length):
+     the self-frame opens with len16, type8, reserved8, so the frame's own
+     length sits in blocks 0–1 once the peel completes. The padded
+     K·dataBytes stands in when the frame does not parse (the validation
+     then refuses it, as it would have). */
+  function framedWireLen(blocks, g, K) {
+    var pad = K * g.dataBytes;
+    if (pad < 4 || !blocks[0]) return pad;
+    var b = new Uint8Array(4);
+    for (var i = 0; i < 4; i++) { var bl = blocks[Math.floor(i / g.dataBytes)]; if (!bl) return pad; b[i] = bl[i % g.dataBytes]; }
+    var len = (b[0] << 8) | b[1], type = b[2];
+    if (len < 1 || b[3] !== 0) return pad;
+    var wire = 4 + len + (type === 1 ? 2 : 0);
+    return wire <= pad ? wire : pad;
+  }
+
+  /* A window's identity sightings per emitter (a5aa): the majority of each
+     header kind over every ring's verified droplets — A (K; the magic byte
+     checked by parseHeader), B-content (the wire's CRC16), B-session (the
+     emission's 16-bit session). A tie is no majority. The lease carries these
+     across windows (harvest.js, the identity bank); the peel never reads
+     them. null for a profile without header B. */
+  function identityOf(perRing, profile) {
+    var g = geom(profile);
+    if (!g.headerB) return null;
+    var tally = { A: {}, content: {}, session: {} }, n = { A: 0, content: 0, session: 0 };
+    for (var r = 0; r < perRing.length; r++) {
+      var ring = perRing[r];
+      if (!ring || !ring.droplets) continue;
+      for (var i = 0; i < ring.droplets.length; i++) {
+        var d = ring.droplets[i], kb = headerBKind(d.c, g), key = null, kind = null;
+        if (kb) { var hb = parseHeaderB(d.bytes, kb); if (hb) { kind = kb; key = kb === "content" ? hb.pcrc : hb.session16; } }
+        else if (isHeaderSlot(d.c, g)) { var ha = parseHeader(d.bytes, g); if (ha) { kind = "A"; key = ha.K; } }
+        if (kind === null) continue;
+        tally[kind][key] = (tally[kind][key] || 0) + 1; n[kind]++;
+      }
+    }
+    var maj = function (t) {
+      var best = null, bn = 0, tie = false;
+      for (var k in t) { if (t[k] > bn) { bn = t[k]; best = +k; tie = false; } else if (t[k] === bn) tie = true; }
+      return best === null || tie ? null : { v: best, n: bn };
+    };
+    var A = maj(tally.A), C = maj(tally.content), S = maj(tally.session);
+    return { K: A ? A.v : null, pcrc: C ? C.v : null, session16: S ? S.v : null,
+             n: { A: n.A, content: n.content, session: n.session },
+             outvoted: { A: A ? n.A - A.n : 0, content: C ? n.content - C.n : 0, session: S ? n.session - S.n : 0 } };
   }
 
   /* CHUNK WHITENING — the rotor (ruled 2026-08-28). The beacon's data chunks
@@ -6847,6 +7010,8 @@
               assembleEliminating: assembleEliminating,
               geom: geom, ringD: ringD, carouselLen: carouselLen, ringCarouselLen: ringCarouselLen, subsetFor: subsetFor,
               isHeaderSlot: isHeaderSlot, parseHeader: parseHeader, HEADER_EVERY: HEADER_EVERY,
+              headerBKind: headerBKind, headerBBytes: headerBBytes, parseHeaderB: parseHeaderB, identityOf: identityOf, identityTag: identityTag,
+              framedWireLen: framedWireLen, HEADER_B_AT: HEADER_B_AT, B_TWIST: B_TWIST,
               crc8: crc8, crc16: crc16, toGray: toGray, fromGray: fromGray, chunkMask: chunkMask,
               selfFrame: selfFrame, unframe: unframe, tileSeed: tileSeed,
               textToBytes: textToBytes, bytesToText: bytesToText, MAGIC: MAGIC };
@@ -7320,7 +7485,8 @@
      time axis); the driver keys them per context. */
 
   function contentKeyOf(fields, dropletBits) {
-    return dropletBits + ":" + fields.K + ":" + fields.len + ":" + (fields.pcrc >>> 0).toString(16);
+    // a key from the headers (a5aa) carries no length — "-" there; the self-frame names the wire (fountain.framedWireLen)
+    return dropletBits + ":" + fields.K + ":" + (fields.len == null ? "-" : fields.len) + ":" + (fields.pcrc >>> 0).toString(16);
   }
 
   function createStore(profile) {
@@ -7510,6 +7676,7 @@
       var confirmedTag = (!fields && beacon && beacon.tagConfirmed && beacon.tag) ? beacon.tag : null;
       return { em: em, index: ei, beacon: beacon, fields: fields || null, sealedTag: sealedTag,
                confirmedTag: confirmedTag, dataLocked: dataLocked,
+               identity: em.identity || null,   // a5aa: this window's header sightings (fountain.identityOf)
                center: em.center || null, fid: em.fiducialWidthPx || 0 };
     });
 
@@ -7552,7 +7719,7 @@
       if (!plate) { plate = { }; ctx.plates.push(plate); }
       plate.center = o.center; plate.fid = o.fid;
       plate.tile = o.fields.tile; plate.lastSeen = w;
-      o.ctx = ctx; o.viaSeal = true;
+      o.ctx = ctx; o.plate = plate; o.viaSeal = true;   // the plate rides the observation (the identity bank follows the emitter onto it)
       // a provisional track at this plate is claimed by the seal
       for (var pid in lease.provisionals) {
         var pr = lease.provisionals[pid];
@@ -7720,6 +7887,79 @@
       }
     });
 
+    // ——— the identity bank (a5aa, 2026-12-30): the headers across windows ———
+    // A plate without a beacon (carriage.header_b) carries its identity on
+    // the data rings: header A names K, header B alternates the wire's CRC16
+    // and the emission's 16-bit session (fountain.js). The pipeline tallies a
+    // window's sightings per emitter (em.identity: each kind's majority); the
+    // bank on the routed target carries each component with the windows it
+    // was read in, and a component is CONFIRMED when two distinct windows
+    // read the same value — another value replaces it and starts the count
+    // again, so a chance-passed droplet (one window, one value) never seals
+    // anything. The identity SEALS when all three are confirmed: the tag —
+    // CRC16 over (session16, K, pcrc16) — keys the context, and the
+    // envelope's fields are synthesised from the headers and the operator's
+    // declaration (tiling, loop, freeze), so routeSeal, the operator merge,
+    // adoption and the hold matrix run unchanged. A tag the store already
+    // holds rebinds or confirms on one complete sighting, as a tag chunk
+    // confirmed the known tag before; a window with no sighting confirms
+    // nothing and the matrix coasts as it always did. The bank FOLLOWS the
+    // emitter: at a seal it moves onto the context's plate (a bind, a
+    // content or session switch), so the components read before the bind
+    // keep confirming after it and a switch is read against the plate's own
+    // history — only a plate lost to grace starts again, on the provisional
+    // it returns through. The ruling: "the same tag read in two windows"
+    // (2026-12-30).
+    var identityFields = function (bank, o) {
+      var tn = store.tiling || 1;
+      return { version: 1, family: profile.family || 3, flags: 0, preset: profile.preset || "resilient",
+               session32: bank.session.v, session16: bank.session.v, K: bank.A.v, len: null, pcrc: bank.content.v,
+               capability: 1, freeze_s: profile.countdown ? profile.countdown.freeze_s : 0, loop_s: profile.countdown ? profile.countdown.loop_s : 0,
+               tiling: tn, tile: (o.em.tile !== undefined && o.em.tile >= 0) ? o.em.tile : 0,
+               grid: tn <= 1 ? { cols: 1, rows: 1 } : { cols: tn === 2 ? 2 : 3, rows: tn === 2 ? 1 : 2 },
+               headers: true };
+    };
+    obs.forEach(function (o) {
+      var idn = o.identity;
+      if (!idn || (idn.K === null && idn.pcrc === null && idn.session16 === null)) return;
+      var bank = null, opKey = "operator";
+      if (o.ctx && o.plate) bank = o.plate.idBank || (o.plate.idBank = {});
+      else if (o.prov) bank = o.prov.idBank || (o.prov.idBank = {});
+      else if (o.operator) {
+        if (opts && opts.emIds && opts.emIds[o.index] != null) {
+          opKey = "operator:" + opts.emIds[o.index];
+          var ibanks = lease.operatorIdBanks || (lease.operatorIdBanks = {});
+          bank = ibanks[opKey] || (ibanks[opKey] = {});
+        } else bank = lease.operatorIdBank || (lease.operatorIdBank = {});
+      } else return;
+      var targetLabel = o.ctx ? o.ctx.tag : (o.provId || opKey);
+      var seen = [];
+      var take = function (kind, v) {
+        if (v === null || v === undefined) return;
+        seen.push(kind);
+        var c = bank[kind];
+        if (c && c.v === v) { if (c.ws.indexOf(w) < 0) c.ws.push(w); }
+        else bank[kind] = { v: v, ws: [w] };
+      };
+      var haveOf = function () { var h = 0; ["A", "content", "session"].forEach(function (k) { if (bank[k]) h += Math.min(2, bank[k].ws.length); }); return h; };
+      var before = haveOf();
+      take("A", idn.K); take("content", idn.pcrc); take("session", idn.session16);
+      var complete = !!(bank.A && bank.content && bank.session);
+      var tag = complete ? F().identityTag(bank.session.v, bank.A.v, bank.content.v) : null;
+      var confirmed = complete && bank.A.ws.length >= 2 && bank.content.ws.length >= 2 && bank.session.ws.length >= 2;
+      var known = !!(tag && store.contexts[tag]);
+      var have = haveOf();
+      events.push({ ev: "id-bank", seen: seen.join("+"), tag: tag, have: have, of: 6, fresh: have - before,
+                    confirmed: confirmed, target: targetLabel, index: o.index });
+      if (o.fields || !tag || !(confirmed || known)) return;
+      o.fields = identityFields(bank, o);
+      o.sealedTag = tag;
+      routeSeal(o);                                // binds, rebinds or refreshes; operator-merge + adoption ride along
+      if (o.plate) o.plate.idBank = bank;          // the bank follows the emitter onto the (new) context's plate
+      events.push(known ? { ev: "id-confirm", tag: tag, target: targetLabel, index: o.index }
+                        : { ev: "bank-seal", tag: tag, session: bank.session.v, target: targetLabel, index: o.index, by: "headers" });
+    });
+
     // ——— bank ———
     obs.forEach(function (o) {
       var target = null, tileForBank;
@@ -7872,8 +8112,8 @@
     // key) is the only source of BOTH the exact wire length and the full
     // fingerprint. This closes the validation gap for the 24-bit mode as
     // well, not just the 48-bit high byte.
-    var kp = /^\d+:\d+:(\d+):([0-9a-f]+)$/.exec(contentKey);
-    var aOpts = kp ? { expectLen: +kp[1], expectPcrc16: parseInt(kp[2], 16) } : undefined;
+    var kp = /^\d+:\d+:(\d+|-):([0-9a-f]+)$/.exec(contentKey);
+    var aOpts = kp ? { expectLen: kp[1] === "-" ? undefined : +kp[1], expectPcrc16: parseInt(kp[2], 16) } : undefined;
     var coalitions = opts && opts.coalitions;
     if (!coalitions || !coalitions.length)
       return peelView(store, lease, contentKey, profile, aOpts, null, false);
@@ -9568,7 +9808,7 @@
     // byte framing downstream is beacon-specific. layer −1 = out of every
     // layer lookup; excluded from the payload pool.
     var channels = profile.annuli;
-    if (opts.beacon && profile.plate) channels = channels.concat([dep("plate").beaconAnnulus(profile)]);
+    if (opts.beacon && profile.plate && profile.beacon) channels = channels.concat([dep("plate").beaconAnnulus(profile)]);   // a5aa carries none
 
     // Multi-tile identity: exactly one tile carries the breaker pair —
     // find it, then read every other tile's grid offset in the designated
@@ -9656,7 +9896,7 @@
       // it is known before any ring is read. Geometry and rotation stay the
       // shared profile's; an unplaced tile (-1) reads with the base code.
       var chans = channels;
-      if (profile.beacon_variants && opts.beacon && profile.plate) {
+      if (profile.beacon_variants && opts.beacon && profile.plate && profile.beacon) {
         var tvE = tileOf ? tileOf[emIdx] : -1;
         var bvE = dep("profile").beaconVariantFor(profile, tvE);
         chans = profile.annuli.concat([dep("plate").beaconAnnulus(profile, bvE)]);
@@ -9824,8 +10064,8 @@
         // frames, a slipped look, a wandering centre) instead of inferred.
         // Beacon rows only, unless opts.diag === "all". Nothing here
         // changes a decode; the pre-repair spectra are what is recorded.
-        var diagRow = null;
-        if (opts.diag && (a.beacon || opts.diag === "all")) {
+        var diagRow = null, clockRow = fc.clock ? fc.clock.annulus === a : !!a.beacon;   // the clock ring's row carries the look record (the beacon's, or a5aa's clock ring)
+        if (opts.diag && (a.beacon || clockRow || opts.diag === "all")) {
           var gD = dep("geom");
           diagRow = { frames: [], pick: [], looks: [], centres: [], t: [], clock: fc.clock ? fc.clock.brief : { identity: fc.why } };
           for (var di = 0; di < fgroups.length; di++) {
@@ -9853,7 +10093,7 @@
           // anchor-blend); every valid look its harmonics and d, the walk's own
           // step from the anchor it was judged against — so the walk can be
           // replayed offline, look for look, against what the camera delivered.
-          if (a.beacon && fc.clock && fc.clock.looks) {
+          if ((a.beacon || clockRow) && fc.clock && fc.clock.looks) {
             diagRow.all = fc.clock.looks.map(function (l) {
               var o = { gi: l.gi, ci: l.ci, t: typeof l.t === "number" ? Math.round(l.t * 10000) / 10000 : null };
               if (!l.valid) { o.v = 0; return o; }
@@ -10259,7 +10499,7 @@
         }
       }
       // Payload mode: pool every ring's verified droplets into one peel.
-      var payload;
+      var payload, identity;
       if (opts.payload) {
         // beacon rides last in channels — profile.annuli[ri] stays aligned
         // for the data rows; the beacon banks no droplets and joins no peel.
@@ -10272,6 +10512,7 @@
           // extra channel from aliasing into a data ring by position
           return (r.beacon || !profile.annuli[ri]) ? null : { seed: FNp.tileSeed(profile.annuli[ri].rotation.seed, emTile >= 0 ? emTile : 0), droplets: r._droplets || [] };
         }).filter(function (x) { return x; });
+        identity = FNp.identityOf(rings, profile) || undefined;   // a5aa: the window's header sightings per kind (the lease's identity bank reads them)
         annuli.forEach(function (r) { delete r._droplets; });
         if (ringsByEmitter) ringsByEmitter[emIdx] = emTile >= 0 ? rings : null;
         payload = FNp.assemble(rings, profile);
@@ -10294,6 +10535,7 @@
                tileHinted: tileHinted && tileHinted[emIdx] ? true : undefined,
                frameClock: fc.clock ? fc.clock.brief : { identity: fc.why },   // the camera's looks → displayed frames (frameClock), or why the clock stood aside
                triage: tri ? tri.brief : undefined,   // the look triage's receipt (2026-12-30): shadow — beat, labels, picks against the clock; steer — the plan, the gate, the beat to carry
+               identity: identity,   // a5aa: this window's header-B identity sightings (the K, pcrc and session16 majorities with their counts)
                annuli: annuli, payload: payload };
     });
 
@@ -10420,7 +10662,16 @@
     if (!timed) return identity("no timestamps");
     var ca = null;
     for (var ai = 0; ai < chans.length; ai++) if (chans[ai].beacon) { ca = chans[ai]; break; }
-    if (!ca) return identity("no beacon channel");
+    // A plate without a beacon (a5aa) names its clock ring: clock_ring an
+    // annulus index, or "union" with clock_fallback the ring that stands in
+    // until the union walk exists. The walk's levels come from the ring's
+    // own omega, M and F; a0, the base ring (paced M=4/F=2 at 1.5 Hz), keeps
+    // them 0.31 rad clear of a duplicate at 20–30 fps, which the finer rings do not.
+    if (!ca && profile.clock_ring !== undefined) {
+      var wantRing = profile.clock_ring === "union" ? profile.clock_fallback : profile.clock_ring;
+      for (var ac = 0; ac < chans.length; ac++) if (!chans[ac].beacon && chans[ac].index === wantRing) { ca = chans[ac]; break; }
+    }
+    if (!ca) return identity(profile.beacon ? "no beacon channel" : "no clock ring");
     // every look's spectrum on the clock ring, in camera order (the ring's
     // own pick reuses these: the cache)
     var ks = ca.boundary.harmonics, kmax = Math.max.apply(null, ks) + 4, sampOpts = sampOptsFor(ca);
@@ -10445,7 +10696,7 @@
         looks.push(lk);
       }
     }
-    if (looks.length - nInvalid < looks.length * 0.6) return identity("beacon unreadable");
+    if (looks.length - nInvalid < looks.length * 0.6) return identity(ca.beacon ? "beacon unreadable" : "clock ring unreadable");
     var walk = clockWalk(looks, ca, profile);
     var fg = walk.frames.map(function (fr) {
       return { f: fr.f, looks: fr.looks.map(function (l) { return { gi: l.gi, ci: l.ci }; }),
@@ -11835,7 +12086,7 @@ async function harvestDecode(v, geo, file) {
   // once and no two tiles ever pool. Rolling span: 60 s (drift-bounded; the
   // a82 lesson), long enough for any envelope to complete across one seam.
   const streams = OC.stream.streamsCreate({ spanFrames: Math.round(60 * R) });
-  const beaconAnnFor = (tile) => profile.beacon_variants
+  const beaconAnnFor = (tile) => !profile.beacon ? null : profile.beacon_variants   // a5aa carries no beacon: no stream to read
     ? OC.plate.beaconAnnulus(profile, OC.profile.beaconVariantFor(profile, tile))
     : OC.plate.beaconAnnulus(profile);
   const streamStep = (resX, troX, fBaseX, liveTagsX) => {
@@ -12038,14 +12289,15 @@ async function harvestDecode(v, geo, file) {
   // — at 20 fps the envelope (240 frames, 12 s) outlasts the 8 s window by
   // design. The results table, the window record, the bench's live line and
   // its trial row read this instead of the window's own lock.
-  const bankView = { have: 0, sealedW: null, sealedS: null, target: null };
+  const bankView = { have: 0, of: 5, sealedW: null, sealedS: null, target: null };   // of: five chunk indices for a beacon's bank; six for a5aa's identity bank (three components, read in two windows each)
   window.ocBankView = bankView;
   const bankTargetsOfIndex = {};   // emitter index → every bank label it has used (phase B)
   const bankLiveNow = (tNowS) => Object.keys(bankState).some(t => {
     const bs = bankState[t];
-    if (!(bs.have > 0 && bs.have < 5)) return false;
-    if (HOLD_STALE_S) return (tNowS - bs.freshT) <= (bs.have >= 4 ? HOLD_CAP_S : HOLD_STALE_S);
-    return (wrun - bs.freshW) <= (bs.have >= 4 ? HOLD_BANK_CAP : HOLD_BANK_N);
+    const of = bs.of || 5;
+    if (!(bs.have > 0 && bs.have < of)) return false;
+    if (HOLD_STALE_S) return (tNowS - bs.freshT) <= (bs.have >= of - 1 ? HOLD_CAP_S : HOLD_STALE_S);
+    return (wrun - bs.freshW) <= (bs.have >= of - 1 ? HOLD_BANK_CAP : HOLD_BANK_N);
   });
   let curePoses = null;
   let beatPrior = null;   // the look triage's beat carried into the next window (the display's frame grid in camera time): the last locked window's end phase with the trial's period
@@ -12320,16 +12572,16 @@ async function harvestDecode(v, geo, file) {
         if (e.ev === "bank") { added += e.added || 0; dup += e.dup || 0; quarantined += e.quarantined || 0; conflicts += e.conflicts || 0;
                                heldN += e.held || 0; promotedN += e.promoted || 0; discardedN += e.discarded || 0; }
         if (e.ev === "phase" || e.ev === "phase-reset") phaseEv = e;
-        if (e.ev === "chunk-bank") {
-          const bs = bankState[e.target] || (bankState[e.target] = { have: 0, freshW: -1, freshT: -1e9 });
-          bs.have = e.have || 0;
-          if (bankView.sealedW === null) { bankView.have = Math.max(bankView.have, bs.have); bankView.target = e.target; }
+        if (e.ev === "chunk-bank" || e.ev === "id-bank") {   // the beacon's chunk bank, or a5aa's identity bank (the headers across windows)
+          const bs = bankState[e.target] || (bankState[e.target] = { have: 0, of: e.of || 5, freshW: -1, freshT: -1e9 });
+          bs.have = e.have || 0; bs.of = e.of || 5;
+          if (bankView.sealedW === null) { bankView.have = Math.max(bankView.have, bs.have); bankView.of = bs.of; bankView.target = e.target; }
           if (e.fresh > 0) { bs.freshW = wrun; bs.freshT = wf1 / R; }
           if (e.index !== undefined) (bankTargetsOfIndex[e.index] || (bankTargetsOfIndex[e.index] = {}))[e.target] = true;
         }
         if (e.ev === "bank-seal" || e.ev === "bind" || e.ev === "rebind") {
           if (bankView.sealedW === null) { bankView.sealedW = wrun; bankView.sealedS = +((performance.now() - t0Wall) / 1000).toFixed(1); }
-          bankView.have = 5;
+          bankView.have = bankView.of || 5;
           // Only THIS emitter's banks are done (phase B: banks are per
           // emitter; a 2-up's second tile keeps its own hold) — every label
           // the emitter ever banked under (its pre-bind operator bank, its
@@ -12338,8 +12590,8 @@ async function harvestDecode(v, geo, file) {
           if (e.index !== undefined) {
             const labels = Object.assign({}, bankTargetsOfIndex[e.index] || {});
             if (e.target) labels[e.target] = true;
-            for (const t in labels) if (bankState[t]) bankState[t].have = 5;
-          } else for (const t2 in bankState) bankState[t2].have = 5;
+            for (const t in labels) if (bankState[t]) bankState[t].have = bankState[t].of || 5;
+          } else for (const t2 in bankState) bankState[t2].have = bankState[t2].of || 5;
         }
       });
       wRec.added = added;
@@ -12377,6 +12629,13 @@ async function harvestDecode(v, geo, file) {
         else if (a.envelope)
           line += " — <span class='warn'>beacon frame " + a.envelope + " (unparsed)</span>";
       }
+      // a5aa: the window's header sightings per emitter (header A: K; header B: the wire's CRC16 and the session)
+      for (const em of res.emitters) if (em.identity) {
+        const idn = em.identity;
+        line += " — <span class='dim'>headers A×" + idn.n.A + " C×" + idn.n.content + " S×" + idn.n.session +
+          (idn.session16 != null ? " session " + idn.session16.toString(16).padStart(4, "0") : "") +
+          (idn.pcrc != null ? " pcrc " + idn.pcrc.toString(16).padStart(4, "0") : "") + "</span>";
+      }
       // The lease's receipt stream: binds, adoptions, holds ending, clips.
       const leaseBits = got.events.filter(e => e.ev !== "bank" && e.ev !== "ledger" && e.ev !== "state")
         .map(e => {
@@ -12390,6 +12649,9 @@ async function harvestDecode(v, geo, file) {
           if (e.ev === "clip") return "<span class='warn'>CLIP " + e.tag + " (grace expired)</span>";
           if (e.ev === "tile-disagree") return "<span class='bad'>tile disagree on " + e.tag + " (announced " + e.announced + " vs derived " + e.derived + ") — not banked</span>";
           if (e.ev === "chunk-bank") return "<span class='dim'>chunks +" + e.fresh + " fresh (bank " + e.have + "/5 idx → " + e.target + ")</span>";
+          if (e.ev === "id-bank") return "<span class='dim'>identity " + e.seen + " seen (" + e.have + "/" + e.of + (e.tag ? " · tag " + e.tag + (e.confirmed ? " confirmed" : "") : "") + " → " + e.target + ")</span>";
+          if (e.ev === "id-confirm") return "<span class='ok'>IDENTITY " + e.tag + " confirmed</span>";
+          if (e.ev === "bank-seal" && e.by === "headers") return "<span class='ok'>IDENTITY SEAL " + e.tag + " — the headers agreed across windows (session " + (e.session >>> 0).toString(16).padStart(4, "0") + ")</span>";
           if (e.ev === "bank-seal") return "<span class='ok'>BANK SEAL " + e.tag + " — envelope assembled ACROSS windows</span>";
           return null;
         }).filter(Boolean);
@@ -12411,7 +12673,7 @@ async function harvestDecode(v, geo, file) {
       if (discardedN) wRec.discarded = discardedN;
       if (phaseEv) wRec.phase = { ev: phaseEv.ev, f: phaseEv.f != null ? phaseEv.f : phaseEv.to, by: phaseEv.by };
       wRec.locked = lockedAny;
-      wRec.bank = { have: bankView.have, sealed_w: bankView.sealedW };   // the beacon's state as of this window: the bank's, across windows
+      wRec.bank = { have: bankView.have, of: bankView.of, sealed_w: bankView.sealedW };   // the beacon's state as of this window: the bank's, across windows (a5aa: the identity bank's)
       if (res.gpu) {   // the GPU sampler's receipt (stage 2): looks × rings, the job's costs, the CPU parity when verified
         wRec.gpu = res.gpu;
         const g = res.gpu;
@@ -12425,6 +12687,7 @@ async function harvestDecode(v, geo, file) {
         partial: em.partial || undefined, missing: em.partial ? (["TL", "TR", "BR", "BL"][em.missing] || em.missing) : undefined,   // registered on three marks and the centre
         partial_frames: em.plateSolve && em.plateSolve.partial ? em.plateSolve.partial : undefined,
         clock: em.frameClock || undefined,   // the camera's looks → displayed frames, straddling exposures dropped, gaps
+        identity: em.identity || undefined,   // a5aa: the header sightings (the K, pcrc and session16 majorities with their counts)
         c: em.center, hyp: tro.out[ei] ? tro.out[ei].hyp : undefined,
         ep: tro.out[ei] ? tro.out[ei].ep : undefined,
         annuli: (em.annuli || []).map(a => a && ({
@@ -12540,7 +12803,7 @@ async function harvestDecode(v, geo, file) {
   $("harvest").innerHTML += receipt + "<br>";
   fieldLog.final = {
     done, wall_s: +wall, seeks, baseline, skipped_pct: saved,
-    beacon: { sealed_w: bankView.sealedW, sealed_s: bankView.sealedS, have: bankView.have },   // the bank's verdict for the run
+    beacon: { sealed_w: bankView.sealedW, sealed_s: bankView.sealedS, have: bankView.have, of: bankView.of },   // the bank's verdict for the run (a5aa: the identity bank's)
     grabs: source.live ? grabs : undefined, waits: source.live ? waits : undefined,
     live_capture: source.live && window.ocLiveStats ? window.ocLiveStats() : undefined,   // the camera grab loop's receipt
     visited_s: +visitedS.toFixed(1), windows: wrun,
@@ -12640,6 +12903,7 @@ async function camWindow(S, tA, tB, emitFps, onStep, cam) {
 }
 function synthSource(msg, loopS) {
   const p = currentProfile();
+  p.session32 = (Math.random() * 4294967296) >>> 0;   // stamped as the emit page stamps it: the envelope's session, and header B's (a5aa)
   // Suite-standard raster (the optical cases' scale) — the emit page's 1024
   // canvas would cost 5× per render for nothing a synthetic run measures.
   p.render = Object.assign({}, p.render, { size_px: 448, scale_px_per_unit: 70 });
@@ -13119,7 +13383,7 @@ function ocApplySettings(str) {
   if ($("m_qrp")) $("m_qrp").checked = kv.qrp === "1";
   // The array rig (phase 1): dring= may be a comma list (one code per tile).
   // The allow-list is profile.js's own registry — no drift.
-  const dringAllow = OC.profile.DRING_CHUNKED.concat(["f24"]);
+  const dringAllow = OC.profile.DRING_CODES.concat(["f24"]);
   const dringList = (kv.dring || "").split(",").filter(Boolean);
   const dringOk = dringList.length > 0 && dringList.every(c => dringAllow.indexOf(c) >= 0);
   window.ocDringVariants = dringOk && dringList.length > 1 ? dringList : null;
@@ -13130,6 +13394,8 @@ function ocApplySettings(str) {
   if (kv.qrp === "1") bits.push("persistent QR");
   if (window.ocDringVariants && window.ocDringVariants.length > 1)
     bits.push("D-ring VARIANTS per tile: " + window.ocDringVariants.join(" | ") + " (the array rig — shared geometry and clock)");
+  else if (dringOk && kv.dring === "a5aa")
+    bits.push("a5aa — NO BEACON: the identity rides the data rings (header B — the wire's CRC16 and the session, sealed when two windows agree); a42qx's plate; the inner band quiet (build 1)");
   else if (dringOk && kv.dring !== "f24")
     bits.push("D-ring " + (kv.dring[0] === "a" ? "A-INNER " : "") + "chunked " + (kv.dring[1] === "8" ? "M=8/F=2" : (kv.dring === "a44q" || kv.dring === "a44qx") ? "M=4/F=4" : "M=4/F=2") +
       (kv.dring === "a42q" ? " · CENTER REVISION quadrant3 + variant" :
@@ -13316,14 +13582,14 @@ window.ocIntakeReady = (async function () {
   const sum = a => a.reduce((s, x) => s + x, 0);
   const KNOBS = [
     { id: "amp", label: "beacon class Σ", path: "beacon.amplitudes", min: 0.02, max: 0.15, step: 0.005, dp: 3,
-      get: p => sum(p.beacon.amplitudes),
+      get: p => p.beacon ? sum(p.beacon.amplitudes) : NaN,   // NaN: no such field on this plate (a5aa) — the knob stands disabled
       set: (p, v) => { const s = sum(p.beacon.amplitudes); return p.beacon.amplitudes.map(a => +(a * v / s).toFixed(4)); } },
     { id: "floor", label: "floor (A inner)", path: "bands.0.lo.fixed", min: 0.85, max: 1.10, step: 0.01, dp: 2, get: p => p.bands[0].lo.fixed },
     { id: "quiet", label: "quiet_r", path: "plate.quiet_r", min: 0.60, max: 0.90, step: 0.01, dp: 2, get: p => p.plate.quiet_r },
     { id: "bg", label: "background", path: "render.background", min: 0.20, max: 0.95, step: 0.01, dp: 2, get: p => p.render.background },
     { id: "fill", label: "fill (+ plate shade)", path: "render.fill", min: 0.05, max: 0.70, step: 0.01, dp: 2, get: p => p.render.fill, also: "plate.shade" },
-    { id: "M", label: "beacon M", path: "beacon.rotation.M", options: [2, 4, 8], get: p => p.beacon.rotation.M },
-    { id: "F", label: "beacon F", path: "beacon.rotation.frames_per_symbol", options: [2, 4], get: p => p.beacon.rotation.frames_per_symbol }
+    { id: "M", label: "beacon M", path: "beacon.rotation.M", options: [2, 4, 8], get: p => p.beacon ? p.beacon.rotation.M : NaN },
+    { id: "F", label: "beacon F", path: "beacon.rotation.frames_per_symbol", options: [2, 4], get: p => p.beacon ? p.beacon.rotation.frames_per_symbol : NaN }
   ];
   const baseProfile = () => {
     const p = $("b_prof").value === "v3hr" ? OC.profile.profileV3("high-rate") : OC.profile.profileV3();
@@ -13362,7 +13628,10 @@ window.ocIntakeReady = (async function () {
     if (r.err) { status("overlay JSON: " + r.err, "bad"); return; }
     const ov = r.ov;
     KNOBS.forEach(k => {
-      const el = $("bk_" + k.id), bv = +k.get(base);
+      const el = $("bk_" + k.id), bv = +k.get(base), vs = $("bkv_" + k.id);
+      // a knob with no field on this plate (a5aa has no beacon) stands disabled and owns nothing
+      if (!isFinite(bv)) { el.disabled = true; delete ov[k.path]; if (k.also) delete ov[k.also]; if (vs) vs.textContent = "— (no beacon)"; return; }
+      el.disabled = false;
       let shown = bv;
       if (k.id === moved) {
         const v = +el.value;
@@ -13374,7 +13643,6 @@ window.ocIntakeReady = (async function () {
         if (isFinite(n)) { el.value = k.options ? String(n) : String(+n.toFixed(4)); shown = n; }   // the label says the overlay's value, not the slider's nearest step
       } else el.value = k.options ? String(bv) : String(+bv.toFixed(4));
       const own = (k.path in ov);
-      const vs = $("bkv_" + k.id);
       if (vs) vs.textContent = (k.options ? shown : (+shown).toFixed(k.dp === 3 ? 4 : k.dp)) + (own ? " (code: " + (k.options ? bv : bv.toFixed(k.dp)) + ")" : "");
     });
     $("b_overlay").value = Object.keys(ov).length ? JSON.stringify(ov, null, 1) : "{}";
@@ -13420,6 +13688,7 @@ window.ocIntakeReady = (async function () {
       "a42qx · 30 fps": { dring: "a42qx", prof: "v3", tiling: "1", quad: true, overlay: {}, surround: "#000000" },
       "a42qx · 20 fps (settle trial)": { dring: "a42qx", prof: "v3", tiling: "1", quad: true, overlay: { "frame_rate_hz": 20 }, surround: "#000000" },
       "a44qx · F4 beacon": { dring: "a44qx", prof: "v3", tiling: "1", quad: true, overlay: {}, surround: "#000000" },
+      "a5aa · 20 fps (no beacon)": { dring: "a5aa", prof: "v3", tiling: "1", quad: true, overlay: { "frame_rate_hz": 20 }, surround: "#000000" },
       "a42q · unkeyed": { dring: "a42q", prof: "v3", tiling: "1", quad: true, overlay: {}, surround: "#000000" }
     },
     camera: {
@@ -13912,7 +14181,7 @@ window.ocIntakeReady = (async function () {
     const peel = (pa && pa.best) ? (pa.best.p.ok === true ? "PEEL COMPLETE" : (pa.best.p.recovered || 0) + "/" + pa.best.p.K) : (pa && pa.list && pa.list.length ? pa.list.map(x => x.p.K ? (x.p.recovered || 0) + "/" + x.p.K : "no header").join(" ") : "no ledger");
     const line = "t" + B.trial + " w" + w.w + " [" + w.t0 + "–" + w.t1 + " s] wall " + w.wall_s + " s · " + (w.locked ? "LOCKED" : (w.error ? "no registration" : "no lock")) +
       (rings.length ? " · " + rings.join("  ") : "") + " · +" + (w.added || 0) + " droplets · peel " + peel +
-      (w.bank ? " · beacon " + (w.bank.sealed_w != null ? "SEALED w" + w.bank.sealed_w : "bank " + w.bank.have + "/5") : "");
+      (w.bank ? " · beacon " + (w.bank.sealed_w != null ? "SEALED w" + w.bank.sealed_w : "bank " + w.bank.have + "/" + (w.bank.of || 5)) : "");
     const el = $("b_live");
     el.textContent = (line + "\n" + el.textContent).split("\n").slice(0, 6).join("\n");
   };
@@ -13996,7 +14265,11 @@ window.ocIntakeReady = (async function () {
       sealed_w: fin.beacon ? fin.beacon.sealed_w : (sealWin ? sealWin.bank.sealed_w : null),
       sealed_s: fin.beacon && fin.beacon.sealed_s != null ? fin.beacon.sealed_s : (sealWin ? sealWin.wall_s : null),
       have: fin.beacon ? fin.beacon.have : (lastBank ? lastBank.bank.have : 0),
-      lock_windows: wins.filter(w => (w.rows || []).some(r => (r.annuli || []).some(a => a && a.beacon && (a.method === "stream" || a.method === "preamble")))).length
+      of: (fin.beacon && fin.beacon.of) || (lastBank && lastBank.bank.of) || 5,
+      // the windows that locked the beacon on their own; on a plate without a beacon (a5aa), the windows with a data ring locked
+      lock_windows: wins.filter(w => (w.rows || []).some(r => (r.annuli || []).some(a => a && a.beacon)
+        ? (r.annuli || []).some(a => a && a.beacon && (a.method === "stream" || a.method === "preamble"))
+        : (r.annuli || []).some(a => a && !a.beacon && a.lag != null))).length
     } : undefined;
     return {
       trial: B.trial, label: B.label, started: log ? log.started : new Date().toISOString(),
@@ -14039,7 +14312,7 @@ window.ocIntakeReady = (async function () {
       h += "<tr><td>" + r.trial + "</td><td title='" + String(r.overlay ? JSON.stringify(r.overlay) : "no overlay").replace(/'/g, "&#39;") + "'>" + (r.label || "") + (r.overlay ? " <span class='dim'>+overlay</span>" : "") + "</td><td>" + r.dring + "</td>" +
         "<td class='" + cls + "' title='" + String(r.error || "").replace(/'/g, "&#39;") + "'>" + r.exit + (r.capped ? " (cap)" : "") + (r.error ? " ✖ " + String(r.error).slice(0, 70) : "") + "</td><td>" + fmtS(r.t_lock_s) + "</td><td>" + fmtS(r.t_payload_s) + "</td>" +
         "<td>" + r.locked_windows + "/" + (r.windows || 0) + "</td><td>" + (r.recovered != null ? r.recovered + "/" + (r.K || "?") : "—") + "</td>" +
-        "<td>" + (r.beacon ? ((r.beacon.sealed_w != null ? "<span class='ok'>sealed w" + r.beacon.sealed_w + " · " + fmtS(r.beacon.sealed_s) + " s</span>" : "<span class='" + (r.beacon.have ? "warn" : "bad") + "'>" + (r.beacon.have || 0) + "/5</span>") +
+        "<td>" + (r.beacon ? ((r.beacon.sealed_w != null ? "<span class='ok'>sealed w" + r.beacon.sealed_w + " · " + fmtS(r.beacon.sealed_s) + " s</span>" : "<span class='" + (r.beacon.have ? "warn" : "bad") + "'>" + (r.beacon.have || 0) + "/" + (r.beacon.of || 5) + "</span>") +
           " <span class='dim'>lock " + r.beacon.lock_windows + "/" + (r.windows || 0) + "</span>") : "—") + "</td>" +
         keys.map(k => "<td>" + (r.snr_db && r.snr_db[k] != null ? r.snr_db[k] : "—") + "</td>").join("") +
         "<td>" + fmtS(r.skipped_s) + " s</td><td class='" + (r.plate && (r.plate.stalled || r.plate.short_frames > 0 || r.plate.skipped_pct > 5) ? "bad" : "") + "'>" +
@@ -14345,7 +14618,9 @@ window.ocIntakeReady = (async function () {
       try { await window.ocIntakeReady; } catch (e) {}
       if (!q.get("overlay")) {
         const base = baseProfile();
-        $("b_overlay").value = JSON.stringify({ "beacon.amplitudes": base.beacon.amplitudes.map(a => +(a * 0.9).toFixed(4)) }, null, 1);
+        // a plate without a beacon (a5aa) takes its legal move elsewhere: the background a shade down
+        $("b_overlay").value = JSON.stringify(base.beacon ? { "beacon.amplitudes": base.beacon.amplitudes.map(a => +(a * 0.9).toFixed(4)) }
+                                                          : { "render.background": +(base.render.background - 0.02).toFixed(2) }, null, 1);
         $("b_overlay").dispatchEvent(new Event("change"));
       }
       if (!q.get("trials")) $("b_n").value = "1";
@@ -14376,6 +14651,8 @@ window.ocIntakeReady = (async function () {
           { name: "the trial's log carries the bench record", ok: !!(row.overlay && row.plate_px) },
           { name: "the row carries the beacon's bank state (the seal's window, or the indices in hand)", ok: !!(row.beacon && (row.beacon.sealed_w != null || row.beacon.have != null)) }
         ];
+        // THE BEACON AS A CONSTRUCT (a5aa, 2026-12-30): the identity on the data rings seals from the headers within three windows
+        if (synthCode === "a5aa") asserts.push({ name: "the identity sealed from the headers (header B) by the third window", ok: !!(row.beacon && row.beacon.sealed_w != null && row.beacon.sealed_w <= 3), detail: JSON.stringify(row.beacon) });
         // THE SAMPLER ON THE GPU (stage 2): with ?gpuverify=1 the CPU sampler ran beside it on every look
         if (window.ocGpuVerify) asserts.push({ name: "the GPU sampler ran and agreed with the CPU sampler on every look (max |Δr| < 0.01 units, found differing on under 0.5 % of rays)",
           ok: !!(row.gpu && row.gpu.used && row.gpu.parity && row.gpu.parity.max_dr < 0.01 && row.gpu.parity.found_diff <= 0.005 * Math.max(1, row.gpu.parity.n)),

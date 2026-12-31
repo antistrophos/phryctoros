@@ -492,7 +492,7 @@
     // what this check exists to hold).
     var pl = p.plate;
     var beaconSum = 0;
-    for (var k2 = 0; k2 < p.beacon.amplitudes.length; k2++) beaconSum += p.beacon.amplitudes[k2];
+    if (p.beacon) for (var k2 = 0; k2 < p.beacon.amplitudes.length; k2++) beaconSum += p.beacon.amplitudes[k2];
     if (pl.corners.at + pl.corners.r_out + softU > halfSizeUnits)
       errors.push("corner bullseye " + pl.corners.r_out + " at ±" + pl.corners.at + " fails axis containment (needs " + (pl.corners.at + pl.corners.r_out).toFixed(3) + " vs half-size " + halfSizeUnits.toFixed(3) + ")");
     if (Math.hypot(pl.corners.at, pl.corners.at) - pl.corners.r_out < p.flat_circle_r + 0.03)
@@ -518,7 +518,7 @@
     if (ctr !== "bullseye" && ctr !== "quadrant3")
       errors.push("plate.center_style must be \"bullseye\" (frozen v3) or \"quadrant3\" (v4 clause 2′ trial)");
     if (ctr === "quadrant3") {
-      if (p.beacon.placement !== "a-inner")
+      if (p.beacon && p.beacon.placement !== "a-inner")   // a plate without a beacon (a5aa) needs no carrier justification
         errors.push("center_style quadrant3 requires beacon.placement \"a-inner\" — the breaker (retired by the target) was the beacon's carrier otherwise");
       if (!p.countdown || p.countdown.freeze_s !== 0)
         errors.push("center_style quadrant3 requires freeze_s 0 — no countdown face exists over the target (the matched-mean rule has nothing to govern)");
@@ -533,7 +533,7 @@
     // the breaker-gap checks see no excursion, and the donut-quiet floor
     // amends 0.15 → 0.125 (the v3.1 draft's own arithmetic: 1.05 − 0.025 −
     // 0.90). At the frozen default everything reads exactly as before.
-    var dringAt = p.beacon.placement === "a-inner";
+    var dringAt = !!(p.beacon && p.beacon.placement === "a-inner");
     var brExc = dringAt ? 0 : beaconSum;
     if (ctr !== "quadrant3") {
       // the breaker exists only under the bullseye center — quadrant3 retired
@@ -549,6 +549,7 @@
       errors.push("donut budget " + pl.quiet_r + " leaves under " + quietFloor + " quiet to the innermost band edge" +
                   (dringAt ? " (a-inner D-ring: 1.05 − excursion " + innermostLo.sum.toFixed(3) + ")" : ""));
 
+    if (p.beacon) {
     // Beacon: M ∈ {2,4}; amplitude bound keeps the ring's quiet gaps.
     // At a-inner the bound is the CONTROL CLASS itself: 0.025 is what the
     // pinch + donut budgets price (a full data edge breaks both).
@@ -559,6 +560,7 @@
     if (p.beacon.harmonics.length !== p.beacon.amplitudes.length ||
         p.beacon.harmonics.length !== p.beacon.phases_deg.length)
       errors.push("beacon harmonics/amplitudes/phases_deg length mismatch");
+    }
     // The class bound IS the geometry (2026-08-27, generalizing D-ring ruling 1b's
     // 0.025): at a-inner the sum may spend exactly what sits between the
     // band floor and the quiet reference, minus the 0.125 quiet floor. The
@@ -578,7 +580,7 @@
       errors.push("profile.family must be absent (v3, b[1]=3) or 4 (the v4 geometry dividend)");
     if (p.family === 4 && ctr !== "quadrant3")
       errors.push("family 4 requires center_style quadrant3 — the v4 plate is the three-section target plate (v4 clause 2′)");
-    if (dringAt && (p.bands[0].lo.fixed < 1.00 - 1e-9 || pl.quiet_r < 0.80 - 1e-9) && p.family !== 4)
+    if ((dringAt || !p.beacon) && (p.bands[0].lo.fixed < 1.00 - 1e-9 || pl.quiet_r < 0.80 - 1e-9) && p.family !== 4)
       errors.push("geometry past the a42g bridge (floor " + p.bands[0].lo.fixed + " / quiet_r " + pl.quiet_r +
                   ") requires the family-4 version signal (v4 clause 3)");
     else if (!dringAt && beaconSum > 0.045 + 1e-9)
@@ -592,7 +594,9 @@
     // band edges, M/F and framing are shared across the array — tiles
     // differ only in what the beacon contour spends); and each variant's
     // amplitude sum must fit the geometry-priced class on its own.
-    if (p.beacon_variants !== undefined) {
+    if (p.beacon_variants !== undefined && !p.beacon)
+      errors.push("beacon_variants need a beacon — a5aa carries none");
+    else if (p.beacon_variants !== undefined) {
       var bvv = p.beacon_variants, tilesNv = p.tiling || 1;
       if (!Array.isArray(bvv) || bvv.length < 2)
         errors.push("beacon_variants must be an array of ≥ 2 dring codes (a single code is just applyDring)");
@@ -639,6 +643,23 @@
       errors.push("tiling " + tn + " is not a contract density (1 / 2 / 6-up)");
     if (tn > 1 && (p.tile_pitch || 0) < p.flat_circle_r * 2 + 1.2 - 1e-9)
       errors.push("tile_pitch " + p.tile_pitch + " under " + (p.flat_circle_r * 2 + 1.2) + " — the 1.2-unit gutter is the plate's floor");
+
+    // THE BEACON AS A CONSTRUCT (a5aa, 2026-12-30): a v3 plate without a
+    // beacon carries its identity on the data rings and names its clock ring.
+    var hB = !!(p.carriage && p.carriage.header_b);
+    if (!p.beacon && !hB)
+      errors.push("a plate without a beacon must carry its identity on the data rings (carriage.header_b) — a5aa");
+    if (hB && p.beacon)
+      errors.push("carriage.header_b carries the identity on the data rings — a beacon beside it is refused (a5aa has none; a42qx has no header B)");
+    if (hB && ((p.carriage.droplet_bits || 48) - 8) / 8 < 2)
+      errors.push("carriage.header_b needs two data bytes a droplet (droplet_bits ≥ 24)");
+    if (!p.beacon) {
+      var crg = p.clock_ring, cfb = p.clock_fallback;
+      var namesRing = function (ix) { return p.annuli.some(function (a) { return a.index === ix; }); };
+      if (crg === undefined) errors.push("a plate without a beacon names its clock ring: clock_ring = an annulus index, or \"union\" with clock_fallback");
+      else if (crg === "union") { if (!namesRing(cfb)) errors.push("clock_ring \"union\" needs clock_fallback naming an annulus"); }
+      else if (!namesRing(crg)) errors.push("clock_ring " + crg + " names no annulus");
+    }
 
     // Countdown: freeze ≥ 1 s is the optical-intrinsic floor (AF/AE settle
     // + motion-onset anchor); the envelope is the only movable function.
@@ -698,9 +719,24 @@
   // Every chunked D-ring code applyDring recognizes (f24 is the default/else).
   // The validator's variant checks read this so a future code auto-qualifies.
   var DRING_CHUNKED = ["a42", "a82", "a42q", "a44q", "a42k", "a42qx", "a44qx"];
+  // Every code applyDring recognizes, the beaconless a5aa included (the receive page's allow-list reads this).
+  var DRING_CODES = DRING_CHUNKED.concat(["a5aa"]);
 
+  // The frozen v3 beacon block (profileV3's), restored when a code is applied
+  // to a profile a5aa left without one — toggling codes on a live profile
+  // must never strand it beaconless under a code that expects one.
+  var DEFAULT_BEACON = {
+    rotation: { nominal_hz: 0.75, rate_tier_fps: 30, constellation: "beacon-cpm", M: 2, gray: false, frames_per_symbol: 4, seed: 505 },
+    harmonics: [1, 2, 3], amplitudes: [0.010, 0.008, 0.007], phases_deg: [0, 45, 90]
+  };
   function applyDring(p, code) {
-    if (!p || !p.beacon) return p;
+    if (!p) return p;
+    if (!p.beacon) {
+      if (!p.bands || !p.plate) return p;   // v2: no beacon, no codes
+      p.beacon = JSON.parse(JSON.stringify(DEFAULT_BEACON));
+    }
+    if (p.carriage) delete p.carriage.header_b;   // the stale-trap rule holds for a5aa's marks too
+    delete p.clock_ring; delete p.clock_fallback;
     p.beacon.harmonics = [1, 2, 3];
     p.beacon.amplitudes = [0.010, 0.008, 0.007];
     p.beacon.phases_deg = [0, 45, 90];
@@ -712,6 +748,30 @@
     if (p.plate) { p.plate.quiet_r = 0.90; p.plate.center_style = "bullseye"; if (p.plate.corners) delete p.plate.corners.key; }
     delete p.family;
     delete p.beacon_variants;   // the stale-trap rule: no prior variant map rides a toggle
+    if (code === "a5aa") {
+      // THE BEACON AS A CONSTRUCT (ruled 2026-12-30): a42qx's plate — the
+      // bridge geometry (floor 1.00, quiet 0.80), the three-section centre,
+      // the keyed upper-left mark — and NO beacon. The identity rides the
+      // data rings as header B (fountain.js: the wire's CRC16 and the
+      // emission's 16-bit session, four slots after every header A) and
+      // seals when two windows agree (harvest.js, the identity bank); the
+      // frame clock walks a data ring — a0, the base ring (the inverted
+      // ladder puts dqpsk M=4 innermost, at band A's outer edge), whose
+      // paced M=4/F=2 at 1.5 Hz keeps its phase levels 0.31 rad clear of a
+      // duplicate at 20–30 fps (the other three rings' finer constellations
+      // put a level within 0.05 rad of zero, and at 24 fps on it). Build 1:
+      // the inner band is QUIET; build 2 puts the fifth data ring there;
+      // build 3 walks the union. The name carries no M/F digits — a42's
+      // named the beacon's.
+      p.bands[0].lo.fixed = 1.00;
+      p.plate.quiet_r = 0.80;
+      p.plate.center_style = "quadrant3";
+      if (p.plate.corners) p.plate.corners.key = "TL";
+      delete p.beacon;
+      p.carriage.header_b = true;
+      p.clock_ring = 0;
+      return p;
+    }
     if (DRING_CHUNKED.indexOf(code) >= 0) {
       p.beacon.framing = "chunked";
       p.beacon.rotation.M = code === "a82" ? 8 : 4;
@@ -816,7 +876,7 @@
     return q.beacon;
   }
 
-  var API = { defaultProfile: defaultProfile, profileV3: profileV3, isV3: isV3, bandBoundary: bandBoundary, validate: validate, sumAmp: sumAmp, sampleWindow: sampleWindow, deepMerge: deepMerge, applyOverlay: applyOverlay, applyDring: applyDring, applyDringVariants: applyDringVariants, beaconVariantFor: beaconVariantFor, DRING_CHUNKED: DRING_CHUNKED };
+  var API = { defaultProfile: defaultProfile, profileV3: profileV3, isV3: isV3, bandBoundary: bandBoundary, validate: validate, sumAmp: sumAmp, sampleWindow: sampleWindow, deepMerge: deepMerge, applyOverlay: applyOverlay, applyDring: applyDring, applyDringVariants: applyDringVariants, beaconVariantFor: beaconVariantFor, DRING_CHUNKED: DRING_CHUNKED, DRING_CODES: DRING_CODES };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   global.OC = global.OC || {}; global.OC.profile = API;
 })(typeof window !== "undefined" ? window : globalThis);

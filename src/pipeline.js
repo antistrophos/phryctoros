@@ -274,7 +274,7 @@
     // byte framing downstream is beacon-specific. layer −1 = out of every
     // layer lookup; excluded from the payload pool.
     var channels = profile.annuli;
-    if (opts.beacon && profile.plate) channels = channels.concat([dep("plate").beaconAnnulus(profile)]);
+    if (opts.beacon && profile.plate && profile.beacon) channels = channels.concat([dep("plate").beaconAnnulus(profile)]);   // a5aa carries none
 
     // Multi-tile identity: exactly one tile carries the breaker pair —
     // find it, then read every other tile's grid offset in the designated
@@ -362,7 +362,7 @@
       // it is known before any ring is read. Geometry and rotation stay the
       // shared profile's; an unplaced tile (-1) reads with the base code.
       var chans = channels;
-      if (profile.beacon_variants && opts.beacon && profile.plate) {
+      if (profile.beacon_variants && opts.beacon && profile.plate && profile.beacon) {
         var tvE = tileOf ? tileOf[emIdx] : -1;
         var bvE = dep("profile").beaconVariantFor(profile, tvE);
         chans = profile.annuli.concat([dep("plate").beaconAnnulus(profile, bvE)]);
@@ -530,8 +530,8 @@
         // frames, a slipped look, a wandering centre) instead of inferred.
         // Beacon rows only, unless opts.diag === "all". Nothing here
         // changes a decode; the pre-repair spectra are what is recorded.
-        var diagRow = null;
-        if (opts.diag && (a.beacon || opts.diag === "all")) {
+        var diagRow = null, clockRow = fc.clock ? fc.clock.annulus === a : !!a.beacon;   // the clock ring's row carries the look record (the beacon's, or a5aa's clock ring)
+        if (opts.diag && (a.beacon || clockRow || opts.diag === "all")) {
           var gD = dep("geom");
           diagRow = { frames: [], pick: [], looks: [], centres: [], t: [], clock: fc.clock ? fc.clock.brief : { identity: fc.why } };
           for (var di = 0; di < fgroups.length; di++) {
@@ -559,7 +559,7 @@
           // anchor-blend); every valid look its harmonics and d, the walk's own
           // step from the anchor it was judged against — so the walk can be
           // replayed offline, look for look, against what the camera delivered.
-          if (a.beacon && fc.clock && fc.clock.looks) {
+          if ((a.beacon || clockRow) && fc.clock && fc.clock.looks) {
             diagRow.all = fc.clock.looks.map(function (l) {
               var o = { gi: l.gi, ci: l.ci, t: typeof l.t === "number" ? Math.round(l.t * 10000) / 10000 : null };
               if (!l.valid) { o.v = 0; return o; }
@@ -965,7 +965,7 @@
         }
       }
       // Payload mode: pool every ring's verified droplets into one peel.
-      var payload;
+      var payload, identity;
       if (opts.payload) {
         // beacon rides last in channels — profile.annuli[ri] stays aligned
         // for the data rows; the beacon banks no droplets and joins no peel.
@@ -978,6 +978,7 @@
           // extra channel from aliasing into a data ring by position
           return (r.beacon || !profile.annuli[ri]) ? null : { seed: FNp.tileSeed(profile.annuli[ri].rotation.seed, emTile >= 0 ? emTile : 0), droplets: r._droplets || [] };
         }).filter(function (x) { return x; });
+        identity = FNp.identityOf(rings, profile) || undefined;   // a5aa: the window's header sightings per kind (the lease's identity bank reads them)
         annuli.forEach(function (r) { delete r._droplets; });
         if (ringsByEmitter) ringsByEmitter[emIdx] = emTile >= 0 ? rings : null;
         payload = FNp.assemble(rings, profile);
@@ -1000,6 +1001,7 @@
                tileHinted: tileHinted && tileHinted[emIdx] ? true : undefined,
                frameClock: fc.clock ? fc.clock.brief : { identity: fc.why },   // the camera's looks → displayed frames (frameClock), or why the clock stood aside
                triage: tri ? tri.brief : undefined,   // the look triage's receipt (2026-12-30): shadow — beat, labels, picks against the clock; steer — the plan, the gate, the beat to carry
+               identity: identity,   // a5aa: this window's header-B identity sightings (the K, pcrc and session16 majorities with their counts)
                annuli: annuli, payload: payload };
     });
 
@@ -1126,7 +1128,16 @@
     if (!timed) return identity("no timestamps");
     var ca = null;
     for (var ai = 0; ai < chans.length; ai++) if (chans[ai].beacon) { ca = chans[ai]; break; }
-    if (!ca) return identity("no beacon channel");
+    // A plate without a beacon (a5aa) names its clock ring: clock_ring an
+    // annulus index, or "union" with clock_fallback the ring that stands in
+    // until the union walk exists. The walk's levels come from the ring's
+    // own omega, M and F; a0, the base ring (paced M=4/F=2 at 1.5 Hz), keeps
+    // them 0.31 rad clear of a duplicate at 20–30 fps, which the finer rings do not.
+    if (!ca && profile.clock_ring !== undefined) {
+      var wantRing = profile.clock_ring === "union" ? profile.clock_fallback : profile.clock_ring;
+      for (var ac = 0; ac < chans.length; ac++) if (!chans[ac].beacon && chans[ac].index === wantRing) { ca = chans[ac]; break; }
+    }
+    if (!ca) return identity(profile.beacon ? "no beacon channel" : "no clock ring");
     // every look's spectrum on the clock ring, in camera order (the ring's
     // own pick reuses these: the cache)
     var ks = ca.boundary.harmonics, kmax = Math.max.apply(null, ks) + 4, sampOpts = sampOptsFor(ca);
@@ -1151,7 +1162,7 @@
         looks.push(lk);
       }
     }
-    if (looks.length - nInvalid < looks.length * 0.6) return identity("beacon unreadable");
+    if (looks.length - nInvalid < looks.length * 0.6) return identity(ca.beacon ? "beacon unreadable" : "clock ring unreadable");
     var walk = clockWalk(looks, ca, profile);
     var fg = walk.frames.map(function (fr) {
       return { f: fr.f, looks: fr.looks.map(function (l) { return { gi: l.gi, ci: l.ci }; }),
