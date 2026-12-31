@@ -101,6 +101,7 @@ rate variants (20 and 30 fps) were removed on 2026-08-21 (the prune).
 - [The header slots staggered in time (2026-12-31)](#the-header-slots-staggered-in-time-2026-12-31)
 - [The kinds alternate in time (2026-12-31)](#the-kinds-alternate-in-time-2026-12-31)
 - [The clock's pick (2026-12-31)](#the-clocks-pick-2026-12-31)
+- [The rendered emission (2026-12-31)](#the-rendered-emission-2026-12-31)
 
 [Open questions](#open-questions) · [Paths not taken](#paths-not-taken)
 
@@ -1067,6 +1068,36 @@ differ from the walked ring's. The validator refuses a clocking ring whose phase
 levels sit within 0.2 rad of a duplicate frame at the profile's rate. The shadow
 count is the merge's value measured in advance: if it stays near zero on the
 bench, the merge is moot. Landed: `2610563`.
+
+### The rendered emission (2026-12-31)
+
+**The plate may play its loop as a video instead of rendering it live, and the
+bench arms either emission.** The live plate renders each frame as it is due
+under the lattice pacer, and its stalls — holds of nine refreshes and more, the
+lag behind the wall clock — had been the receiver's clock gaps since the
+knife-edge; steer mode cut them to a third, not to none. The emitter already
+rendered the whole loop into a WebM for export, through the analytic renderer
+and the project's own muxer, and the August export had decoded without a
+camera. On the practitioner's ask ("renders the video then plays that video
+instead of trying to render it live", with the bench able to start a run with
+either emission), the plate window now renders the loop once and plays it in
+the canvas's place, looped, so that the browser's media pipeline presents the
+frames on its own clock, with nothing for a stalled main thread to hold, and
+reports what it presented and dropped in the pacer's fields; the render is
+kept in the browser under a key of everything the frames depend on, so a
+setting renders once; the bench's plate presets carry the emission type and a
+ticket check confirms it. The frames come from the live canvas renderer, the
+pixels the camera has always filmed, encoded as VP8: on the bench machine the
+export's analytic renderer costs 79 ms a frame against 3 for the canvas, and
+VP8 encodes the plate's content in 15 ms a frame against VP9's 26, both far
+under the 16 Mbit/s cap, so a 180 s loop renders in about a minute at 20 fps
+where the first form took several; the export keeps the analytic renderer and
+VP9. Evidence: at 30 fps the video emission removed the pacer's share of that
+rate's hit — the clock's dropped looks from 9 % to 3 % of looks, gaps from 31
+to 10 a window, the decode per window from 15 s to 7, the payload from 82 s to
+27 — and left the display's settling share exactly where it was, every ring
+still 11 dB under 20 fps, which is the look triage's pick to fix. Landed:
+`60a109b`; the canvas renderer, VP8 and the receipt's frame counting, `0a5d22b`.
 
 ## Open questions
 
