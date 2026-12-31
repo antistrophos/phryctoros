@@ -284,6 +284,51 @@
    }
   },
   {
+   "id": "a5aa-30fps-a6700",
+   "title": "a5aa at 30 fps with every change since December: does the display's settling still cost what it cost, now that the triage picks the settled look?",
+   "why": "Emission at 20 fps was adopted on 2026-12-28 because on this 60 Hz panel a 30 fps frame holds two refreshes and the camera's first look of every frame was a blend, 0.62 of the way settled, which the receiver of that day kept as often as not; at 20 fps a frame holds three refreshes and the second and third looks are settled. Since then the receiver picks its looks: the look triage samples the look nearest the frame's centre under the carried beat and leaves the one at the change for the fallback, the clock walk drops a pulled look as a straddler, the lattice pacer holds the display's grid across stalls, and the identity rides the data rings. At 30 fps the eight-slot header cycle is 6.4 s, inside the 8-s window, so the identity should seal at window 1 in most trials (at 20 fps the 9.6-s cycle outran the window: 31 % at window 1 on the pick run); the rings carry half again as many symbols a second, so the lock and the payload may come sooner than 9.9 and 11.6 s; the clock's phase levels on a0 and a4 stay 0.31 rad clear of a duplicate at 30 fps; and the inner pair's advance per frame is smaller. The question is the settling: whether the picks are the settled looks. What to read in each row: the clock's receipt — dropped (about one look a frame is the blend, dropped as pulled, and no worse), gaps, frames against looks; the triage's steer block — the sampled share, the fallbacks, the gate's agreement; the beat's lock; droplets a window against the 20 fps run's; the identity's seal window (want window 1 in most trials); t_lock and t_payload against 9.9 and 11.6 s; the a0 and a4 dB columns against 44 and 42; clock_pick as on the pick ticket. The plate at 850 px in Chrome with its HUD reading hold 2 and pace lattice, the body at 1/250 manual, the window in front. Twelve trials; until Stop is welcome. If the first few trials show the blends back in the kept looks — droplets a window well under the 20 fps run's, frames founded on pulled looks — stop, and the receipts are read before the rest run.",
+   "twin": false,
+   "count": 12,
+   "bench": true,
+   "match": {},
+   "shot": {
+    "plate": {
+     "dring": "a5aa",
+     "prof": "v3",
+     "tiling": "1",
+     "quad": true,
+     "overlay": {},
+     "surround": "#000000"
+    },
+    "camera": {
+     "dev": "ILCE-6700",
+     "res": "1920x1080",
+     "capfps": 60,
+     "body": "M mode · 1/250 s · AF off · AE locked (set on the body)"
+    },
+    "capture": {
+     "diag": true,
+     "gpuverify": false,
+     "triage": "steer",
+     "cap": 240,
+     "trials": 0,
+     "loop": 180
+    }
+   },
+   "checklist": [
+    "Both pages hard-refreshed (Ctrl+F5) since this ticket's receiver build of 2026-12-31 — the page checks below show both build dates; the plate's D-ring select reads a5aa, the bench's plate preset reads a5aa · 30 fps (no beacon) and the overlay box reads {}; the settings intake's summary reads 'a5aa — NO BEACON' at 30 fps",
+    "The plate in Chrome as in the pick run: Open plate window at 850 px, surround black, dragged clear of the camera's view, clicked once; its HUD reads hold 2 (two refreshes a frame on the 60 Hz panel) and pace lattice; five rings turn",
+    "Body: M mode, shutter 1/250 s, AF off, AE locked; the aperture as the pick run's, unchanged for the whole run; ISO as it meters",
+    "Camera on the tripod, the plate centred; the sight shows the fiducial at 125–159 px, grade A",
+    "Capture: diag on, the parity oracle off, triage steer; twelve trials or until Stop — and Stop early if the first trials show the blends back in the kept looks",
+    "Nothing else on the GPU during the run, and this window in front; a disturbance you caused goes in the chat with its trial number"
+   ],
+   "needs_page_after": {
+    "receiver": "2026-12-31T21:59:00Z",
+    "plate": "2026-12-31T10:51:00Z"
+   }
+  },
+  {
    "id": "plate-in-edge-20fps-a6700",
    "status": "closed",
    "closed": "2026-12-31 \u00b7 answered without rows of its own: the 11 Edge trials of 2026-12-30 posted under the knife-edge ticket's id; the long holds, the lag and the phase resets vanished, so the choke was the browser's GPU process (decisions: the beat in runs, and the lattice pacer)",
