@@ -55,8 +55,10 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
   CRC16) or a data chunk (an index and four envelope bytes), each with its own
   CRC8. *(architecture: chunked framing)*
 - **clock ring** — on a plate without a beacon, the data ring the frame clock
-  walks, named by the profile (`clock_ring`): a0, the base ring, on a5aa.
-  *(architecture: header B; `src/pipeline.js`, `frameClock`)*
+  walks in a window. a5aa names two clocking rings, a0 and a4; the clock picks
+  one per window from the previous window's lock and signal (a0 by default)
+  and walks the other in shadow. *(architecture: header B; `src/pipeline.js`,
+  `frameClock`; decisions: the clock's pick)*
 - **constellation** — the registration points a pose is solved from: the four
   corner marks and the centre target. In a ring's description, the symbol
   alphabet. *(`src/register.js`, `src/saddle.js`)*

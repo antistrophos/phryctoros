@@ -100,6 +100,7 @@ rate variants (20 and 30 fps) were removed on 2026-08-21 (the prune).
 - [Two distinct reads seal a component (2026-12-31)](#two-distinct-reads-seal-a-component-2026-12-31)
 - [The header slots staggered in time (2026-12-31)](#the-header-slots-staggered-in-time-2026-12-31)
 - [The kinds alternate in time (2026-12-31)](#the-kinds-alternate-in-time-2026-12-31)
+- [The clock's pick (2026-12-31)](#the-clocks-pick-2026-12-31)
 
 [Open questions](#open-questions) · [Paths not taken](#paths-not-taken)
 
@@ -1043,6 +1044,30 @@ under the old. The ceiling is the window: 8 s cannot hold a 9.6 s cycle, so a
 first-window seal needs four consecutive B slots inside it. Landed:
 `cab8805`.
 
+### The clock's pick (2026-12-31)
+
+**The frame clock walks one of the plate's clocking rings per window, chosen
+from the previous window's verdicts, and walks the other in shadow.** The
+beacon ruling had the clock read the union of the rings' changes with one ring
+as the fallback. Built as a merge, the union would walk both clocking rings on
+every look and arbitrate their boundaries; but a0 and a4 share the parameters
+that set the walk's phase levels, so they read the same transitions against the
+same thresholds, and the walk's errors are blends at refresh boundaries, which
+both rings see alike. A merge would add a second reading's noise where noise is
+not the limit, over the receiver's most-tuned code, for no measured failure:
+window-1 clock gaps appeared in 4 trials of 47 on the bench, all from missing
+camera looks. Ruled instead: the profile names its clocking rings (`clock_union`,
+a0 and a4) and the fallback (a0); each window's clock ring is chosen before the
+walk from the previous window's lock and signal on those rings, a0 unless it
+failed to lock or read 3 dB weaker than a4, and a0 for the first window; a
+picked ring found unreadable within the window gives way to a readable union
+ring there and then; and the other ring is walked in shadow on the same looks,
+steering nothing, with the receipt counting the look pairs where its boundaries
+differ from the walked ring's. The validator refuses a clocking ring whose phase
+levels sit within 0.2 rad of a duplicate frame at the profile's rate. The shadow
+count is the merge's value measured in advance: if it stays near zero on the
+bench, the merge is moot. Landed: `2610563`.
+
 ## Open questions
 
 - The analysis width, since 2026-12-25: 640 pixels today. 960 or 1280 would
@@ -1052,8 +1077,8 @@ first-window seal needs four consecutive B slots inside it. Landed:
   window's bounds (8 s by default) as fields of the capture preset.
 - A shorter beacon envelope, so that it fits one window at 20 fps, for the
   beacon plates; the a5aa family carries no envelope.
-- The frame clock over both of a5aa's clocking rings, a0 and a4, ruled as the
-  union with one ring as the fallback: a0 walks the clock, and the merge is not built. The two clocking rings share the walk's phase levels (four steps, two frames a symbol, 1.5 Hz), so a merge adds a second reading of the same transitions and no information about frame boundaries, at the cost of sampling two rings per look in steer mode; a per-window choice between the two, the fallback made live, is the proposal before the practitioner (2026-12-31).
+- The merge of a5aa's two clocking rings into one walk, if the shadow count
+  of the clock's pick (2026-12-31) ever shows it earning its cost.
 - The plate self-describing its family, so that a receiver can tell what to
   decode by looking at it: the keyed corner names an orientation; nothing yet
   names the family.

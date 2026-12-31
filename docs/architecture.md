@@ -209,9 +209,15 @@ three-section centre, the quiet radius 0.80) with the beacon removed and its
 band carrying **a4**, a fifth data ring in the base ring's rotation class:
 four phase steps, two frames a symbol, 1.5 Hz nominal, its own seed, at the
 amplitude class the band's geometry already priced for the beacon. A plate
-without a beacon names the ring the frame clock walks (`clock_ring`): a0, the
-base ring, whose phase levels sit 0.31 rad clear of a duplicate at 20 to 30
-fps where the finer rings' sit within 0.05 rad. No descriptors travel: the
+without a beacon names its clocking rings (`clock_ring: "union"`, `clock_union`,
+`clock_fallback`): a0 and a4, whose phase levels sit 0.31 rad clear of a
+duplicate at 20 to 30 fps where the finer rings' sit within 0.05 rad. The frame
+clock walks one of them per window, chosen before the walk from the previous
+window's lock and signal on both (a0 unless it failed to lock or read 3 dB
+weaker; a0 for the first window; a picked ring unreadable within the window
+gives way to a readable one), and walks the other in shadow on the same looks,
+steering nothing, so the receipt counts the look pairs where a merge of the two
+walks would have had to arbitrate. No descriptors travel: the
 operator's declaration of the plate (`dring=a5aa` in the settings string) is
 the configuration, as the validator checks it. a42qx stays the comparison
 baseline, and everything that decodes it is unchanged.
