@@ -40,6 +40,18 @@ laptop screen.
   had been ruled out the day before. At 20 fps, three refreshes a frame, the
   first look still blends (settled fraction 0.53) and the second and third
   are settled (0.96).
+- **The 30 fps hit, split** (2026-12-31). The a5aa plate at 30 fps, live (14
+  trials): every ring 11 dB under its 20 fps figure (31.9, 29.2, 28.4, 28.8
+  and 29.2 dB), the lock at 29 s and the payload at 82 s on median, the
+  decode taking 15 s for each 8 s window so that the windows fell 15 s apart
+  with the media between them never decoded. As a rendered video at 30 fps
+  (16 trials): the rings unchanged, the lock at 23 s, the payload at 41 s.
+  The pacer's share of the hit is gone — the clock's dropped looks from 9 % to
+  3 % of looks, the gaps from 31 a window to 10 — and the settling's share is
+  exactly where it was: the two refreshes of a 30 fps frame leave the camera's
+  first look half-settled, and the look triage's pick takes it half the time.
+  The decode at 30 fps still runs at 1.9 s per second of media against 0.21 at
+  20 fps, for 1.5 times the sampled looks; the stage is not yet named.
 
 ## The camera
 
@@ -259,6 +271,16 @@ the plate at 850 px and 20 fps in Chrome, steer mode, a 28-character payload.
 - **Five rings' signal** (the same 47 trials): 43.0, 41.3, 40.6, 41.5 and
   41.9 dB on median for a0 to a4; the fifth ring, innermost, reads above the
   three fine rings and 1.1 dB under the base ring.
+- **The kinds alternating in time, and the clock's pick** (2026-12-31, 55
+  trials): the identity sealed at window 1 in 31 % of trials and by window 2
+  in 71 %, none unsealed, the payload at 11.6 s on median; the frame clock
+  walked the base ring in all 182 windows, and the fifth ring, walked in
+  shadow beside it, disagreed on 0.15 % of 32,044 look pairs.
+- **The plate as a rendered video at 20 fps** (62 trials): the payload at
+  11.1 s on median against 11.6 s live; sealed at window 1 in 34 % of trials
+  and by window 2 in 79 %; the plate presented every frame, none dropped and
+  no stall; the rings at 42.3, 40.5, 39.2, 40.1 and 41.5 dB, about 1.5 dB
+  under the live run's, which is the evening's light or VP8's edges.
 
 ## The payload and the peel
 
@@ -331,6 +353,30 @@ the plate at 850 px and 20 fps in Chrome, steer mode, a 28-character payload.
   droplets from the coarsest constellation to the finest, which is not the
   shape of additive noise.
 
+- **A message-sized payload on the bench** (2026-12-31, 24 trials): a
+  204-character text (K = 105 once framed) as the rendered a5aa plate at
+  20 fps, loop 300 s. Every trial complete, the text byte for byte; the
+  payload at 90 s on median (68 to 125), 37 windows a trial; the peel closed
+  on 1.42 K unique droplets on median (1.14 to 2.01), so one nominal
+  carousel's payload share (1.5 K + 9 droplets) would have sufficed in 17
+  trials of 24, and a one-ring receiver's loop must be sized for about 2 K
+  droplets rather than 2 K + 12 slots. The rate was set elsewhere: the bank
+  held half the droplets the plate emitted. Every window carried clock gaps,
+  a displayed frame the camera never caught, and the yield tracked them
+  exactly: 0.86 droplets per ring per emitted slot in a window without gaps,
+  0.38 with four, the same relation in the 20 fps runs of the test message
+  (gaps there one to three a window; four here). The gap's shape: in 85 % of
+  them the frame before was on screen for two slots and the frame after for
+  one — the plate's compositor holding a frame and skipping the next — about
+  once every two seconds once the receiver's decode ran continuously, and
+  never in a trial's first ten seconds; the plate's counters showed every
+  frame presented at 20.00 fps, so the video file was whole. The receiver had
+  been decoding each second of media four times over (the sliding live
+  windows) on the machine compositing the plate; the live plate had shown
+  the same hold-and-skip at 3.9 % of frames. The stepping window and the
+  tolerant demodulator of the same day ([decisions.md](decisions.md)) answer
+  it; their first run is queued.
+
 ## Costs
 
 - **Decode and render on the CPU, August 2026**: an incremental-transform
@@ -360,3 +406,8 @@ the plate at 850 px and 20 fps in Chrome, steer mode, a 28-character payload.
   tolerance of 1e-6 on the slope, the 8-bit twin agrees to one radial step
   (0.005 units) on 8 rays in 600 thousand, with no ray found by one sampler
   and missed by the other.
+- **The rendered emission's cost** (2026-12-31): the analytic renderer 79 ms
+  a frame on the bench machine's main thread (52 effective across three
+  workers), the live canvas renderer 3 ms; VP9 encoding 26 ms a frame, VP8
+  15, both far under the 16 Mbit/s cap; 600 frames in 10.3 s through the
+  canvas and VP8, so a 180 s loop renders in about a minute at 20 fps.

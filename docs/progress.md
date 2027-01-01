@@ -38,6 +38,9 @@ carries the detail; [decisions.md](decisions.md) says why, and
 | 2026-12-30 | **The look triage steers.** One look per displayed frame sampled first; the rest only where the display's beat is unsure. | Shadow mode measured it first. In steer mode 34 to 36% of looks sampled, the GPU job a third to a half, time to payload about 12 s against 25, the plate's stalls a third as often (`355a5ed`, `153b9d5`, `9265b21`, `fef839a`, `9f69ebe`). |
 | 2026-12-30 | **The lattice pacer.** The emitter keeps the display's grid across a stall instead of the frame count. | The carried beat's agreement with the clock from 58–84% to 93–97%; phase resets from six a trial to none to three; the panel at 60.06 Hz in camera time (`9265b21`). |
 | 2026-12-30 to 31 | **The identity rides the data rings.** The a5aa family: no beacon, a second header kind on every ring, a fifth data ring in the beacon's band. | Sealed at window 3 on median where the envelope took 14, then window 2 after the lease fixes; 47 of 47 trials complete on the staggered layout, the payload at 12.3 s (`4041d97`, `dcc144e`, `919c83a`, `6a592ab`, `9a15e09`, `cab8805`). |
+| 2026-12-31 | **The clock's pick.** One clocking ring per window, chosen from the last window's lock; the fifth ring walked in shadow beside it. | The base ring in all 182 windows of 55 trials, the shadow ring disagreeing on 0.15 % of pairs; the payload at 11.6 s (`2610563`). |
+| 2026-12-31 | **The rendered emission.** The plate plays its loop as a video; the bench arms either emission. | At 20 fps 62 of 63 trials, the payload at 11.1 s, no frame dropped; at 30 fps the pacer's share of that rate's hit removed, 82 s to 41 s (`60a109b`, `0a5d22b`). |
+| 2026-12-31 | **A message-sized payload**, and the hold-and-skip found. 204 characters in 90 s; half the emitted droplets lost to frames the plate's compositor skipped under the receiver's own load. | 24 of 25 trials, the peel at 1.42 K; the live window steps and one missing frame is no longer an erasure, built the same night (`759fe18`). |
 
 ## The payload clock
 
@@ -61,6 +64,10 @@ cap. Before the phase ledger the payload took about 90 s.
 | 2026-12-30 | a5aa at 20 fps | the identity on the data rings; the fifth ring | 9.4 s | 12.7 s | 99 of 99 |
 | 2026-12-31 | a5aa at 20 fps | the lease fixes | 10.2 s | 15.9 s | 87 of 87 |
 | 2026-12-31 | a5aa at 20 fps | the header slots staggered in time | 10.1 s | 12.3 s | 47 of 47 |
+| 2026-12-31 | a5aa at 20 fps | the kinds alternate in time; the clock's pick | 9.9 s | 11.6 s | 55 of 55 |
+| 2026-12-31 | a5aa at 30 fps | the frame rate, on the live plate | 29.2 s | 82.0 s | 14 of 15 |
+| 2026-12-31 | a5aa at 30 fps, rendered video | the rendered emission | 23.2 s | 40.8 s | 16 of 16 |
+| 2026-12-31 | a5aa at 20 fps, rendered video | the rendered emission | 9.8 s | 11.1 s | 62 of 63 |
 
 The 20 fps run's sixteen incomplete trials were not the display's: four fell
 among the first six, run before the plate window's pinch zoom was cleared;
@@ -87,6 +94,14 @@ assignment of frames and the display's settling. The
 125-byte August message, decoded from a phone clip, came to 50 bit/s of air
 time, because a larger payload amortises the lock.
 
+The first message-sized payload on the bench (2026-12-31): 204 characters,
+K = 105, the rendered a5aa plate at 20 fps, 90 s on median over 24 trials —
+2.3 characters a second, 18 bit/s of message — with the bank holding half the
+droplets the plate emitted, because the plate's compositor skipped a frame
+every two seconds under the receiver's own load ([findings.md](findings.md)).
+The peel itself closed on 1.42 K droplets. At the yield of a window without
+gaps the same payload closes in about 50 s.
+
 ## Reliability
 
 | when | the beacon's envelope | wrong droplets banked | registration spread |
@@ -101,6 +116,7 @@ time, because a larger payload amortises the lock.
 | 2026-12-29 | 30 of 31 at 20 fps; 27 of 27 with the GPU grab; 47 of 49 on the GPU sampler, late | | |
 | 2026-12-30 | 11 of 25 in steer mode, at window 14 on median | | |
 | 2026-12-30 to 31 | a5aa's identity in the envelope's place: 96 of 99 at window 3 on median; 83 of 87 at window 2 after the lease fixes; 47 of 47 at window 2 on the staggered slots | | |
+| 2026-12-31 | 55 of 55 at window 2 on median with the kinds alternating in time; 62 of 62 complete on the rendered plate at 20 fps; 24 of 24 complete at K = 105 | | |
 
 ## Range and conditions
 
@@ -124,13 +140,14 @@ every day since 24 December. Handheld captures at range remain untested.
 - **September 2026** (7 commits): the continuous receiver in three phases,
   the live receiver with its synthetic twin, and the documentation.
 - **October and November 2026**: no commits; the project waited for a camera.
-- **December 2026** (57 commits in eight days): the bench and the camera over
+- **December 2026** (67 commits in eight days): the bench and the camera over
   USB; the phase ledger; the sight; the keyed corner and handedness; the frame
   clock; the bank hold; the frame pacer; emission at 20 fps; the GPU grab and
   sampler; tickets with a checklist; the top bar; the viewer and these
   documents; then the look triage and the lattice pacer, and the beacon as a
   construct: the a5aa family, with the identity on the data rings and a fifth
-  data ring in the beacon's band.
+  data ring in the beacon's band; the clock's pick; the rendered emission; the
+  first message-sized payload, and the stepping live window it called for.
 
 The suites today hold 141 cases across five pages (v2 59, v3 43, saddle 10,
 the beacon and the identity 11, the continuous receiver 18), with nine page
@@ -140,6 +157,9 @@ selftests beside them ([testing.md](testing.md)).
 
 One display and one camera since December, one phone before; a test payload
 small enough that the lock dominates its clock; and a channel whose
-reliability, not its raw rate, has set every number on this page. The next
-figures that would move it are a second panel, a payload large enough to show
-the rate after lock, and handheld range.
+reliability, not its raw rate, has set every number on this page. The first
+payload large enough to show the rate after lock (204 characters, 2026-12-31)
+showed that rate set by the receiver's yield on a shared machine, not by the
+fountain. The next figures that would move it are the same payload under the
+stepping window, a second panel or a plate on its own device, and handheld
+range.

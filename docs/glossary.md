@@ -111,7 +111,9 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
 - **freeze 0** — the emission rotates from its first frame, with no countdown
   and no QR. *(decisions: freeze 0)*
 - **gap** — a frame the frame clock numbered but had no clean look for: the
-  display showed it and the camera caught it blended, or not at all.
+  display showed it and the camera caught it blended, or not at all, or the
+  display never showed it, holding the frame before for two slots (the plate's
+  compositor under load, 2026-12-31).
   *(architecture: the decode pipeline, step 1)*
 - **grace, coasting, bound, clipped** — the lease's four states for an
   emitter's identity: bound while its tag is seen, coasting while only data
@@ -169,6 +171,10 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
 - **liar** — a droplet that is wrong but passed its CRC8: by chance, or
   because a false lock banked garbage at plausible slots. The peel convicts
   liars by elimination. *(architecture: the phase ledger)*
+- **live slide** — on a live source, how much fresh media each harvest window
+  takes past the last: the floor less the droplet seam by default since
+  2026-12-31, so each frame is decoded once; 0 for the newest window at every
+  decode, the former sliding window. *(the harness panel; `slide=`)*
 - **lock** — a ring's alignment accepted by the CRC scan: the lag at which its
   droplets pass. A lock alone in its window is judged against the clip's loop
   phase before it banks. *(architecture: the phase ledger)*

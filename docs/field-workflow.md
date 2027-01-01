@@ -79,7 +79,13 @@ its `needs_page_after` names a date for each page.
   the bank hold (`hold=` in the receiver's URL, in envelope cycles, default 3):
   after the payload completes, how long the harvest keeps taking windows for a
   beacon bank that has stopped gaining chunk indices. The log's notes say why
-  a hold ended ("bank … left at 2/5 idx — no new index for 41.2 s").
+  a hold ended ("bank … left at 2/5 idx — no new index for 41.2 s"). For a
+  live camera the window's step is a knob too (`slide=` in the receiver's URL,
+  or the harness panel's live slide): blank takes the floor less the droplet
+  seam of fresh media per window, so each frame is decoded once; 0 takes the
+  newest window at every decode, as before 2026-12-31; a number of seconds is
+  a shorter step, which exits sooner at small K and loads the machine more.
+  A capture preset or a ticket may pin it (`slide` in its capture).
 - **The shot**: distance (ft), angle (°), zoom (×), lux, lighting, device,
   mount (tripod, handheld, or braced), and notes. The console stamps a take id.
 
@@ -193,7 +199,9 @@ the frames the display showed (the pipeline reads them from the clock ring's
 phases — the beacon's, or a0's on a5aa; the camera's own clock cannot tell them apart). A `gap` means a frame
 the display skipped or the camera never caught; `faint` counts looks under
 half the window's median beacon magnitude — deep blends — dropped before the
-walk. Where the clock stood aside
+walk. On the bench of 2026-12-31 the gaps were the plate's compositor holding
+a frame for two slots and skipping the next, under the receiver's own decode
+load on the same machine; the bench row's `clock` field counts them per trial. Where the clock stood aside
 (one look per frame, no timestamps, no clock ring) the field log's row
 says why: `clock: {"identity": "one look per index"}`. On a synthetic run the camera
 can be emulated: `?cam=58.4&exp=4&phase=11` takes looks at 58.4 fps with a

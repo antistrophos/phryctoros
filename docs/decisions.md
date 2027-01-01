@@ -1099,13 +1099,56 @@ to 10 a window, the decode per window from 15 s to 7, the payload from 82 s to
 still 11 dB under 20 fps, which is the look triage's pick to fix. Landed:
 `60a109b`; the canvas renderer, VP8 and the receipt's frame counting, `0a5d22b`.
 
+### The live window steps, and one missing frame is not an erasure (2026-12-31)
+
+**On a live source the harvest steps its window forward by the floor less the
+droplet seam and waits for the fresh frames, instead of re-decoding the newest
+window the moment the last decode returns; and the demodulator reads a symbol
+from any two of its frames instead of erasing it for one unobserved.** The
+planner had treated the live horizon as a clip's end: a fresh span shorter
+than the floor was padded back from the horizon, so every live window was the
+newest eight seconds plus the seam, decoded as soon as the previous decode
+finished — at 20 fps a window every two seconds, each second of media decoded
+four times over, 68 % of every window's droplets duplicates, and the receiver
+at three-quarters duty beside the plate it was filming on the same machine.
+The first message-sized payload on the bench (204 characters, K = 105;
+[findings.md](findings.md)) showed what that cost: once the decode ran
+continuously the plate's compositor held a frame for two slots and skipped
+the next about once every two seconds, never in a trial's first ten seconds,
+and the receiver banked half the droplets the plate emitted. Each such gap
+took a droplet from every ring, because a symbol with one frame unobserved
+was an erasure — an F = 2 ring lost the symbol (two frames are not three) and
+any ring lost both symbols beside a missing boundary frame — and a droplet
+with an erased symbol fails whole. Now a live window takes 6.8 s of fresh
+media past the last, so each frame is decoded once plus the seam; the
+receiver's panel carries a live-slide field (blank for this, 0 for the former
+sliding window, a number of seconds for a shorter step, which exits sooner at
+small K at the cost of load) that a capture preset or a ticket may pin; and a
+symbol is read from any two observed frames, the within-symbol sweep being
+linear, with the residual test and the CRC still judging it. Recordings are
+unchanged: a clip's end is a real end. Evidence: over 24 trials of the K = 105
+payload with the sliding windows, windows without a clock gap yielded 0.86
+droplets per ring per emitted slot and windows with four gaps 0.38, the same
+relation in every 20 fps run since the frame clock; in 85 % of the gaps the
+frame before was on screen for two slots and the frame after for one; the
+plate's own counters showed every frame presented at exactly 20.00 fps, so
+the repeats and skips were the compositor's, not the file's. The step costs
+up to 6.8 s of exit granularity, which the change's first ticket measures
+against its sliding-window reference. Landed: `759fe18`.
+
 ## Open questions
 
 - The analysis width, since 2026-12-25: 640 pixels today. 960 or 1280 would
   give the decoder more pixels per unit at the same framing, at 2.25 to 4
   times the scan and ring-buffer cost.
 - 20 fps as the profile's standing rate rather than an overlay, and the
-  window's bounds (8 s by default) as fields of the capture preset.
+  window's bounds (8 s by default) as fields of the capture preset, as the
+  live window's step has been since 2026-12-31.
+- The plate on a device of its own. Every bench figure comes from one machine
+  compositing the plate and decoding the camera at once, and the hold-and-skip
+  of 2026-12-31 was that machine's. A rendered loop plays on any screen; a run
+  with the plate on a second device would say how much of the remaining loss
+  is the rig's.
 - A shorter beacon envelope, so that it fits one window at 20 fps, for the
   beacon plates; the a5aa family carries no envelope.
 - The merge of a5aa's two clocking rings into one walk, if the shadow count
