@@ -40,7 +40,7 @@ carries the detail; [decisions.md](decisions.md) says why, and
 | 2026-12-30 to 31 | **The identity rides the data rings.** The a5aa family: no beacon, a second header kind on every ring, a fifth data ring in the beacon's band. | Sealed at window 3 on median where the envelope took 14, then window 2 after the lease fixes; 47 of 47 trials complete on the staggered layout, the payload at 12.3 s (`4041d97`, `dcc144e`, `919c83a`, `6a592ab`, `9a15e09`, `cab8805`). |
 | 2026-12-31 | **The clock's pick.** One clocking ring per window, chosen from the last window's lock; the fifth ring walked in shadow beside it. | The base ring in all 182 windows of 55 trials, the shadow ring disagreeing on 0.15 % of pairs; the payload at 11.6 s (`2610563`). |
 | 2026-12-31 | **The rendered emission.** The plate plays its loop as a video; the bench arms either emission. | At 20 fps 62 of 63 trials, the payload at 11.1 s, no frame dropped; at 30 fps the pacer's share of that rate's hit removed, 82 s to 41 s (`60a109b`, `0a5d22b`). |
-| 2026-12-31 | **A message-sized payload**, and the hold-and-skip found. 204 characters in 90 s; half the emitted droplets lost to frames the plate's compositor skipped under the receiver's own load. | 24 of 25 trials, the peel at 1.42 K; the live window steps and one missing frame is no longer an erasure, built the same night (`759fe18`), and the same payload then crossed in 65 s over 22 trials with one gap a window (`3fb5868`). |
+| 2026-12-31 | **A message-sized payload**, and the hold-and-skip found. 204 characters in 90 s; half the emitted droplets lost to frames the plate's compositor skipped under the receiver's own load. | 24 of 25 trials, the peel at 1.42 K; the live window steps and one missing frame is no longer an erasure, built the same night (`759fe18`), and the same payload then crossed in 65 s over 22 trials and, with the window built as designed, in 57 s over 60 trials with one gap a window (`3fb5868`). |
 
 ## The payload clock
 
@@ -100,9 +100,12 @@ K = 105, the rendered a5aa plate at 20 fps, 90 s on median over 24 trials —
 droplets the plate emitted, because the plate's compositor skipped a frame
 every two seconds under the receiver's own load ([findings.md](findings.md)).
 The peel itself closed on 1.42 K droplets. Under the stepping window the
-same night (22 trials) the payload came in 64.8 s on median, 3.1 characters
-a second, with the bank holding 82 % of the emitted droplets and the peel at
-1.48 K; at the yield of a window without gaps it would close in about 50 s.
+same night the payload came in 64.8 s on median over 22 trials with the
+windows still growing to 12 s, then 57.4 s over 60 trials once the window
+was built as designed (9.2 s stepping 6.8 s): 3.6 characters a second,
+28 bit/s of message, the bank holding 83 % of the emitted droplets and the
+peel at 1.38 K. The spread of the payload times, 44 to 92 s, is now the
+fountain's: how many droplets a given trial's peel needs, 1.1 K to 2.3 K.
 
 ## Reliability
 
@@ -162,6 +165,7 @@ small enough that the lock dominates its clock; and a channel whose
 reliability, not its raw rate, has set every number on this page. The first
 payload large enough to show the rate after lock (204 characters, 2026-12-31)
 showed that rate set by the receiver's yield on a shared machine, not by the
-fountain. The next figures that would move it are the same payload under the
-stepping window, a second panel or a plate on its own device, and handheld
-range.
+fountain; under the stepping window the yield came back, and the spread of
+the payload times is the fountain's own. The next figures that would move it
+are the fountain's overhead at a message-sized K, a second panel or a plate
+on its own device, and handheld range.

@@ -386,8 +386,27 @@ the plate at 850 px and 20 fps in Chrome, steer mode, a 28-character payload.
   confirmation. The peel closed on 1.48 K unique droplets on median (1.12 to
   2.34), so the slow trials are now the fountain's spread, not the
   receiver's. This run's windows were 12 s long stepping 9.6 s (a clustering
-  fault the same night's fix removes), so its exit granularity was 9.6 s;
-  the intended 9.2 s stepping 6.8 s should take a few seconds more off.
+  fault the same night's fix removes), so its exit granularity was 9.6 s.
+- **The same payload under the corrected stepping window** (2026-12-31,
+  late: 60 trials, windows of 9.2 s stepping 6.8 s as designed): every trial
+  complete, the text byte for byte; the payload at 57.4 s on median (44 to
+  92, 71 s at the 90th percentile) over 8 windows, against 90 s under the
+  sliding windows and 65 s under the 12 s ones; the clock gaps at one a
+  window (22 % of windows had none); the bank holding 83 % of the emitted
+  droplets (69 to 92 %); the identity sealed at window 1 in 53 % of trials
+  and by window 2 in 98 %; the plate presented every frame, none dropped;
+  the rings at 42.4, 39.5, 38.9, 39.5 and 41.3 dB. The payload times fall on
+  a 6.8 s lattice (44, 50, 57, 64, 71), the exit granularity made visible.
+  The peel closed on 1.38 K unique droplets on median (1.09 to 2.28), and
+  the spread of the payload times is now the fountain's: the trials that
+  closed on 1.1 to 1.3 K took 44 to 51 s, those that needed 2 K and more
+  took 71 to 92 s. One negative result: the demodulator's reading of a
+  symbol from two frames did not move the cost of a gap — 0.75 droplets per
+  ring per slot at one gap before it, 0.73 after, and every ring loses the
+  same — so a held-and-skipped frame costs about one droplet on every ring
+  by some path other than the erasure rule. The mechanism is open; the
+  per-ring slots that fail, against the frame the clock numbered as missing,
+  are the next thing to record.
 
 ## Costs
 

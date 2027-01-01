@@ -1141,7 +1141,11 @@ emitted droplets from about half to 82 %; its windows came out 12 s long
 stepping 9.6 s, because the planner's legacy header-slot skip leaves a hole
 every eighth slot and the stepping window had been clustered across it, so
 the stepping plan now makes one window from the first unknown frame and
-nothing beyond it (`3fb5868`).
+nothing beyond it (`3fb5868`); under that window, 60 trials the same night
+closed the payload in 57 s on median, on a 6.8 s lattice of exit times. The
+demodulator's two-frame reading did not change what a gap costs (about one
+droplet on every ring, F = 2 or F = 4 alike), so that cost has another
+cause, still open ([findings.md](findings.md)).
 
 ## Open questions
 
