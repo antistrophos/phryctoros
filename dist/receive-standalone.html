@@ -1165,6 +1165,7 @@
       p.beacon = JSON.parse(JSON.stringify(DEFAULT_BEACON));
     }
     if (p.carriage) delete p.carriage.header_b;   // the stale-trap rule holds for a5aa's marks too
+    if (p.carriage && p.carriage.subset_version === 3) p.carriage.subset_version = 2;   // the dense fountain is a5aa's (2027-01-01); a toggle back restores the resilient preset's rule
     delete p.clock_ring; delete p.clock_fallback; delete p.clock_union;
     p.beacon.harmonics = [1, 2, 3];
     p.beacon.amplitudes = [0.010, 0.008, 0.007];
@@ -1197,6 +1198,11 @@
       if (p.plate.corners) p.plate.corners.key = "TL";
       delete p.beacon;
       if (p.carriage) p.carriage.header_b = true;
+      // THE DENSE FOUNTAIN (2027-01-01, fountain.js subsetFor version 3): nine droplets in ten mix about half the
+      // blocks, one in ten is a single, a pair or a triple; the peel closes near 1.02 K unique droplets where v2
+      // needed 1.4 K on median and 2.3 K at worst on the bench. Declared here, so the plate and the receiver agree
+      // by the code alone; a42qx keeps version 2.
+      if (p.carriage) p.carriage.subset_version = 3;
       // THE CLOCK'S PICK (ruled 2026-12-31): the clocking rings are a0 and a4 —
       // the two in the M=4/F=2 class whose phase levels the walk can tell apart —
       // and the clock walks one of them per window (a0 by default, the other in
@@ -6308,7 +6314,36 @@
   /* Degree + subset for LT droplet c (c ≥ 1), deterministic from ring seed.
      Droplets c = 1..min(3,K) are forced degree-1 singles of blocks 0..2 —
      guaranteed peel seeds for tiny K. */
+  // a 32-bit finaliser for the droplet's generator seed: mulberry32's FIRST output is correlated across nearby seeds
+  // (the v2 seeding feeds it (ringSeed × 2654435761) ^ (c × 40503) raw, harmless there since that output only picks a
+  // degree), and a dense subset built from correlated first outputs repeats itself slot after slot
+  function mix32(x) { x = x >>> 0; x ^= x >>> 16; x = Math.imul(x, 0x45d9f3b) >>> 0; x ^= x >>> 16; return x >>> 0; }
   function subsetFor(ringSeed, c, K, ver) {
+    if (ver === 3) {
+      /* THE DENSE FOUNTAIN (subset_version 3, 2027-01-01). v2's droplets mix two or three blocks on average, and a
+         block no droplet happened to touch holds the peel until a late one does: the first message-sized payload on
+         the bench (K = 105) closed on 1.42 K unique droplets on median and 2.3 K at worst, and the twin put v2 at
+         1.34 K on median (p90 1.8) under the bench's arrival model. The receiver's peel has had a GF(2) rank solve
+         behind the greedy pass since August, and for K ≤ 200 elimination is cheap, so the droplets can be what a
+         rank solve likes: DENSE. Nine droplets in ten mix a random subset of about half the blocks, the degree drawn
+         from a band around K/2 so that both parities occur — rows all of one even weight span only the even-weight
+         subspace and can never reach full rank, the trap the first dense trial fell into; one in ten is a single, a
+         pair or a triple, which peels a few blocks early and keeps tiny payloads solvable. Measured on the twin:
+         1.01–1.02 K on median and under 1.05 K at the 90th percentile at K = 105 and 200, five rings or one, 17 % or
+         50 % loss — so one ring's nominal carousel (2K + 12 slots, 1.5 K + 9 payload droplets) carries the payload
+         with margin, and the loop-classes arithmetic holds as written. The cost: no partial recovery to show until
+         the solve closes (the distinct-droplet count is the progress), and a liar (a chance-passed CRC8) poisons the
+         whole solve rather than a few blocks — the content key's CRC16 and the elimination loop stand where they
+         stood. v1 and v2 are untouched; a5aa declares 3 in its carriage (profile.js), a42qx stays at 2. */
+      var rng3 = P().mulberry32(mix32(((ringSeed * 2654435761) ^ (c * 40503)) >>> 0)); rng3(); rng3();
+      var u3 = rng3(), d3;
+      if (u3 < 0.10 || K <= 3) d3 = 1 + Math.floor(rng3() * Math.min(3, K));
+      else { var half3 = Math.floor(K / 8) || 1, lo3 = Math.max(1, Math.floor(K / 2) - half3); d3 = lo3 + Math.floor(rng3() * (2 * half3 + 1)); if (d3 > K) d3 = K; }
+      var pool3 = [], out3 = [];
+      for (var i3 = 0; i3 < K; i3++) pool3.push(i3);
+      for (var j3 = 0; j3 < d3; j3++) { var pk3 = j3 + Math.floor(rng3() * (K - j3)); var t3 = pool3[j3]; pool3[j3] = pool3[pk3]; pool3[pk3] = t3; out3.push(pool3[j3]); }
+      return out3;
+    }
     var S = Math.min(3, K);
     if (c >= 1 && c <= S) {
       // v1 returned blocks 0,1,2 for EVERY ring at every K — it ignores

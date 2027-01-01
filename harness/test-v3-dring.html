@@ -819,6 +819,65 @@ async function main() {
     record("T22hc one identity bank for an array's tiles (2027-01-01): two a5aa tiles reading each component once seal the tag in ONE window where a single plate needs two, the other tile's plate joins the context on its next sighting and confirms, the same reads on a 1-up store (two separate plates) seal nothing, identityOf keys a read by ring, slot AND tile seed, and the carried beat and clock pick reach each emitter by tile (emitterOpts: per-tile maps, a '*' default, a single value for all)",
       sealedT1 && platesAfter1 === 1 && platesAfter2 === 2 && confirmed2 && noSeal1up && pairsTiles && optsOk,
       "seal w1 " + sealedT1 + " tag " + tagT + " plates " + platesAfter1 + "→" + platesAfter2 + " confirm " + confirmed2 + " · 1-up no seal " + noSeal1up + " · pairs×2 " + pairsTiles + " · opts " + optsOk + " · events w1 " + t1.events.map(e => e.ev).join(","));
+    // T22hd — THE DENSE FOUNTAIN (subset_version 3, 2027-01-01). a5aa declares it; v2's rule stands for a42qx. The rule:
+    // nine droplets in ten mix a band around half the blocks in both parities, one in ten is a single, a pair or a
+    // triple. Measured here through the real pipeline — carousels encoded, droplets collected, fed in slot order
+    // across the five rings with losses, the peel closing on few droplets past K — and one ring alone within its
+    // nominal carousel.
+    await tick("T22hd: the dense fountain — the peel closes near K; one ring's carousel carries the payload…");
+    const text204 = "When IBM discovered that it was not in the business of making office equipment or business machines, but that it was in the business of processing information, then it began to navigate with clear vision.";
+    const pD = mk("a5aa", 0xD0A5AA03), pD2 = mk("a42qx", 0xD0A5AA03);
+    const declOk = pD.carriage.subset_version === 3 && pD2.carriage.subset_version === 2 && (() => { const q = JSON.parse(JSON.stringify(pD)); OC.profile.applyDring(q, "a42qx"); return q.carriage.subset_version === 2; })();
+    const encD = FN.encodeCarousels(pD, FN.textToBytes(text204)), KD = encD.K, gD = FN.geom(pD);
+    // (a) the rule's shape over one ring's carousel: degrees in both parities, about a tenth light, none beyond K
+    const degs = []; for (let c = 1; c < encD.Ls[0]; c++) if (!FN.isHeaderSlot(c, gD, 0)) degs.push(FN.subsetFor(pD.annuli[0].rotation.seed, c, KD, 3).length);
+    const light = degs.filter(d => d <= 3).length, odd = degs.filter(d => d % 2 === 1).length, even = degs.length - odd;
+    const shapeOk = KD === 105 && degs.every(d => d >= 1 && d <= KD) && light >= 0.04 * degs.length && light <= 0.2 * degs.length && odd >= 0.25 * degs.length && even >= 0.25 * degs.length &&
+                    degs.filter(d => d > 3).every(d => d >= Math.floor(KD / 2) - Math.floor(KD / 8) && d <= Math.floor(KD / 2) + Math.floor(KD / 8));
+    // (b) five rings, a droplet per slot each, header slots skipped, a random start, 17 % losses: the peel closes on ≤ 1.12 K
+    const ringsD = pD.annuli.map((a, ri) => ({ seed: a.rotation.seed, base: a.rotation.seed, index: a.index, drops: col(encD, ri, pD) }));
+    const byC = ringsD.map(r => { const m = new Map(); r.drops.forEach(d => m.set(d.c, d)); return m; });
+    const LD = Math.min(...encD.Ls);
+    const runD = (seedRun, loss, ringIdx, maxSlots) => {
+      const rng = OC.prng.mulberry32(seedRun); const c0 = Math.floor(rng() * LD);
+      const held = ringsD.map(() => []); const seen = new Set(); let unique = 0, res = null;
+      for (let step = 0; step < maxSlots && !res; step++) {
+        const c = (c0 + step) % LD;
+        for (const ri of ringIdx) {
+          const isH = FN.isHeaderSlot(c, gD, ringsD[ri].index);   // the header droplets arrive too (the peel reads K from header A); only payload droplets count
+          if (rng() < loss) continue;
+          const d = byC[ri].get(c); if (!d) continue;
+          const key = ri + ":" + c; if (seen.has(key)) continue; seen.add(key); held[ri].push(d); if (!isH) unique++;
+          if (!isH && unique >= 0.95 * KD && unique % 2 === 0) {
+            const r = FN.assemble(ringsD.map((rg, i) => ({ seed: rg.seed, base: rg.base, index: rg.index, droplets: held[i] })), pD);
+            if (r.ok === true) { res = { unique: r.droplets, text: r.text, droplets: r.droplets, slots: step + 1 }; break; }
+          }
+        }
+      }
+      return res;
+    };
+    const runs5 = [1, 2, 3, 4, 5, 6].map(i => runD(0xD3A5 + i, 0.17, [0, 1, 2, 3, 4], 4 * LD));
+    const fiveOk = runs5.every(r => r && r.text === text204 && r.unique <= 1.12 * KD);
+    // (c) one ring alone, one nominal carousel (2K + 12 slots from a random start), 17 % losses: the payload closes inside it
+    const runs1 = [1, 2, 3].map(i => runD(0xD1A5 + i, 0.17, [0], 2 * KD + 12));
+    const oneOk = runs1.every(r => r && r.text === text204);
+    // (d) v2 on the same arrivals needs more: the same five-ring runs under the a5aa profile forced to version 2
+    const pV2 = JSON.parse(JSON.stringify(pD)); pV2.carriage.subset_version = 2;
+    const encV2 = FN.encodeCarousels(pV2, FN.textToBytes(text204)), gV2 = FN.geom(pV2);
+    const ringsV2 = pV2.annuli.map((a, ri) => ({ seed: a.rotation.seed, base: a.rotation.seed, index: a.index, drops: col(encV2, ri, pV2) }));
+    const byCV2 = ringsV2.map(r => { const m = new Map(); r.drops.forEach(d => m.set(d.c, d)); return m; });
+    const runV2 = (seedRun) => { const rng = OC.prng.mulberry32(seedRun); const c0 = Math.floor(rng() * LD); const held = ringsV2.map(() => []); const seen = new Set(); let unique = 0;
+      for (let step = 0; step < 4 * LD; step++) { const c = (c0 + step) % LD;
+        for (const ri of [0, 1, 2, 3, 4]) { const isH = FN.isHeaderSlot(c, gV2, ringsV2[ri].index); if (rng() < 0.17) continue; const d = byCV2[ri].get(c); if (!d) continue;
+          const key = ri + ":" + c; if (seen.has(key)) continue; seen.add(key); held[ri].push(d); if (!isH) unique++;
+          if (!isH && unique >= 0.95 * KD && unique % 2 === 0) { const r = FN.assemble(ringsV2.map((rg, i) => ({ seed: rg.seed, base: rg.base, index: rg.index, droplets: held[i] })), pV2); if (r.ok === true) return r.droplets; } } }
+      return null; };
+    const v2N = [1, 2, 3].map(i => runV2(0xD3A5 + i));
+    const medN = a => { const s = a.filter(x => x != null).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
+    const v2Worse = medN(v2N) !== null && medN(v2N) > medN(runs5.map(r => r && r.unique));
+    record("T22hd the dense fountain (subset_version 3, 2027-01-01): a5aa declares it and a42qx keeps 2; nine droplets in ten mix a band around half the blocks in both parities and one in ten is a single, a pair or a triple; through the real pipeline at K = 105 with five rings, header slots skipped and 17 % losses the peel closes on at most 1.12 K unique droplets in six runs of six with the text byte for byte, one ring alone closes it inside one nominal carousel in three of three, and v2 on the same arrivals needs more",
+      declOk && shapeOk && fiveOk && oneOk && v2Worse,
+      "decl " + declOk + " · shape " + shapeOk + " [light " + light + "/" + degs.length + " odd " + odd + "] · five " + fiveOk + " " + JSON.stringify(runs5.map(r => r ? +(r.unique / KD).toFixed(2) : null)) + " · one " + oneOk + " " + JSON.stringify(runs1.map(r => r ? +(r.unique / KD).toFixed(2) : null)) + " · v2 " + JSON.stringify(v2N.map(n => n ? +(n / KD).toFixed(2) : null)));
   }
   }
 

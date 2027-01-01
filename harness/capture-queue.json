@@ -586,6 +586,59 @@
    }
   },
   {
+   "id": "a5aa-k105-dense-20fps-a6700",
+   "title": "The 204-character payload at 20 fps under the dense fountain: the peel near K where it needed 1.4 K",
+   "why": "The 60-trial run of this payload under the stepping window (2026-12-31) closed the peel on 1.38 K unique droplets on median and 2.28 K at worst, and that spread was the whole spread of the payload times (44 to 92 s): v2's droplets mix two or three blocks and a block no droplet touched held the solve until a late one did. The dense fountain (a5aa's carriage declares subset_version 3 since 2027-01-01; fountain.js subsetFor) mixes about half the blocks in nine droplets of ten, in both parities, with a single, a pair or a triple in the tenth; the twin puts the peel at 1.01 to 1.02 K on median and under 1.05 K at the 90th percentile, five rings or one. The same setup as the stepping run: the rendered a5aa plate at 20 fps, loop 300 s, slide auto. What to read in each row: the peel's unique droplets against K (want 1.01 to 1.05 K; the bank's `droplets` counts header droplets too, so read the field log's peel count or divide by 0.75); t_payload (the arithmetic says 44 to 50 s on the 6.8 s lattice, against 57.4 s); the spread of t_payload across trials (want it narrow: the fountain no longer widens it); the payload's `recovered` staying at 0 until the last window (no partial recovery under dense droplets — the distinct-droplet count is the progress); the text byte for byte; the clock's gaps and the per-ring dB as before. The first Apply renders once more (the carousel's content changed, so the cached video does not match: about a minute). Twelve trials; until Stop is welcome.",
+   "twin": false,
+   "count": 12,
+   "bench": true,
+   "match": {},
+   "card": {
+    "t_msg": "When IBM discovered that it was not in the business of making office equipment or business machines, but that it was in the business of processing information, then it began to navigate with clear vision."
+   },
+   "shot": {
+    "plate": {
+     "dring": "a5aa",
+     "prof": "v3",
+     "tiling": "1",
+     "quad": true,
+     "overlay": {
+      "frame_rate_hz": 20
+     },
+     "surround": "#000000",
+     "emission": "video"
+    },
+    "camera": {
+     "dev": "ILCE-6700",
+     "res": "1920x1080",
+     "capfps": 60,
+     "body": "M mode · 1/250 s · AF off · AE locked (set on the body)"
+    },
+    "capture": {
+     "diag": true,
+     "gpuverify": false,
+     "triage": "steer",
+     "cap": 240,
+     "trials": 0,
+     "loop": 300,
+     "slide": "auto"
+    }
+   },
+   "checklist": [
+    "Both pages hard-refreshed (Ctrl+F5) since the dense-fountain commit of 2027-01-01 — the page checks below show both build dates (the fountain lives in src, which both pages load fresh); the bench's payload field holds the 204-character text, the loop reads 300 s, the live slide blank (auto)",
+    "The plate window as on the stepping run: Open plate window at 850 px, surround black, dragged clear of the camera's view, clicked once. The first Apply RENDERS the loop again (the droplets changed with the rule; about a minute for 6000 frames); then it plays the video; later runs play the cached render at once",
+    "The plate's HUD reads rendered emission; the bench's plate line reads VIDEO with presented and dropped counts",
+    "Body: M mode, shutter 1/250 s, AF off, AE locked; the aperture as the stepping run's, unchanged for the whole run; ISO as it meters",
+    "Camera on the tripod, the plate centred; the sight shows the fiducial at 125–159 px, grade A",
+    "Capture: diag on, the parity oracle off, triage steer, loop 300 s, slide auto; the trials or until Stop",
+    "Nothing else on the GPU during the run, and this window in front; a disturbance you caused goes in the chat with its trial number"
+   ],
+   "needs_page_after": {
+    "receiver": "2027-01-01T21:12:00Z",
+    "plate": "2027-01-01T03:49:00Z"
+   }
+  },
+  {
    "id": "plate-in-edge-20fps-a6700",
    "status": "closed",
    "closed": "2026-12-31 \u00b7 answered without rows of its own: the 11 Edge trials of 2026-12-30 posted under the knife-edge ticket's id; the long holds, the lag and the phase resets vanished, so the choke was the browser's GPU process (decisions: the beat in runs, and the lattice pacer)",

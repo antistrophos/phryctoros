@@ -760,6 +760,7 @@
       p.beacon = JSON.parse(JSON.stringify(DEFAULT_BEACON));
     }
     if (p.carriage) delete p.carriage.header_b;   // the stale-trap rule holds for a5aa's marks too
+    if (p.carriage && p.carriage.subset_version === 3) p.carriage.subset_version = 2;   // the dense fountain is a5aa's (2027-01-01); a toggle back restores the resilient preset's rule
     delete p.clock_ring; delete p.clock_fallback; delete p.clock_union;
     p.beacon.harmonics = [1, 2, 3];
     p.beacon.amplitudes = [0.010, 0.008, 0.007];
@@ -792,6 +793,11 @@
       if (p.plate.corners) p.plate.corners.key = "TL";
       delete p.beacon;
       if (p.carriage) p.carriage.header_b = true;
+      // THE DENSE FOUNTAIN (2027-01-01, fountain.js subsetFor version 3): nine droplets in ten mix about half the
+      // blocks, one in ten is a single, a pair or a triple; the peel closes near 1.02 K unique droplets where v2
+      // needed 1.4 K on median and 2.3 K at worst on the bench. Declared here, so the plate and the receiver agree
+      // by the code alone; a42qx keeps version 2.
+      if (p.carriage) p.carriage.subset_version = 3;
       // THE CLOCK'S PICK (ruled 2026-12-31): the clocking rings are a0 and a4 —
       // the two in the M=4/F=2 class whose phase levels the walk can tell apart —
       // and the clock walks one of them per window (a0 by default, the other in
