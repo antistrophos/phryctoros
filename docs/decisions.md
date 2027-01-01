@@ -1147,6 +1147,34 @@ demodulator's two-frame reading did not change what a gap costs (about one
 droplet on every ring, F = 2 or F = 4 alike), so that cost has another
 cause, still open ([findings.md](findings.md)).
 
+## Arrays again (1 January 2027)
+
+### One identity bank for an array's tiles; the carried state per tile (2027-01-01)
+
+**The tiles of one array share one identity bank, and the beat and the
+clock's pick are carried per tile.** Nothing with more than one plate had
+seen photons since the phone contact of August, and the December machinery
+was built on one tile. Reviewing it for arrays: registration, tile identity
+by shape, the frame clock, the look triage, the GPU sampling and the stepping
+window are per emitter or tile-aware by construction and need nothing; two
+things did not hold. The identity bank on an a5aa plate was kept per emitter,
+though its three components (K, the wire's CRC16, the session) carry no tile
+and every tile of an array announces the same tag; and a read was keyed by
+ring and slot alone, so the same slot read on two tiles counted as one read.
+Now a read is keyed by ring, slot and the tile's seed, and the tiles of an
+array share one bank, before the seal as the operator's and after it as the
+context's, so that a component read once on each tile is confirmed and the
+array seals in the first window where a single plate needs two; the beacon's
+chunk banks stay per emitter, since their envelopes differ at the tile byte.
+The beat is the display's frame grid and the clock's pick a verdict on one
+emitter's rings, so one display's tiles share them and two displays do not:
+each emitter's decode now receives the beat and pick carried for its own
+tile, with the first emitter's standing in the single-plate fields. The
+rendered emission covers the array's whole canvas; at two tiles of 620 px
+(what a laptop screen holds beside the receiver) each tile has about 30 %
+fewer pixels than the single plate at 850, some 2 to 3 dB. Landed: `64cc376`;
+the first 2-up ticket waits on the bench.
+
 ## Open questions
 
 - The analysis width, since 2026-12-25: 640 pixels today. 960 or 1280 would

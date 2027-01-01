@@ -154,8 +154,8 @@ every day since 24 December. Handheld captures at range remain untested.
   data ring in the beacon's band; the clock's pick; the rendered emission; the
   first message-sized payload, and the stepping live window it called for.
 
-The suites today hold 141 cases across five pages (v2 59, v3 43, saddle 10,
-the beacon and the identity 11, the continuous receiver 18), with nine page
+The suites today hold 142 cases across five pages (v2 59, v3 43, saddle 10,
+the beacon and the identity 12, the continuous receiver 18), with nine page
 selftests beside them ([testing.md](testing.md)).
 
 ## Reading the numbers

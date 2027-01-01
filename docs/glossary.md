@@ -144,7 +144,7 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
   per emitter across windows: K, the fingerprint and the session, each
   confirmed by two distinct (ring, slot) droplets; it seals when all three
   are confirmed, and the lease binds on the seal. *(`src/harvest.js`; the
-  bench's beacon column on an a5aa plate)*
+  bench's beacon column on an a5aa plate)* Since 2027-01-01 the tiles of one array share one bank, a read being distinct by ring, slot and tile seed.
 - **identity tag** — on an a5aa plate, the CRC16 over the session, K and the
   fingerprint: the lease context's key, as the envelope's tag is on a beacon
   plate. *(`src/fountain.js`, `identityTag`)*
