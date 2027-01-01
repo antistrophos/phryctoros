@@ -50,7 +50,15 @@
         var y = thetaData(track, annulus, profile, f);
         sx += x; sy += y; sxx += x * x; sxy += x * y; n++;
       }
-      if (n < 3 || !haveEnds) { out.push({ i: i, s: null, resid: null }); continue; }
+      // ONE MISSING FRAME IS NOT AN ERASURE (2026-12-31). A displayed frame the camera never caught — on the
+      // bench the plate's compositor holding a frame and skipping the next, about one in forty at 20 fps with
+      // the receiver decoding on the same machine — erased every symbol it touched: an F = 2 ring lost the symbol
+      // (two frames are not three) or, at a boundary, both symbols beside it, and the droplet with it on every
+      // ring (the K = 105 run: 0.86 droplets per emitted slot in a window without gaps, 0.38 with four). The sweep
+      // within a symbol is linear, so two observed frames fix the chord wherever they sit; the residual test and
+      // CRC8 still judge the reading. A symbol with one observed frame, or none, stays an erasure.
+      if (n < 2) { out.push({ i: i, s: null, resid: null }); continue; }
+      void haveEnds;
       var slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
       var delta = slope * F;
       var sRaw = Math.round(delta / step);

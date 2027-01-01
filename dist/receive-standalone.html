@@ -64,6 +64,7 @@
   <label><input id="m_harvest" type="checkbox" checked> harvest file decodes</label>
   <label>bootstrap (s) <input id="m_boot" type="number" value="10" min="4" style="width:3.5rem"></label>
   <label>window min/max (s) <input id="m_minwin" type="number" value="8" min="4" style="width:3rem"> / <input id="m_maxwin" type="number" value="12" min="6" style="width:3rem"></label>
+  <label title="LIVE only: the fresh media each window takes past the last (the window steps by this much and the harvest waits for it). Blank = auto: the floor less the droplet seam (8 − 1.2 s), each frame decoded once. 0 = the newest floor's worth at every decode's end, as before 2026-12-31 (a window every ~2 s, each second of media decoded four times, the receiver at three-quarters duty beside the plate — the hold-and-skip of the K = 105 run). A short slide exits sooner at small K; auto loads the machine a third as much.">live slide (s) <input id="m_slide" type="number" value="" placeholder="auto" min="0" step="0.5" style="width:3.5rem"></label>
   <label title="after the payload completes, the harvest keeps taking windows for a beacon bank still gaining chunk indices; the bank is stale after this many envelope cycles without a new one (the whole hold is capped at twice this, at least 4 cycles)">bank hold (cycles) <input id="m_hold" type="number" value="3" min="0.5" step="0.5" style="width:3rem"></label>
   <button id="ledSaveBtn">Export ledger</button>
   <button id="ledClearBtn">Clear ledger</button>
@@ -6003,7 +6004,15 @@
         var y = thetaData(track, annulus, profile, f);
         sx += x; sy += y; sxx += x * x; sxy += x * y; n++;
       }
-      if (n < 3 || !haveEnds) { out.push({ i: i, s: null, resid: null }); continue; }
+      // ONE MISSING FRAME IS NOT AN ERASURE (2026-12-31). A displayed frame the camera never caught — on the
+      // bench the plate's compositor holding a frame and skipping the next, about one in forty at 20 fps with
+      // the receiver decoding on the same machine — erased every symbol it touched: an F = 2 ring lost the symbol
+      // (two frames are not three) or, at a boundary, both symbols beside it, and the droplet with it on every
+      // ring (the K = 105 run: 0.86 droplets per emitted slot in a window without gaps, 0.38 with four). The sweep
+      // within a symbol is linear, so two observed frames fix the chord wherever they sit; the residual test and
+      // CRC8 still judge the reading. A symbol with one observed frame, or none, stays an erasure.
+      if (n < 2) { out.push({ i: i, s: null, resid: null }); continue; }
+      void haveEnds;
       var slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
       var delta = slope * F;
       var sRaw = Math.round(delta / step);
@@ -8405,7 +8414,17 @@
     var wins = [];
     for (var i = 0; i < spans.length; i++) {
       var w0 = spans[i][0], w1 = spans[i][1];
-      if (w1 - w0 < minF) {
+      if (opts.liveSlide > 0) {
+        // LIVE STEPPING (2026-12-31). A live horizon is the camera's now, not a clip's end: padding a short
+        // fresh span back from it made every window "the newest floor's worth", decoded as soon as the last
+        // decode returned — each second of media read four times over (68% of every window duplicate) and the
+        // receiver at three-quarters duty beside the plate it was filming; the plate's compositor held and
+        // skipped a frame about once in forty (the K = 105 run). Here a window takes `liveSlide` frames of fresh
+        // media past the first unknown — the scheduler waits for them — and reaches back over visited ground
+        // only as far as the floor needs. The seam back-pad below still applies.
+        w1 = w0 + opts.liveSlide;
+        if (w1 - w0 < minF) w0 = Math.max(f0, w1 - minF);
+      } else if (w1 - w0 < minF) {
         w1 = w0 + minF;
         if (w1 > f1) { w1 = f1; w0 = Math.max(f0, w1 - minF); }
       }
@@ -9075,7 +9094,8 @@
         minWinF: cfg.minWinF || 1, maxWinF: cfg.maxWinF || 0, joinGapF: cfg.joinGapF || 0,
         chunkF: cfg.chunkF || 300, overlapF: cfg.overlapF || 0, bootF: cfg.bootF || 300,
         holdCapS: cfg.holdCapS || null, holdCapWindows: cfg.holdCapWindows || 4,
-        deadAirS: cfg.deadAirS || 30, cureCap: cfg.cureCap || 4, live: !!cfg.live
+        deadAirS: cfg.deadAirS || 30, cureCap: cfg.cureCap || 4, live: !!cfg.live,
+        slideF: cfg.slideF || 0   // LIVE STEPPING (2026-12-31): a planned window waits for its whole span (harvest.planSpans liveSlide)
       },
       queue: cfg.carriedComplete ? [] : [{ f0: 0, f1: cfg.bootF || 300, kind: "boot" }],
       visited: [], grown: {},
@@ -9151,6 +9171,9 @@
       break;
     }
     if (tries >= 64) return null;
+    // LIVE STEPPING (2026-12-31): a planned window waits for the fresh media the planner asked for, instead of
+    // taking what exists at the floor and re-covering the same ground at the next decode
+    if (c.live && c.slideF > 0 && kind === "plan" && span[1] > availF) return { wait: true, needF: span[1] };
     if (f1 - f0 < c.minWinF) {
       // LIVE: the floor holds — a window short of it is waited for, never
       // decoded short. A recording's short tail is still decoded unless it
@@ -12386,6 +12409,14 @@ async function harvestDecode(v, geo, file) {
   // One max-droplet span: the overlap unit (run-1's edge-truncation lesson) —
   // every follow-on window starts this early so no slot straddles uncovered.
   const overlapF = HV.maxDropletFrames(profile);
+  // LIVE STEPPING (2026-12-31): how much fresh media each live window takes past the last one — the window steps
+  // by this much and the scheduler waits for it (harvest.planSpans liveSlide, schedule.schedNext). Blank = auto:
+  // the floor less the seam (8 − 1.2 s: one window per 6.8 s of media, each frame decoded once plus the droplet
+  // overlap); 0 = the newest floor's worth at every decode's end, as before (a window every ~2 s at 20 fps, each
+  // second of media decoded four times over — the load beside which the plate's compositor held and skipped a
+  // frame about once in forty: the K = 105 run). Recordings never step: the clip's end is a real end.
+  const slideRaw = $("m_slide") ? String($("m_slide").value).trim() : "";
+  const slideF = source.live ? (slideRaw === "" ? Math.max(1, minWinF - overlapF) : Math.max(0, Math.round((+slideRaw || 0) * R))) : 0;
   const bootF = Math.min(Math.max(minWinF, Math.round((+$("m_boot").value || 10) * R)), durF);
   // Hold-for-bank, time-priced (the rule itself sits with bankLiveNow below):
   // a bank mid-assembly is stale after `holdCycles` envelope cycles without a
@@ -12422,7 +12453,7 @@ async function harvestDecode(v, geo, file) {
     clock: window.ocClockOff ? "off" : undefined,
     camera: source.live && window.ocCamera ? window.ocCamera : undefined,   // what the camera delivered, read from its track
     bench: window.ocBench || undefined,   // a bench trial: its label, overlay, plate look and the plate's digest
-    windows_cfg: { min_s: minWinF / R, max_s: maxWinF / R, boot_s: bootF / R,
+    windows_cfg: { min_s: minWinF / R, max_s: maxWinF / R, boot_s: bootF / R, slide_s: source.live ? +(slideF / R).toFixed(2) : undefined,
                    hold_cycles: holdCycles, hold_stale_s: HOLD_STALE_S ? +HOLD_STALE_S.toFixed(1) : undefined,
                    hold_cap_s: HOLD_CAP_S ? +HOLD_CAP_S.toFixed(1) : undefined },
     // EVENT TELEMETRY (phase C): one clip-wide stream — windows with their
@@ -12444,7 +12475,7 @@ async function harvestDecode(v, geo, file) {
       const led2 = ledKey && st.ledgers[ledKey];
       if (!led2 || okKeys[ledKey]) continue;
       const pl = HV.planSpans(led2, lk, 0, horizonF,
-        { visited: visitedArr, minFrames: minWinF, joinGap: joinGapF, maxFrames: maxWinF, overlap: overlapF });
+        { visited: visitedArr, minFrames: minWinF, joinGap: joinGapF, maxFrames: maxWinF, overlap: overlapF, liveSlide: slideF });
       if (pl.windows.length && (!bestW || pl.windows[0][0] < bestW[0])) bestW = pl.windows[0];
     }
     return bestW;
@@ -12453,6 +12484,7 @@ async function harvestDecode(v, geo, file) {
   st.clips.push(clipLog);
   $("harvest").innerHTML = "<b>harvest: " + file.name + "</b> — " + (source.live ? "LIVE (" + source.kind + ")" : durS.toFixed(1) + " s, baseline " + baseline + " seeks") +
     ", overlap " + (overlapF / R).toFixed(1) + " s, window floor " + (minWinF / R).toFixed(1) + " s" +
+    (source.live ? (slideF ? ", stepping by " + (slideF / R).toFixed(1) + " s of fresh media" : ", sliding (the newest window at every decode)") : "") +
     (minWinF > userMinF ? " <span class='warn'>(raised from " + (userMinF / R).toFixed(1) +
       " s — the slowest ring needs " + (dropletF / R).toFixed(1) + " s per droplet)</span>" : "") +
     (HOLD_STALE_S ? ", bank hold " + holdCycles + " cycles (stale after " + HOLD_STALE_S.toFixed(0) + " s, cap " + HOLD_CAP_S.toFixed(0) + " s)" : "") + "<br>";
@@ -12464,7 +12496,7 @@ async function harvestDecode(v, geo, file) {
   // hand? Then nothing is seeked at all — the carried store completes
   // before the clip is touched (never pay twice for the same drop).
   const sched = OC.schedule.schedCreate({
-    R, minWinF, maxWinF, joinGapF, chunkF, overlapF, bootF,
+    R, minWinF, maxWinF, joinGapF, chunkF, overlapF, bootF, slideF,
     holdCapS: HOLD_CAP_S, holdCapWindows: 4,
     live: !!source.live, deadAirS: 30,
     carriedComplete: pa.any && pa.allOk
@@ -13799,6 +13831,7 @@ window.ocIntakeReady = (async function () {
   if (q.get("label")) $("b_label").value = q.get("label");
   if (q.get("cap")) $("b_cap").value = q.get("cap");
   if (q.get("trials")) $("b_n").value = q.get("trials");
+  if (q.get("slide") != null && $("m_slide")) $("m_slide").value = q.get("slide") === "auto" ? "" : q.get("slide");   // ?slide=0 | 3 | auto: the live window's step (2026-12-31)
   // the plate's default size: what half a screen can show
   const fitPx = Math.max(400, Math.min(+q.get("px") || 1400, screen.availHeight - 90, Math.floor(screen.availWidth / 2) - 24));
   // The size the last run used survives a reload (2026-12-28 evening: a ticket's
@@ -13969,7 +14002,8 @@ window.ocIntakeReady = (async function () {
     plate: () => ({ dring: $("b_dring").value, prof: $("b_prof").value, tiling: $("b_tiling").value, quad: $("b_quad").checked,
                     overlay: (readOverlay().ov || {}), surround: $("b_sur").value, px: +$("b_px").value, emission: $("b_emission").value }),
     camera: () => ({ dev: B.cameraDev !== undefined ? B.cameraDev : devLabel(), res: $("m_res") ? $("m_res").value : "1920x1080", capfps: captureFps(), body: B.cameraBody || "" }),
-    capture: () => ({ diag: !!window.ocDiag, gpuverify: window.ocGpuVerify ? true : undefined, triage: window.ocTriage === "steer" ? "steer" : window.ocTriage === false ? "off" : "shadow", cap: +$("b_cap").value || 240, trials: +$("b_n").value || 0, loop: +$("b_loop").value || 180 })
+    capture: () => ({ diag: !!window.ocDiag, gpuverify: window.ocGpuVerify ? true : undefined, triage: window.ocTriage === "steer" ? "steer" : window.ocTriage === false ? "off" : "shadow", cap: +$("b_cap").value || 240, trials: +$("b_n").value || 0, loop: +$("b_loop").value || 180,
+                      slide: ($("m_slide") && String($("m_slide").value).trim() !== "") ? +$("m_slide").value : "auto" })   // the live window's step (2026-12-31): auto = the floor less the seam; 0 = the newest window at every decode
   };
   function shotMatch(kind, prefer) {
     const cur = shotRead[kind](), all = shotsOf(kind);
@@ -13982,7 +14016,7 @@ window.ocIntakeReady = (async function () {
       if (kind === "camera" && (p.res || "1920x1080") === cur.res && +p.capfps === cur.capfps && (p.body || "") === cur.body &&
           (p.dev ? (String(devLabel()).toLowerCase().includes(String(p.dev).toLowerCase()) || (B.cameraDev || "").toLowerCase() === String(p.dev).toLowerCase())
                  : (!devLabel() && !B.cameraDev))) return name;
-      if (kind === "capture" && !!p.diag === cur.diag && !!p.gpuverify === !!cur.gpuverify && (p.triage || "steer") === cur.triage && +p.cap === cur.cap && +(p.trials || 0) === cur.trials && +p.loop === cur.loop) return name;
+      if (kind === "capture" && !!p.diag === cur.diag && !!p.gpuverify === !!cur.gpuverify && (p.triage || "steer") === cur.triage && +p.cap === cur.cap && +(p.trials || 0) === cur.trials && +p.loop === cur.loop && (p.slide === undefined ? "auto" : p.slide) === cur.slide) return name;
     }
     return "";
   }
@@ -13995,7 +14029,7 @@ window.ocIntakeReady = (async function () {
     const surT = $("b_sur").options[$("b_sur").selectedIndex]; 
     return "plate " + p.dring + " · " + fps + " fps" + (p.emission === "video" ? " · VIDEO" : "") + (other.length ? " + " + other.join(", ") : "") + " · " + p.px + " px on " + (surT ? surT.textContent : p.surround) +
       "   |   camera " + (c.dev || "any") + " · " + String(c.res).replace("x", "×") + " @ " + c.capfps + " fps" + (c.body ? " · body: " + c.body : "") +
-      "   |   capture diag " + (k.diag ? "ON" : "off") + " · cap " + k.cap + " s · " + (k.trials ? k.trials + " trials" : "until Stop") + " · loop " + k.loop + " s" + (k.gpuverify ? " · PARITY ORACLE on" : "") + (k.triage !== "steer" ? " · triage " + k.triage.toUpperCase() : "");
+      "   |   capture diag " + (k.diag ? "ON" : "off") + " · cap " + k.cap + " s · " + (k.trials ? k.trials + " trials" : "until Stop") + " · loop " + k.loop + " s" + (k.gpuverify ? " · PARITY ORACLE on" : "") + (k.triage !== "steer" ? " · triage " + k.triage.toUpperCase() : "") + (k.slide !== undefined && k.slide !== "auto" ? " · slide " + k.slide + " s" : "");
   }
   function refreshShotBar() {
     for (const kind in SHOT_SEL) { const sel = $(SHOT_SEL[kind]); if (sel) sel.value = shotMatch(kind, sel.value); }
@@ -14039,6 +14073,7 @@ window.ocIntakeReady = (async function () {
       if (c.cap) $("b_cap").value = String(c.cap);
       $("b_n").value = String(c.trials || 0);
       if (c.loop) $("b_loop").value = String(c.loop);
+      if ($("m_slide")) $("m_slide").value = (c.slide === undefined || c.slide === "auto") ? "" : String(c.slide);   // the live window's step (2026-12-31); a preset without it means auto
     }
   };
   const shotRemember = () => { try { localStorage.setItem("oc_shot_last", JSON.stringify(shotNames())); } catch (e) {} };
@@ -14098,7 +14133,7 @@ window.ocIntakeReady = (async function () {
   const ticketSummary = (t) => { const s0 = t.shot || {}; return [
     s0.plate && (s0.plate.dring + ((s0.plate.overlay || {}).frame_rate_hz ? " · " + s0.plate.overlay.frame_rate_hz + " fps" : "")),
     s0.camera && ((s0.camera.dev || "any camera") + " " + String(s0.camera.res || "").replace("x", "×") + " @ " + (s0.camera.capfps || "?") + (s0.camera.body ? " · " + s0.camera.body : "")),
-    s0.capture && ("diag " + (s0.capture.diag ? "on" : "off") + (s0.capture.gpuverify ? " · parity oracle on" : "") + " · cap " + s0.capture.cap + " s · " + (s0.capture.trials ? s0.capture.trials + " trials" : "until Stop"))].filter(Boolean).join("   |   "); };
+    s0.capture && ("diag " + (s0.capture.diag ? "on" : "off") + (s0.capture.gpuverify ? " · parity oracle on" : "") + " · cap " + s0.capture.cap + " s · " + (s0.capture.trials ? s0.capture.trials + " trials" : "until Stop") + (s0.capture.slide !== undefined && s0.capture.slide !== "auto" ? " · slide " + s0.capture.slide + " s" : ""))].filter(Boolean).join("   |   "); };
   async function loadTickets() {
     const out = [];
     try { const r = await fetch("capture-queue.json", { cache: "no-store" }); if (r.ok) (((await r.json()) || {}).orders || []).forEach(o => out.push(o)); } catch (e) {}
@@ -14142,6 +14177,7 @@ window.ocIntakeReady = (async function () {
     if (s0.capture) out.push({ name: "diag " + (s0.capture.diag ? "on" : "off"), ok: !!window.ocDiag === !!s0.capture.diag, pre: true });
     if (s0.capture) out.push({ name: "the parity oracle " + (s0.capture.gpuverify ? "on" : "off"), ok: !!window.ocGpuVerify === !!s0.capture.gpuverify, pre: true });
     if (s0.capture) { const wantT = s0.capture.triage || "steer"; out.push({ name: "the look triage in " + wantT + " mode", ok: (window.ocTriage === "steer" ? "steer" : window.ocTriage === false ? "off" : "shadow") === wantT, pre: true }); }
+    if (s0.capture && s0.capture.slide !== undefined) { const cur = ($("m_slide") && String($("m_slide").value).trim() !== "") ? +$("m_slide").value : "auto"; out.push({ name: "the live window steps by " + (s0.capture.slide === "auto" ? "auto (the floor less the seam)" : s0.capture.slide + " s" + (s0.capture.slide === 0 ? " (the newest window at every decode)" : "")), ok: cur === s0.capture.slide, pre: true }); }
     const nr = needAfter(t, "receiver"), np = needAfter(t, "plate");
     if (nr) {
       const rx = builtAfter(document.lastModified, nr);
@@ -14533,6 +14569,11 @@ window.ocIntakeReady = (async function () {
         (c.shadow || []).forEach(sh => { pairs += sh.pairs || 0; dis += sh.disagree || 0; dropDiff += sh.drop_diff || 0; }); });
       return { windows: clockPicks.length, counts, switches, promoted, shadow_pairs: pairs, shadow_disagree: dis, shadow_drop_diff: dropDiff, shadow_disagree_pct: pairs ? Math.round(1000 * dis / pairs) / 10 : null };
     })() : undefined;
+    // THE CLOCK'S GAPS (2026-12-31): displayed frames the camera never caught (the plate's compositor holding one
+    // and skipping the next), over the trial's windows — the yield's lever on the shared machine: 0.86 droplets
+    // per emitted slot in a window without gaps, 0.38 with four (the K = 105 run)
+    const clks = wins.map(w => (w.clock && !Array.isArray(w.clock)) ? w.clock : null).filter(c => c && typeof c.gaps === "number");
+    const clockRow = clks.length ? { windows: clks.length, gaps: clks.reduce((s, c) => s + (c.gaps || 0), 0), gaps_med: med(clks.map(c => c.gaps || 0)), dropped: clks.reduce((s, c) => s + (c.dropped || 0), 0) } : undefined;
     return {
       trial: B.trial, label: B.label, started: log ? log.started : new Date().toISOString(),
       log_name: log ? "field-" + String(log.started).replace(/[^0-9]/g, "").slice(0, 14) + ".json" : undefined,
@@ -14551,6 +14592,8 @@ window.ocIntakeReady = (async function () {
       gpu: gpuRow,
       triage: triageRow,
       clock_pick: clockPickRow,
+      clock: clockRow,
+      slide_s: ($("m_slide") && String($("m_slide").value).trim() !== "") ? +$("m_slide").value : "auto",   // the live window's step this trial ran under (2026-12-31)
       snr_db: snr, skipped_s: fs.skipped_s || 0, waits: fin.waits, grabs: fin.grabs,
       live_capture: fin.live_capture, camera: log ? log.camera : undefined,
       // the plate's health: its rendered fps and the pacer's receipt (emit.html) —

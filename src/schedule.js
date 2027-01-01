@@ -32,7 +32,8 @@
         minWinF: cfg.minWinF || 1, maxWinF: cfg.maxWinF || 0, joinGapF: cfg.joinGapF || 0,
         chunkF: cfg.chunkF || 300, overlapF: cfg.overlapF || 0, bootF: cfg.bootF || 300,
         holdCapS: cfg.holdCapS || null, holdCapWindows: cfg.holdCapWindows || 4,
-        deadAirS: cfg.deadAirS || 30, cureCap: cfg.cureCap || 4, live: !!cfg.live
+        deadAirS: cfg.deadAirS || 30, cureCap: cfg.cureCap || 4, live: !!cfg.live,
+        slideF: cfg.slideF || 0   // LIVE STEPPING (2026-12-31): a planned window waits for its whole span (harvest.planSpans liveSlide)
       },
       queue: cfg.carriedComplete ? [] : [{ f0: 0, f1: cfg.bootF || 300, kind: "boot" }],
       visited: [], grown: {},
@@ -108,6 +109,9 @@
       break;
     }
     if (tries >= 64) return null;
+    // LIVE STEPPING (2026-12-31): a planned window waits for the fresh media the planner asked for, instead of
+    // taking what exists at the floor and re-covering the same ground at the next decode
+    if (c.live && c.slideF > 0 && kind === "plan" && span[1] > availF) return { wait: true, needF: span[1] };
     if (f1 - f0 < c.minWinF) {
       // LIVE: the floor holds — a window short of it is waited for, never
       // decoded short. A recording's short tail is still decoded unless it

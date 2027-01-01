@@ -1279,7 +1279,17 @@
     var wins = [];
     for (var i = 0; i < spans.length; i++) {
       var w0 = spans[i][0], w1 = spans[i][1];
-      if (w1 - w0 < minF) {
+      if (opts.liveSlide > 0) {
+        // LIVE STEPPING (2026-12-31). A live horizon is the camera's now, not a clip's end: padding a short
+        // fresh span back from it made every window "the newest floor's worth", decoded as soon as the last
+        // decode returned — each second of media read four times over (68% of every window duplicate) and the
+        // receiver at three-quarters duty beside the plate it was filming; the plate's compositor held and
+        // skipped a frame about once in forty (the K = 105 run). Here a window takes `liveSlide` frames of fresh
+        // media past the first unknown — the scheduler waits for them — and reaches back over visited ground
+        // only as far as the floor needs. The seam back-pad below still applies.
+        w1 = w0 + opts.liveSlide;
+        if (w1 - w0 < minF) w0 = Math.max(f0, w1 - minF);
+      } else if (w1 - w0 < minF) {
         w1 = w0 + minF;
         if (w1 > f1) { w1 = f1; w0 = Math.max(f0, w1 - minF); }
       }

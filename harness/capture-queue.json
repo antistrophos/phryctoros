@@ -426,7 +426,7 @@
   },
   {
    "id": "a5aa-k105-20fps-a6700",
-   "title": "a5aa at 20 fps with a 204-character payload (K = 105): the rate at a message-sized K",
+   "title": "a5aa at 20 fps with a 204-character payload (K = 105): the rate at a message-sized K — the sliding windows (the reference for the stepping ticket)",
    "why": "Every bench run so far carried the 28-character test message (K = 17), and its time to payload is set by the windows and the identity, not by the fountain: 43 droplets banked for 17 blocks. This ticket sends a 204-character text (K = 105; the wire frame adds 6 bytes; the cap is K = 200, 394 characters) as the first reading of the rate at a message-sized K. The arithmetic: five rings, a droplet every 1.2 s on each, a quarter of the slots headers, so about 3 distinct payload droplets a second reach the bank at 20 fps; the peel needs K plus the fountain's overhead, which is the unknown here — 1.5 to 2 times K puts the payload at 160 to 210 droplets, 50 to 70 s of media, so expect t_payload of 50 to 75 s and 5 to 8 windows; the identity should seal as on the video run (by window 2). The loop is 300 s so that every ring's nominal carousel (2K + 12 = 222 droplets, 266 s at one every 1.2 s) completes inside the loop: the plate page's carousel panel should show no ring with droplets never sent. The video renders once for this payload, about 100 s for 6000 frames. What to read in each row: t_payload and the droplets banked at the peel against K (the fountain's overhead at this K — the rate's hidden factor); the windows to payload; the text byte-for-byte (the bench checks it); the per-window decode time as the bank grows (the peel's cost); the per-ring dB against the 20 fps video run's 42 / 40 / 39 / 40 / 41; the plate column as on the video tickets (presented, dropped near 0, holds of 3). Twelve trials; until Stop is welcome.",
    "twin": false,
    "count": 12,
@@ -459,7 +459,8 @@
      "triage": "steer",
      "cap": 240,
      "trials": 0,
-     "loop": 300
+     "loop": 300,
+     "slide": 0
     }
    },
    "checklist": [
@@ -473,6 +474,59 @@
    ],
    "needs_page_after": {
     "receiver": "2026-12-31T22:32:00Z",
+    "plate": "2026-12-31T23:45:00Z"
+   }
+  },
+  {
+   "id": "a5aa-k105-step-20fps-a6700",
+   "title": "a5aa at 20 fps, the 204-character payload again: stepping windows and the tolerant demodulator against the hold-and-skip",
+   "why": "The sliding-window run of this payload (18 trials, 2026-12-31 evening: t_payload 95 s median, the peel at 1.44 K) banked only half the droplets the plate emitted. Its windows carried four clock gaps each — a displayed frame the camera never caught, the plate's compositor holding one frame for two slots and skipping the next about once every two seconds — and the yield tracks them exactly: 0.86 droplets per ring per emitted slot in a window without gaps, 0.38 with four. The first ten seconds of every trial had none; they began when the receiver's decode ran continuously, re-decoding the newest nine seconds every two (68 % of every window duplicate) beside the plate on the same machine. Two changes, committed together: the live harvest now STEPS its window by the floor less the droplet seam (6.8 s of fresh media per 8-s window, each frame decoded once; the harness panel's live slide, auto), and the demodulator no longer erases a symbol for one missing frame (two observed frames fix the chord; the residual test and CRC8 still judge it). What to read against the sliding run: the clock column's gaps per window (want under 1.5), the droplets banked as a share of emitted slots (want over 0.7), t_payload (the arithmetic says 50 to 60 s over 7 to 9 windows; the step costs up to 6.8 s of exit granularity, which a short slide buys back at small K), the peel's droplets against K, the text byte-for-byte, and the plate column as before. Twelve trials; until Stop is welcome.",
+   "twin": false,
+   "count": 12,
+   "bench": true,
+   "match": {},
+   "card": {
+    "t_msg": "When IBM discovered that it was not in the business of making office equipment or business machines, but that it was in the business of processing information, then it began to navigate with clear vision."
+   },
+   "shot": {
+    "plate": {
+     "dring": "a5aa",
+     "prof": "v3",
+     "tiling": "1",
+     "quad": true,
+     "overlay": {
+      "frame_rate_hz": 20
+     },
+     "surround": "#000000",
+     "emission": "video"
+    },
+    "camera": {
+     "dev": "ILCE-6700",
+     "res": "1920x1080",
+     "capfps": 60,
+     "body": "M mode · 1/250 s · AF off · AE locked (set on the body)"
+    },
+    "capture": {
+     "diag": true,
+     "gpuverify": false,
+     "triage": "steer",
+     "cap": 240,
+     "trials": 0,
+     "loop": 300,
+     "slide": "auto"
+    }
+   },
+   "checklist": [
+    "Both pages hard-refreshed (Ctrl+F5) since the stepping-windows commit of 2026-12-31 — the page checks below show both build dates; the harness panel's live slide reads blank (auto); the bench's payload field holds the 204-character text and the loop reads 300 s",
+    "The plate window as on the K = 105 run: Open plate window at 850 px, surround black, dragged clear of the camera's view, clicked once; the cached render plays at once (the same payload and loop)",
+    "The plate's HUD reads rendered emission; the bench's plate line reads VIDEO with presented and dropped counts",
+    "Body: M mode, shutter 1/250 s, AF off, AE locked; the aperture as the K = 105 run's, unchanged for the whole run; ISO as it meters",
+    "Camera on the tripod, the plate centred; the sight shows the fiducial at 125–159 px, grade A",
+    "Capture: diag on, the parity oracle off, triage steer, loop 300 s, slide auto; the trials or until Stop",
+    "Nothing else on the GPU during the run, and this window in front; a disturbance you caused goes in the chat with its trial number"
+   ],
+   "needs_page_after": {
+    "receiver": "2027-01-01T02:00:00Z",
     "plate": "2026-12-31T23:45:00Z"
    }
   },
