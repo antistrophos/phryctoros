@@ -921,6 +921,7 @@ async function harvestDecode(v, geo, file) {
   });
   let curePoses = null;
   let clockPickNext = null;   // THE CLOCK'S PICK (2026-12-31): the union ring the next window's clock walks, chosen from this window's lock and signal on the union rings (pipeline.js frameClock)
+  const clockPicks = {}, beatPriors = {}, beatPsBy = {};   // THE CARRIED STATE PER TILE (2027-01-01): the clock's pick and the beat by tile index (pipeline.js emitterOpts) — one display's tiles share a beat, two displays do not; the first emitter's stand in the legacy fields
   let beatPrior = null;   // the look triage's beat carried into the next window (the display's frame grid in camera time): the last locked window's end phase with the trial's period
   let beatPs = [], beatPsNarrow = [];   // the locked windows' periods so far (the last 24), and those from windows whose overlap was 4 ms or narrower: the carried period is the narrow ones' median — a narrow overlap (the camera's looks swept the hold) pins the period, a wide one lets a step at the window's edge tilt it by a tenth of a millisecond, 14 ms of phase by the end of the next window
   while (true) {
@@ -1061,6 +1062,7 @@ async function harvestDecode(v, geo, file) {
       // a cure window decodes under the track's consensus pose (rung 3)
       regPrior: win.kind === "cure" && curePoses && curePoses.length ? curePoses : undefined,
       frameClock: window.ocClockOff ? false : undefined, triage: window.ocTriage, beat: beatPrior || undefined, clockPick: clockPickNext !== null ? clockPickNext : undefined,   // ?clock=0: the frame clock off (pipeline.js frameClock)
+      beats: Object.keys(beatPriors).length ? beatPriors : undefined, clockPicks: Object.keys(clockPicks).length ? clockPicks : undefined,   // per tile (2027-01-01)
       gpu: window.ocGpuSample !== false, gpuVerify: window.ocGpuVerify || undefined,   // the sampler on the GPU in the decode worker (gpusample.js); ?gpu=0 / ?gpuverify=1
       diag: window.ocDiag ? true : undefined   // ?diag=1: the beacon row's raw receipts ride into the field log
     });
@@ -1114,6 +1116,7 @@ async function harvestDecode(v, geo, file) {
         maxEmitters: isV3h ? 6 : 4, payload: true,
         plateSolve: isV3h && $("m_solve").checked, beacon: isV3h && $("m_beacon").checked,
         frameClock: window.ocClockOff ? false : undefined, triage: window.ocTriage, beat: beatPrior || undefined, clockPick: clockPickNext !== null ? clockPickNext : undefined,
+        beats: Object.keys(beatPriors).length ? beatPriors : undefined, clockPicks: Object.keys(clockPicks).length ? clockPicks : undefined,
         gpu: window.ocGpuSample !== false, gpuVerify: window.ocGpuVerify || undefined,
         regPrior: poses
       });
@@ -1147,32 +1150,45 @@ async function harvestDecode(v, geo, file) {
     }
     // THE CLOCK'S PICK (2026-12-31): the next window's clock ring from this window's verdicts on the union rings — the
     // fallback (a0) when it locked and no other union ring read 3 dB stronger; else the strongest other ring that locked
-    if (profile.clock_ring === "union" && res.emitters && res.emitters[0] && Array.isArray(res.emitters[0].annuli)) {
+    if (profile.clock_ring === "union" && res.emitters && res.emitters.length) {
       const union = (profile.clock_union && profile.clock_union.length) ? profile.clock_union : [profile.clock_fallback], fb = profile.clock_fallback;
-      const verdict = ix => { const a = res.emitters[0].annuli.find(x => x && x.annulus === ix); if (!a) return null;
-        const vals = a.snr_db ? Object.values(a.snr_db).filter(v => typeof v === "number") : []; return { locked: a.alignLag != null, snr: vals.length ? vals.reduce((u, v) => u + v, 0) / vals.length : null }; };
-      const vf = verdict(fb), others = union.filter(ix => ix !== fb).map(ix => ({ ix, v: verdict(ix) })).filter(o => o.v && o.v.locked).sort((a, b) => (b.v.snr || 0) - (a.v.snr || 0));
-      let choice = fb, why = "the fallback ring locked";
-      if (!vf || !vf.locked) { if (others.length) { choice = others[0].ix; why = "the fallback ring did not lock; a" + others[0].ix + " did"; } else why = "nothing locked: the fallback ring"; }
-      else if (others.length && others[0].v.snr != null && vf.snr != null && others[0].v.snr >= vf.snr + 3) { choice = others[0].ix; why = "a" + others[0].ix + " read " + (others[0].v.snr - vf.snr).toFixed(1) + " dB stronger"; }
-      clockPickNext = choice;
-      wRec.clock_pick_next = { ring: choice, why };
+      // PER TILE (2027-01-01): each emitter's own verdicts choose the ring its clock walks next window; the first emitter's choice stands in the legacy field
+      const byTile = {};
+      res.emitters.forEach((em, ei) => {
+        if (!em || !Array.isArray(em.annuli)) return;
+        const verdict = ix => { const a = em.annuli.find(x => x && x.annulus === ix); if (!a) return null;
+          const vals = a.snr_db ? Object.values(a.snr_db).filter(v => typeof v === "number") : []; return { locked: a.alignLag != null, snr: vals.length ? vals.reduce((u, v) => u + v, 0) / vals.length : null }; };
+        const vf = verdict(fb), others = union.filter(ix => ix !== fb).map(ix => ({ ix, v: verdict(ix) })).filter(o => o.v && o.v.locked).sort((a, b) => (b.v.snr || 0) - (a.v.snr || 0));
+        let choice = fb, why = "the fallback ring locked";
+        if (!vf || !vf.locked) { if (others.length) { choice = others[0].ix; why = "the fallback ring did not lock; a" + others[0].ix + " did"; } else why = "nothing locked: the fallback ring"; }
+        else if (others.length && others[0].v.snr != null && vf.snr != null && others[0].v.snr >= vf.snr + 3) { choice = others[0].ix; why = "a" + others[0].ix + " read " + (others[0].v.snr - vf.snr).toFixed(1) + " dB stronger"; }
+        const tileK = (typeof em.tile === "number" && em.tile >= 0) ? em.tile : (ei === 0 ? 0 : null);
+        if (tileK !== null) { clockPicks[tileK] = choice; byTile[tileK] = { ring: choice, why }; }
+        if (ei === 0) { clockPickNext = choice; wRec.clock_pick_next = { ring: choice, why }; }
+      });
+      if (Object.keys(byTile).length > 1 && wRec.clock_pick_next) wRec.clock_pick_next.by_tile = byTile;
     }
     // THE LOOK TRIAGE, shadow mode (pipeline.js triageShadow, 2026-12-30): what the triage would have picked against what the clock decided; its beat becomes the next window's prior
     const tris = (res.emitters || []).map(e => e && e.triage).filter(Boolean);
     if (tris.length) {
       const tr = tris[0];
       wRec.triage = tris.length === 1 ? tr : tris;
-      const lockedTri = tris.find(t => t.beat_carry && t.beat_carry.locked);
-      if (lockedTri) {
-        const bs = lockedTri.beat_carry;   // the window's own beat when it locked, else the labels' (in steer mode the picks alone leave the window's own loose)
-        beatPs.push(bs.P); if (beatPs.length > 24) beatPs.shift();
-        if (bs.width_ms <= 4) { beatPsNarrow.push(bs.P); if (beatPsNarrow.length > 24) beatPsNarrow.shift(); }
-        const pool = beatPsNarrow.length >= 3 ? beatPsNarrow : beatPs;
+      // THE BEAT PER TILE (2027-01-01): each emitter's locked beat is carried for its own tile, with its own period pool (one display's tiles share a
+      // beat, two displays do not); the first emitter's beat and pools stand in the legacy fields
+      (res.emitters || []).forEach((em, ei) => {
+        const t = em && em.triage; if (!t || !t.beat_carry || !t.beat_carry.locked) return;
+        const bs = t.beat_carry;   // the window's own beat when it locked, else the labels' (in steer mode the picks alone leave the window's own loose)
+        const tileK = (typeof em.tile === "number" && em.tile >= 0) ? em.tile : 0;
+        const pools = beatPsBy[tileK] || (beatPsBy[tileK] = { all: [], narrow: [] });
+        pools.all.push(bs.P); if (pools.all.length > 24) pools.all.shift();
+        if (bs.width_ms <= 4) { pools.narrow.push(bs.P); if (pools.narrow.length > 24) pools.narrow.shift(); }
+        const pool = pools.narrow.length >= 3 ? pools.narrow : pools.all;
         const Ps = pool.slice().sort((a, b) => a - b), Pm = Ps[Ps.length >> 1];
-        beatPrior = { locked: true, P: Pm, P_ms: Math.round(Pm * 1e5) / 100, t0: bs.t0, phi: ((bs.t0 % Pm) + Pm) % Pm, from_w: wrun, n_P: pool.length, P_from: pool === beatPsNarrow ? "narrow" : "all" };
-        tr.prior_next = { P_ms: beatPrior.P_ms, from: beatPrior.P_from, n: beatPrior.n_P };   // what the next window will be judged against
-      }
+        const prior = { locked: true, P: Pm, P_ms: Math.round(Pm * 1e5) / 100, t0: bs.t0, phi: ((bs.t0 % Pm) + Pm) % Pm, from_w: wrun, n_P: pool.length, P_from: pool === pools.narrow ? "narrow" : "all", tile: tileK };
+        beatPriors[tileK] = prior;
+        t.prior_next = { P_ms: prior.P_ms, from: prior.P_from, n: prior.n_P, tile: tileK };   // what the next window will be judged against
+        if (ei === 0) { beatPrior = prior; beatPs = pools.all; beatPsNarrow = pools.narrow; }
+      });
       const bsj = tr.beat_self && tr.beat_self.jumps ? tr.beat_self.jumps : [];
       const stA = tr.steer;
       line += " — <span class='dim'>triage " + tr.mode + (stA ? (stA.why ? ": not steered (" + stA.why + ")" : ": " + stA.looks_sampled + " of " + stA.looks_total + " looks (" + Math.round(100 * stA.looks_sampled / Math.max(1, stA.looks_total)) + "%), " + stA.fallback_slots + " fallback slot" + (stA.fallback_slots === 1 ? "" : "s") + ", " + stA.anchor + " beat" + (stA.frames != null ? ", " + stA.frames + " frames" : "")) : "") +

@@ -914,11 +914,19 @@
     obs.forEach(function (o) {
       var idn = o.identity;
       if (!idn || (idn.K === null && idn.pcrc === null && idn.session16 === null)) return;
-      var bank = null, opKey = "operator";
-      if (o.ctx && o.plate) bank = o.plate.idBank || (o.plate.idBank = {});
+      var bank = null, opKey = "operator", shared = (store.tiling || 1) > 1;
+      // ONE BANK FOR AN ARRAY'S TILES (2027-01-01). The identity's three components — K, the wire's CRC16, the
+      // session — carry no tile, so the tiles of one array (one plate, one emission: the validator refuses a mixed
+      // array) announce the same tag, and a read is distinct by ring, slot AND tile seed (fountain.identityOf), so
+      // a component read once on each tile is confirmed. Before the seal the tiles share one operator bank; after
+      // it the bank rides the context, and every plate of the context reads and confirms against it. The beacon's
+      // chunk banks stay per emitter: their envelopes differ at the tile byte. A single plate is unchanged.
+      if (o.ctx && shared && o.ctx.idBank) bank = o.ctx.idBank;
+      else if (o.ctx && o.plate) bank = o.plate.idBank || (o.plate.idBank = {});
       else if (o.prov) bank = o.prov.idBank || (o.prov.idBank = {});
       else if (o.operator) {
-        if (opts && opts.emIds && opts.emIds[o.index] != null) {
+        if (shared) { opKey = "operator:array"; bank = lease.operatorIdBankArray || (lease.operatorIdBankArray = {}); }
+        else if (opts && opts.emIds && opts.emIds[o.index] != null) {
           opKey = "operator:" + opts.emIds[o.index];
           var ibanks = lease.operatorIdBanks || (lease.operatorIdBanks = {});
           bank = ibanks[opKey] || (ibanks[opKey] = {});
@@ -952,6 +960,7 @@
       o.sealedTag = tag;
       routeSeal(o);                                // binds, rebinds or refreshes; operator-merge + adoption ride along
       if (o.plate) o.plate.idBank = bank;          // the bank follows the emitter onto the (new) context's plate
+      if (shared && o.ctx) o.ctx.idBank = bank;    // an array's bank rides the context: every tile reads and confirms against it (2027-01-01)
       events.push(known ? { ev: "id-confirm", tag: tag, target: targetLabel, index: o.index }
                         : { ev: "bank-seal", tag: tag, session: bank.session.v, target: targetLabel, index: o.index, by: "headers" });
     });

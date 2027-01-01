@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- single-file build 2026-12-31 — regenerate with build_standalone.py -->
+<!-- single-file build 2027-01-01 — regenerate with build_standalone.py -->
 
 <html lang="en">
 <head>
@@ -7046,7 +7046,7 @@
         else if (isHeaderASlot(d.c, g, rIx)) { var ha = parseHeader(d.bytes, g); if (ha) { kind = "A"; key = ha.K; } }
         if (kind === null) continue;
         var slot = tally[kind][key] || (tally[kind][key] = { n: 0, pairs: {} });
-        slot.n++; slot.pairs[rIx + ":" + d.c] = 1; n[kind]++;
+        slot.n++; slot.pairs[rIx + ":" + d.c + "@" + (ring.seed != null ? ring.seed : base)] = 1; n[kind]++;   // the read's key: ring, slot and the TILE's seed (2027-01-01), so an array's tiles reading one slot are two reads
       }
     }
     var maj = function (t) {
@@ -8049,11 +8049,19 @@
     obs.forEach(function (o) {
       var idn = o.identity;
       if (!idn || (idn.K === null && idn.pcrc === null && idn.session16 === null)) return;
-      var bank = null, opKey = "operator";
-      if (o.ctx && o.plate) bank = o.plate.idBank || (o.plate.idBank = {});
+      var bank = null, opKey = "operator", shared = (store.tiling || 1) > 1;
+      // ONE BANK FOR AN ARRAY'S TILES (2027-01-01). The identity's three components — K, the wire's CRC16, the
+      // session — carry no tile, so the tiles of one array (one plate, one emission: the validator refuses a mixed
+      // array) announce the same tag, and a read is distinct by ring, slot AND tile seed (fountain.identityOf), so
+      // a component read once on each tile is confirmed. Before the seal the tiles share one operator bank; after
+      // it the bank rides the context, and every plate of the context reads and confirms against it. The beacon's
+      // chunk banks stay per emitter: their envelopes differ at the tile byte. A single plate is unchanged.
+      if (o.ctx && shared && o.ctx.idBank) bank = o.ctx.idBank;
+      else if (o.ctx && o.plate) bank = o.plate.idBank || (o.plate.idBank = {});
       else if (o.prov) bank = o.prov.idBank || (o.prov.idBank = {});
       else if (o.operator) {
-        if (opts && opts.emIds && opts.emIds[o.index] != null) {
+        if (shared) { opKey = "operator:array"; bank = lease.operatorIdBankArray || (lease.operatorIdBankArray = {}); }
+        else if (opts && opts.emIds && opts.emIds[o.index] != null) {
           opKey = "operator:" + opts.emIds[o.index];
           var ibanks = lease.operatorIdBanks || (lease.operatorIdBanks = {});
           bank = ibanks[opKey] || (ibanks[opKey] = {});
@@ -8087,6 +8095,7 @@
       o.sealedTag = tag;
       routeSeal(o);                                // binds, rebinds or refreshes; operator-merge + adoption ride along
       if (o.plate) o.plate.idBank = bank;          // the bank follows the emitter onto the (new) context's plate
+      if (shared && o.ctx) o.ctx.idBank = bank;    // an array's bank rides the context: every tile reads and confirms against it (2027-01-01)
       events.push(known ? { ev: "id-confirm", tag: tag, target: targetLabel, index: o.index }
                         : { ev: "bank-seal", tag: tag, session: bank.session.v, target: targetLabel, index: o.index, by: "headers" });
     });
@@ -10039,6 +10048,7 @@
     var ringsByEmitter = tilesN > 1 && opts.payload ? [] : null;
 
     var results = emitters.map(function (em, emIdx) {
+      var optsE = emitterOpts(opts, tileOf ? tileOf[emIdx] : -1);   // the beat and the clock's pick carried for THIS tile (2027-01-01)
       // THE ARRAY RIG (phase 1): with a variant map riding the profile, this
       // emitter's beacon descriptor carries its own TILE's lists — tile
       // identity is positional (tileOf, filled right after registration), so
@@ -10079,7 +10089,7 @@
       // numbering gap, send their fallbacks to a second job (band 2) and the clock is walked again with both. A
       // window without a beat, and a window whose clock stands aside, run as today. Steering changes which looks
       // are sampled, never how: the parity oracle holds on every look that is.
-      var plan = (opts.triage === "steer" && opts.frameClock !== false) ? triagePlan(groups, tracksH[emIdx].Hs, chans, profile, opts) : null;
+      var plan = (opts.triage === "steer" && opts.frameClock !== false) ? triagePlan(groups, tracksH[emIdx].Hs, chans, profile, optsE) : null;
       var band = (plan && plan.band1) ? plan.band1 : null, gjob = null, gjob2 = null, gpuRun = null;
       if (opts.gpu && opts.gpu.ok) {
         gpuRun = function (set) { return opts.gpu.run(groups, tracksH[emIdx].Hs, chans, sampOptsFor, set || undefined); };
@@ -10110,7 +10120,7 @@
         return g;
       };
       var tFc = T && tnow();
-      var fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, band ? Object.assign({}, opts, { lookSet: band }) : opts, sample, transform, sampOptsFor, T, tnow, sampleLook);
+      var fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, band ? Object.assign({}, optsE, { lookSet: band }) : optsE, sample, transform, sampOptsFor, T, tnow, sampleLook);
       var steer = null;
       if (plan) {
         if (band && fc.clock) {
@@ -10118,7 +10128,7 @@
           if (gate.looks) {
             if (gpuRun) { try { gjob2 = gpuRun(gate.band2); } catch (eG2) { gjob2 = null; } }
             var both = Object.assign({}, band, gate.band2);
-            fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, Object.assign({}, opts, { lookSet: both }), sample, transform, sampOptsFor, T, tnow, sampleLook);
+            fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, Object.assign({}, optsE, { lookSet: both }), sample, transform, sampOptsFor, T, tnow, sampleLook);
           }
           steer = { mode: "steer", anchor: plan.anchor, slots: plan.slots, picks: plan.picks, looks_total: plan.looks, looks_sampled: plan.picks + (gate.looks || 0),
                     fallback_slots: gate.flagged, fallbacks: gate.looks || 0, flagged: gate.whys, unseen: gate.unseen, bands: gjob2 ? 2 : 1, frames: fc.clock ? fc.groups.length : null, plan_ms: plan.ms,
@@ -10126,7 +10136,7 @@
         } else if (band && !fc.clock) {
           // the clock stood aside on the picks (beacon unreadable, …): the window runs as today, every look sampled
           if (gpuRun) { try { gjob = gpuRun(null); gjob2 = null; } catch (eG3) { gjob = null; } }
-          fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, opts, sample, transform, sampOptsFor, T, tnow, sampleLook);
+          fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, optsE, sample, transform, sampOptsFor, T, tnow, sampleLook);
           steer = { mode: "steer", anchor: plan.anchor, why: "clock stood aside on the picks: " + (fc.why || "identity"), looks_total: plan.looks, looks_sampled: plan.looks, plan_ms: plan.ms };
         } else steer = { mode: "steer", anchor: plan.anchor, why: plan.why, looks_total: plan.looks, looks_sampled: plan.looks, plan_ms: plan.ms };
         gpuNote();
@@ -10135,7 +10145,7 @@
       if (T) T.clock = (T.clock || 0) + (tnow() - tFc);
       // THE LOOK TRIAGE: shadow mode reports what the triage would pick against what the clock decided (triageShadow); steer mode reports its plan and the beat to carry (triageSteerBrief)
       var tri = (opts.triage === "steer") ? (fc.clock ? triageSteerBrief(plan, steer, fc, profile) : null)
-              : (opts.triage !== false && fc.clock) ? triageShadow(fc, groups, tracksH[emIdx].Hs, chans, profile, opts) : null;
+              : (opts.triage !== false && fc.clock) ? triageShadow(fc, groups, tracksH[emIdx].Hs, chans, profile, optsE) : null;
       if (T && tri) T.triage = (T.triage || 0) + (tri.brief.ms || 0);
       var annuliPairs = chans.map(function (a) {
         var kmax = Math.max.apply(null, a.boundary.harmonics) + 4;
@@ -11377,6 +11387,18 @@
   // partials pull the step's median down, and the band was empty — the labels
   // called no straddler the clock had. The step (the median of the news) is
   // for the receipt
+  /* THE CARRIED STATE PER TILE (2027-01-01). The beat is the display's frame grid and the clock's pick a verdict on
+     one emitter's rings, so a caller may carry them per tile: opts.beats and opts.clockPicks map a tile index to the
+     value, "*" standing for the rest; one display's tiles share a beat, two displays do not. A single opts.beat or
+     opts.clockPick still applies to every emitter, as before. Pure; exported for the suite. */
+  function emitterOpts(opts, tile) {
+    if (!opts || (!opts.beats && !opts.clockPicks)) return opts;
+    var k = (typeof tile === "number" && tile >= 0) ? tile : 0, out = Object.assign({}, opts);
+    var pickFrom = function (m) { if (!m) return undefined; if (m[k] !== undefined) return m[k]; if (m["*"] !== undefined) return m["*"]; return undefined; };
+    if (opts.beats) { var b = pickFrom(opts.beats); if (b !== undefined) out.beat = b; }
+    if (opts.clockPicks) { var c = pickFrom(opts.clockPicks); if (c !== undefined) out.clockPick = c; }
+    return out;
+  }
   function triageLabels(looks, mask) {
     var n = looks.length, D = new Float64Array(n); D[0] = NaN;
     for (var i = 1; i < n; i++) {
@@ -11630,7 +11652,7 @@
   function round1(x) { return Math.round(x * 10) / 10; }
 
   var API = { decodeSequence: decodeSequence, decodeV3Auto: decodeV3Auto, placeByHints: placeByHints, clockWalk: clockWalk,
-              beatFit: beatFit, beatSlot: beatSlot, wrapHalf: wrapHalf, labelFrames: labelFrames, ringMask: ringMask, triageLabels: triageLabels, triageShadow: triageShadow, steerOrder: steerOrder, steerGate: steerGate, triagePlan: triagePlan };   // the look triage's pieces, for the suite (2026-12-30)
+              beatFit: beatFit, beatSlot: beatSlot, wrapHalf: wrapHalf, labelFrames: labelFrames, ringMask: ringMask, triageLabels: triageLabels, triageShadow: triageShadow, steerOrder: steerOrder, steerGate: steerGate, triagePlan: triagePlan, emitterOpts: emitterOpts };   // the look triage's pieces, for the suite (2026-12-30); the carried state per tile (2027-01-01)
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   global.OC = global.OC || {}; global.OC.pipeline = API;
 })(typeof window !== "undefined" ? window : globalThis);
@@ -12555,6 +12577,7 @@ async function harvestDecode(v, geo, file) {
   });
   let curePoses = null;
   let clockPickNext = null;   // THE CLOCK'S PICK (2026-12-31): the union ring the next window's clock walks, chosen from this window's lock and signal on the union rings (pipeline.js frameClock)
+  const clockPicks = {}, beatPriors = {}, beatPsBy = {};   // THE CARRIED STATE PER TILE (2027-01-01): the clock's pick and the beat by tile index (pipeline.js emitterOpts) — one display's tiles share a beat, two displays do not; the first emitter's stand in the legacy fields
   let beatPrior = null;   // the look triage's beat carried into the next window (the display's frame grid in camera time): the last locked window's end phase with the trial's period
   let beatPs = [], beatPsNarrow = [];   // the locked windows' periods so far (the last 24), and those from windows whose overlap was 4 ms or narrower: the carried period is the narrow ones' median — a narrow overlap (the camera's looks swept the hold) pins the period, a wide one lets a step at the window's edge tilt it by a tenth of a millisecond, 14 ms of phase by the end of the next window
   while (true) {
@@ -12695,6 +12718,7 @@ async function harvestDecode(v, geo, file) {
       // a cure window decodes under the track's consensus pose (rung 3)
       regPrior: win.kind === "cure" && curePoses && curePoses.length ? curePoses : undefined,
       frameClock: window.ocClockOff ? false : undefined, triage: window.ocTriage, beat: beatPrior || undefined, clockPick: clockPickNext !== null ? clockPickNext : undefined,   // ?clock=0: the frame clock off (pipeline.js frameClock)
+      beats: Object.keys(beatPriors).length ? beatPriors : undefined, clockPicks: Object.keys(clockPicks).length ? clockPicks : undefined,   // per tile (2027-01-01)
       gpu: window.ocGpuSample !== false, gpuVerify: window.ocGpuVerify || undefined,   // the sampler on the GPU in the decode worker (gpusample.js); ?gpu=0 / ?gpuverify=1
       diag: window.ocDiag ? true : undefined   // ?diag=1: the beacon row's raw receipts ride into the field log
     });
@@ -12748,6 +12772,7 @@ async function harvestDecode(v, geo, file) {
         maxEmitters: isV3h ? 6 : 4, payload: true,
         plateSolve: isV3h && $("m_solve").checked, beacon: isV3h && $("m_beacon").checked,
         frameClock: window.ocClockOff ? false : undefined, triage: window.ocTriage, beat: beatPrior || undefined, clockPick: clockPickNext !== null ? clockPickNext : undefined,
+        beats: Object.keys(beatPriors).length ? beatPriors : undefined, clockPicks: Object.keys(clockPicks).length ? clockPicks : undefined,
         gpu: window.ocGpuSample !== false, gpuVerify: window.ocGpuVerify || undefined,
         regPrior: poses
       });
@@ -12781,32 +12806,45 @@ async function harvestDecode(v, geo, file) {
     }
     // THE CLOCK'S PICK (2026-12-31): the next window's clock ring from this window's verdicts on the union rings — the
     // fallback (a0) when it locked and no other union ring read 3 dB stronger; else the strongest other ring that locked
-    if (profile.clock_ring === "union" && res.emitters && res.emitters[0] && Array.isArray(res.emitters[0].annuli)) {
+    if (profile.clock_ring === "union" && res.emitters && res.emitters.length) {
       const union = (profile.clock_union && profile.clock_union.length) ? profile.clock_union : [profile.clock_fallback], fb = profile.clock_fallback;
-      const verdict = ix => { const a = res.emitters[0].annuli.find(x => x && x.annulus === ix); if (!a) return null;
-        const vals = a.snr_db ? Object.values(a.snr_db).filter(v => typeof v === "number") : []; return { locked: a.alignLag != null, snr: vals.length ? vals.reduce((u, v) => u + v, 0) / vals.length : null }; };
-      const vf = verdict(fb), others = union.filter(ix => ix !== fb).map(ix => ({ ix, v: verdict(ix) })).filter(o => o.v && o.v.locked).sort((a, b) => (b.v.snr || 0) - (a.v.snr || 0));
-      let choice = fb, why = "the fallback ring locked";
-      if (!vf || !vf.locked) { if (others.length) { choice = others[0].ix; why = "the fallback ring did not lock; a" + others[0].ix + " did"; } else why = "nothing locked: the fallback ring"; }
-      else if (others.length && others[0].v.snr != null && vf.snr != null && others[0].v.snr >= vf.snr + 3) { choice = others[0].ix; why = "a" + others[0].ix + " read " + (others[0].v.snr - vf.snr).toFixed(1) + " dB stronger"; }
-      clockPickNext = choice;
-      wRec.clock_pick_next = { ring: choice, why };
+      // PER TILE (2027-01-01): each emitter's own verdicts choose the ring its clock walks next window; the first emitter's choice stands in the legacy field
+      const byTile = {};
+      res.emitters.forEach((em, ei) => {
+        if (!em || !Array.isArray(em.annuli)) return;
+        const verdict = ix => { const a = em.annuli.find(x => x && x.annulus === ix); if (!a) return null;
+          const vals = a.snr_db ? Object.values(a.snr_db).filter(v => typeof v === "number") : []; return { locked: a.alignLag != null, snr: vals.length ? vals.reduce((u, v) => u + v, 0) / vals.length : null }; };
+        const vf = verdict(fb), others = union.filter(ix => ix !== fb).map(ix => ({ ix, v: verdict(ix) })).filter(o => o.v && o.v.locked).sort((a, b) => (b.v.snr || 0) - (a.v.snr || 0));
+        let choice = fb, why = "the fallback ring locked";
+        if (!vf || !vf.locked) { if (others.length) { choice = others[0].ix; why = "the fallback ring did not lock; a" + others[0].ix + " did"; } else why = "nothing locked: the fallback ring"; }
+        else if (others.length && others[0].v.snr != null && vf.snr != null && others[0].v.snr >= vf.snr + 3) { choice = others[0].ix; why = "a" + others[0].ix + " read " + (others[0].v.snr - vf.snr).toFixed(1) + " dB stronger"; }
+        const tileK = (typeof em.tile === "number" && em.tile >= 0) ? em.tile : (ei === 0 ? 0 : null);
+        if (tileK !== null) { clockPicks[tileK] = choice; byTile[tileK] = { ring: choice, why }; }
+        if (ei === 0) { clockPickNext = choice; wRec.clock_pick_next = { ring: choice, why }; }
+      });
+      if (Object.keys(byTile).length > 1 && wRec.clock_pick_next) wRec.clock_pick_next.by_tile = byTile;
     }
     // THE LOOK TRIAGE, shadow mode (pipeline.js triageShadow, 2026-12-30): what the triage would have picked against what the clock decided; its beat becomes the next window's prior
     const tris = (res.emitters || []).map(e => e && e.triage).filter(Boolean);
     if (tris.length) {
       const tr = tris[0];
       wRec.triage = tris.length === 1 ? tr : tris;
-      const lockedTri = tris.find(t => t.beat_carry && t.beat_carry.locked);
-      if (lockedTri) {
-        const bs = lockedTri.beat_carry;   // the window's own beat when it locked, else the labels' (in steer mode the picks alone leave the window's own loose)
-        beatPs.push(bs.P); if (beatPs.length > 24) beatPs.shift();
-        if (bs.width_ms <= 4) { beatPsNarrow.push(bs.P); if (beatPsNarrow.length > 24) beatPsNarrow.shift(); }
-        const pool = beatPsNarrow.length >= 3 ? beatPsNarrow : beatPs;
+      // THE BEAT PER TILE (2027-01-01): each emitter's locked beat is carried for its own tile, with its own period pool (one display's tiles share a
+      // beat, two displays do not); the first emitter's beat and pools stand in the legacy fields
+      (res.emitters || []).forEach((em, ei) => {
+        const t = em && em.triage; if (!t || !t.beat_carry || !t.beat_carry.locked) return;
+        const bs = t.beat_carry;   // the window's own beat when it locked, else the labels' (in steer mode the picks alone leave the window's own loose)
+        const tileK = (typeof em.tile === "number" && em.tile >= 0) ? em.tile : 0;
+        const pools = beatPsBy[tileK] || (beatPsBy[tileK] = { all: [], narrow: [] });
+        pools.all.push(bs.P); if (pools.all.length > 24) pools.all.shift();
+        if (bs.width_ms <= 4) { pools.narrow.push(bs.P); if (pools.narrow.length > 24) pools.narrow.shift(); }
+        const pool = pools.narrow.length >= 3 ? pools.narrow : pools.all;
         const Ps = pool.slice().sort((a, b) => a - b), Pm = Ps[Ps.length >> 1];
-        beatPrior = { locked: true, P: Pm, P_ms: Math.round(Pm * 1e5) / 100, t0: bs.t0, phi: ((bs.t0 % Pm) + Pm) % Pm, from_w: wrun, n_P: pool.length, P_from: pool === beatPsNarrow ? "narrow" : "all" };
-        tr.prior_next = { P_ms: beatPrior.P_ms, from: beatPrior.P_from, n: beatPrior.n_P };   // what the next window will be judged against
-      }
+        const prior = { locked: true, P: Pm, P_ms: Math.round(Pm * 1e5) / 100, t0: bs.t0, phi: ((bs.t0 % Pm) + Pm) % Pm, from_w: wrun, n_P: pool.length, P_from: pool === pools.narrow ? "narrow" : "all", tile: tileK };
+        beatPriors[tileK] = prior;
+        t.prior_next = { P_ms: prior.P_ms, from: prior.P_from, n: prior.n_P, tile: tileK };   // what the next window will be judged against
+        if (ei === 0) { beatPrior = prior; beatPs = pools.all; beatPsNarrow = pools.narrow; }
+      });
       const bsj = tr.beat_self && tr.beat_self.jumps ? tr.beat_self.jumps : [];
       const stA = tr.steer;
       line += " — <span class='dim'>triage " + tr.mode + (stA ? (stA.why ? ": not steered (" + stA.why + ")" : ": " + stA.looks_sampled + " of " + stA.looks_total + " looks (" + Math.round(100 * stA.looks_sampled / Math.max(1, stA.looks_total)) + "%), " + stA.fallback_slots + " fallback slot" + (stA.fallback_slots === 1 ? "" : "s") + ", " + stA.anchor + " beat" + (stA.frames != null ? ", " + stA.frames + " frames" : "")) : "") +

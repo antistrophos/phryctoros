@@ -356,6 +356,7 @@
     var ringsByEmitter = tilesN > 1 && opts.payload ? [] : null;
 
     var results = emitters.map(function (em, emIdx) {
+      var optsE = emitterOpts(opts, tileOf ? tileOf[emIdx] : -1);   // the beat and the clock's pick carried for THIS tile (2027-01-01)
       // THE ARRAY RIG (phase 1): with a variant map riding the profile, this
       // emitter's beacon descriptor carries its own TILE's lists — tile
       // identity is positional (tileOf, filled right after registration), so
@@ -396,7 +397,7 @@
       // numbering gap, send their fallbacks to a second job (band 2) and the clock is walked again with both. A
       // window without a beat, and a window whose clock stands aside, run as today. Steering changes which looks
       // are sampled, never how: the parity oracle holds on every look that is.
-      var plan = (opts.triage === "steer" && opts.frameClock !== false) ? triagePlan(groups, tracksH[emIdx].Hs, chans, profile, opts) : null;
+      var plan = (opts.triage === "steer" && opts.frameClock !== false) ? triagePlan(groups, tracksH[emIdx].Hs, chans, profile, optsE) : null;
       var band = (plan && plan.band1) ? plan.band1 : null, gjob = null, gjob2 = null, gpuRun = null;
       if (opts.gpu && opts.gpu.ok) {
         gpuRun = function (set) { return opts.gpu.run(groups, tracksH[emIdx].Hs, chans, sampOptsFor, set || undefined); };
@@ -427,7 +428,7 @@
         return g;
       };
       var tFc = T && tnow();
-      var fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, band ? Object.assign({}, opts, { lookSet: band }) : opts, sample, transform, sampOptsFor, T, tnow, sampleLook);
+      var fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, band ? Object.assign({}, optsE, { lookSet: band }) : optsE, sample, transform, sampOptsFor, T, tnow, sampleLook);
       var steer = null;
       if (plan) {
         if (band && fc.clock) {
@@ -435,7 +436,7 @@
           if (gate.looks) {
             if (gpuRun) { try { gjob2 = gpuRun(gate.band2); } catch (eG2) { gjob2 = null; } }
             var both = Object.assign({}, band, gate.band2);
-            fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, Object.assign({}, opts, { lookSet: both }), sample, transform, sampOptsFor, T, tnow, sampleLook);
+            fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, Object.assign({}, optsE, { lookSet: both }), sample, transform, sampOptsFor, T, tnow, sampleLook);
           }
           steer = { mode: "steer", anchor: plan.anchor, slots: plan.slots, picks: plan.picks, looks_total: plan.looks, looks_sampled: plan.picks + (gate.looks || 0),
                     fallback_slots: gate.flagged, fallbacks: gate.looks || 0, flagged: gate.whys, unseen: gate.unseen, bands: gjob2 ? 2 : 1, frames: fc.clock ? fc.groups.length : null, plan_ms: plan.ms,
@@ -443,7 +444,7 @@
         } else if (band && !fc.clock) {
           // the clock stood aside on the picks (beacon unreadable, …): the window runs as today, every look sampled
           if (gpuRun) { try { gjob = gpuRun(null); gjob2 = null; } catch (eG3) { gjob = null; } }
-          fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, opts, sample, transform, sampOptsFor, T, tnow, sampleLook);
+          fc = frameClock(groups, tracksH[emIdx].Hs, chans, profile, optsE, sample, transform, sampOptsFor, T, tnow, sampleLook);
           steer = { mode: "steer", anchor: plan.anchor, why: "clock stood aside on the picks: " + (fc.why || "identity"), looks_total: plan.looks, looks_sampled: plan.looks, plan_ms: plan.ms };
         } else steer = { mode: "steer", anchor: plan.anchor, why: plan.why, looks_total: plan.looks, looks_sampled: plan.looks, plan_ms: plan.ms };
         gpuNote();
@@ -452,7 +453,7 @@
       if (T) T.clock = (T.clock || 0) + (tnow() - tFc);
       // THE LOOK TRIAGE: shadow mode reports what the triage would pick against what the clock decided (triageShadow); steer mode reports its plan and the beat to carry (triageSteerBrief)
       var tri = (opts.triage === "steer") ? (fc.clock ? triageSteerBrief(plan, steer, fc, profile) : null)
-              : (opts.triage !== false && fc.clock) ? triageShadow(fc, groups, tracksH[emIdx].Hs, chans, profile, opts) : null;
+              : (opts.triage !== false && fc.clock) ? triageShadow(fc, groups, tracksH[emIdx].Hs, chans, profile, optsE) : null;
       if (T && tri) T.triage = (T.triage || 0) + (tri.brief.ms || 0);
       var annuliPairs = chans.map(function (a) {
         var kmax = Math.max.apply(null, a.boundary.harmonics) + 4;
@@ -1694,6 +1695,18 @@
   // partials pull the step's median down, and the band was empty — the labels
   // called no straddler the clock had. The step (the median of the news) is
   // for the receipt
+  /* THE CARRIED STATE PER TILE (2027-01-01). The beat is the display's frame grid and the clock's pick a verdict on
+     one emitter's rings, so a caller may carry them per tile: opts.beats and opts.clockPicks map a tile index to the
+     value, "*" standing for the rest; one display's tiles share a beat, two displays do not. A single opts.beat or
+     opts.clockPick still applies to every emitter, as before. Pure; exported for the suite. */
+  function emitterOpts(opts, tile) {
+    if (!opts || (!opts.beats && !opts.clockPicks)) return opts;
+    var k = (typeof tile === "number" && tile >= 0) ? tile : 0, out = Object.assign({}, opts);
+    var pickFrom = function (m) { if (!m) return undefined; if (m[k] !== undefined) return m[k]; if (m["*"] !== undefined) return m["*"]; return undefined; };
+    if (opts.beats) { var b = pickFrom(opts.beats); if (b !== undefined) out.beat = b; }
+    if (opts.clockPicks) { var c = pickFrom(opts.clockPicks); if (c !== undefined) out.clockPick = c; }
+    return out;
+  }
   function triageLabels(looks, mask) {
     var n = looks.length, D = new Float64Array(n); D[0] = NaN;
     for (var i = 1; i < n; i++) {
@@ -1947,7 +1960,7 @@
   function round1(x) { return Math.round(x * 10) / 10; }
 
   var API = { decodeSequence: decodeSequence, decodeV3Auto: decodeV3Auto, placeByHints: placeByHints, clockWalk: clockWalk,
-              beatFit: beatFit, beatSlot: beatSlot, wrapHalf: wrapHalf, labelFrames: labelFrames, ringMask: ringMask, triageLabels: triageLabels, triageShadow: triageShadow, steerOrder: steerOrder, steerGate: steerGate, triagePlan: triagePlan };   // the look triage's pieces, for the suite (2026-12-30)
+              beatFit: beatFit, beatSlot: beatSlot, wrapHalf: wrapHalf, labelFrames: labelFrames, ringMask: ringMask, triageLabels: triageLabels, triageShadow: triageShadow, steerOrder: steerOrder, steerGate: steerGate, triagePlan: triagePlan, emitterOpts: emitterOpts };   // the look triage's pieces, for the suite (2026-12-30); the carried state per tile (2027-01-01)
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   global.OC = global.OC || {}; global.OC.pipeline = API;
 })(typeof window !== "undefined" ? window : globalThis);

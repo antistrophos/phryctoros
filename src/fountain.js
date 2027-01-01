@@ -941,7 +941,7 @@
         else if (isHeaderASlot(d.c, g, rIx)) { var ha = parseHeader(d.bytes, g); if (ha) { kind = "A"; key = ha.K; } }
         if (kind === null) continue;
         var slot = tally[kind][key] || (tally[kind][key] = { n: 0, pairs: {} });
-        slot.n++; slot.pairs[rIx + ":" + d.c] = 1; n[kind]++;
+        slot.n++; slot.pairs[rIx + ":" + d.c + "@" + (ring.seed != null ? ring.seed : base)] = 1; n[kind]++;   // the read's key: ring, slot and the TILE's seed (2027-01-01), so an array's tiles reading one slot are two reads
       }
     }
     var maj = function (t) {

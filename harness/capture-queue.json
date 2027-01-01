@@ -531,6 +531,61 @@
    }
   },
   {
+   "id": "a5aa-2up-20fps-a6700",
+   "title": "Two a5aa tiles at 20 fps as one rendered video, the 204-character payload: the identity bank shared across the array, ten rings into one ledger",
+   "why": "Nothing with more than one plate has seen photons since the phone contact of August 2026, and the December machinery — the frame clock, the look triage, the GPU sampling, the identity on the data rings, the stepping window — was built and measured on one tile. This ticket puts two a5aa tiles of one emission on the screen as one rendered video at 20 fps and sends the same 204-character text (K = 105) that the single tile carried in 57.4 s on median (60 trials, 2026-12-31). What changed for it (2027-01-01): the identity bank is shared across an array's tiles — the components carry no tile and a read is distinct by tile seed, so a component read once on each tile is confirmed and the tag should seal in the FIRST window in most trials (the single tile: 53 % at window 1); the beat and the clock's pick are carried per tile. What to read in each row: both tiles registered in every window (the harvest line names two emitters, each with a tile); the identity's seal window (want window 1 in most trials); the droplets banked per window (want about twice the single tile's 30 to 38: ten rings into one ledger); t_payload (the arithmetic says the mid-30s on the same 6.8 s lattice); the clock's gaps per window (want one, as the single tile); the per-ring dB against the single tile's 42 / 40 / 39 / 40 / 41 at 850 px (each tile at 620 px has about 30 % fewer pixels, so 2 to 3 dB less is expected); and the plate column: one video for the array, presented and dropped as before. The render is the array's whole canvas: twice the pixels, about two minutes for the 300 s loop on the first Apply, then the cache. Twelve trials; until Stop is welcome.",
+   "twin": false,
+   "count": 12,
+   "bench": true,
+   "match": {},
+   "card": {
+    "t_msg": "When IBM discovered that it was not in the business of making office equipment or business machines, but that it was in the business of processing information, then it began to navigate with clear vision."
+   },
+   "shot": {
+    "plate": {
+     "dring": "a5aa,a5aa",
+     "prof": "v3",
+     "tiling": "2",
+     "quad": true,
+     "overlay": {
+      "frame_rate_hz": 20
+     },
+     "surround": "#000000",
+     "emission": "video",
+     "px": 620
+    },
+    "camera": {
+     "dev": "ILCE-6700",
+     "res": "1920x1080",
+     "capfps": 60,
+     "body": "M mode · 1/250 s · AF off · AE locked (set on the body)"
+    },
+    "capture": {
+     "diag": true,
+     "gpuverify": false,
+     "triage": "steer",
+     "cap": 240,
+     "trials": 0,
+     "loop": 300,
+     "slide": "auto"
+    }
+   },
+   "checklist": [
+    "Both pages hard-refreshed (Ctrl+F5) since the shared-bank commit of 2027-01-01 — the page checks below show both build dates; the bench's tiling reads 2-up, the D-ring field a5aa,a5aa, the plate size 620 px, the payload field the 204-character text, the loop 300 s, the live slide blank (auto)",
+    "The plate window shows the two tiles side by side (about 1290 px wide with the gutter): open it on the half of the screen the camera sees and make it wide enough for both; the receiver window stays visible on the rest of the screen or on a second display (a hidden receiver is throttled and the bench stops on it)",
+    "The camera on the tripod frames BOTH tiles with a margin; the sight shows each tile's fiducial near 100 to 125 px (the single-tile band of 125 to 159 px does not apply: each tile is 620 px), grade A on both",
+    "The first Apply with this payload and tiling RENDERS the array's loop (about two minutes for 6000 frames of the double-width canvas; the bench's status counts the frames; the plate's HUD reads rendering); then it plays the video; later runs play the cached render at once",
+    "The plate's HUD reads rendered emission; the bench's plate line reads VIDEO with presented and dropped counts",
+    "Body: M mode, shutter 1/250 s, AF off, AE locked; the aperture as the single-tile runs', unchanged for the whole run; ISO as it meters",
+    "Capture: diag on, the parity oracle off, triage steer, loop 300 s, slide auto; the trials or until Stop",
+    "Nothing else on the GPU during the run, and this window in front; a disturbance you caused goes in the chat with its trial number"
+   ],
+   "needs_page_after": {
+    "receiver": "2027-01-01T21:12:00Z",
+    "plate": "2027-01-01T03:49:00Z"
+   }
+  },
+  {
    "id": "plate-in-edge-20fps-a6700",
    "status": "closed",
    "closed": "2026-12-31 \u00b7 answered without rows of its own: the 11 Edge trials of 2026-12-30 posted under the knife-edge ticket's id; the long holds, the lag and the phase resets vanished, so the choke was the browser's GPU process (decisions: the beat in runs, and the lattice pacer)",
