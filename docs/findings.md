@@ -421,6 +421,19 @@ the plate at 850 px and 20 fps in Chrome, steer mode, a 28-character payload.
   the rules tried, 1.4 to 2.1 K, since a lost block waits for a late mixed
   droplet. The classic robust soliton matched the dense rule on median and
   trailed it at the 90th percentile.
+- **The dense fountain on the bench** (2027-01-01, 22 trials of the
+  204-character payload at 20 fps on the rendered plate, the stepping window):
+  every trial complete, the text byte for byte; leaving aside the first trial,
+  which the camera spent watching the plate render its new loop, the payload
+  came in 44.2 s on median, 13 of the 21 at the first step of the 6.8 s lattice
+  (44 s), five at the second (50 to 51 s), two at the third (58 s), against
+  57.4 s and a 44 to 92 s spread under the August rule the morning before. The
+  peel closed on 1.07 K unique droplets on median (1.00 to 1.19), a little over
+  the twin's 1.02 because the bench's losses come in gaps that take a droplet
+  from every ring at once, so they are not independent. 4.6 characters a
+  second, 37 bit/s of message. The bank held 82 % of the emitted droplets, the
+  clock saw one gap a window, the rings read 42.8, 40.8, 39.6, 39.6 and 41.7
+  dB: the receiver unchanged, the fountain alone moved the number.
 
 ## Costs
 

@@ -1202,8 +1202,10 @@ cost: no partial recovery to show until the solve closes (the count of
 distinct droplets is the progress), and a chance-passed droplet poisons the
 whole solve rather than a few blocks, against which the content key's CRC16
 and the elimination loop stand where they stood. The August rules are
-untouched and a42qx keeps the second. Landed: `897d875`; the bench ticket
-against the stepping run's 57 s waits.
+untouched and a42qx keeps the second. Landed: `897d875`. The bench the same
+afternoon: the 204-character payload in 44.2 s on median over 21 trials, 13
+of them at the lattice's first step, the peel at 1.07 K, from 57.4 s under the
+August rule.
 
 ## Open questions
 

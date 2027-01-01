@@ -41,6 +41,7 @@ carries the detail; [decisions.md](decisions.md) says why, and
 | 2026-12-31 | **The clock's pick.** One clocking ring per window, chosen from the last window's lock; the fifth ring walked in shadow beside it. | The base ring in all 182 windows of 55 trials, the shadow ring disagreeing on 0.15 % of pairs; the payload at 11.6 s (`2610563`). |
 | 2026-12-31 | **The rendered emission.** The plate plays its loop as a video; the bench arms either emission. | At 20 fps 62 of 63 trials, the payload at 11.1 s, no frame dropped; at 30 fps the pacer's share of that rate's hit removed, 82 s to 41 s (`60a109b`, `0a5d22b`). |
 | 2026-12-31 | **A message-sized payload**, and the hold-and-skip found. 204 characters in 90 s; half the emitted droplets lost to frames the plate's compositor skipped under the receiver's own load. | 24 of 25 trials, the peel at 1.42 K; the live window steps and one missing frame is no longer an erasure, built the same night (`759fe18`), and the same payload then crossed in 65 s over 22 trials and, with the window built as designed, in 57 s over 60 trials with one gap a window (`3fb5868`). |
+| 2027-01-01 | **The dense fountain.** a5aa's droplets mix about half the blocks; the peel closes a few droplets past K. | On the twin 1.02 K where the August rule needed 1.33; on the bench the 204-character payload in 44 s over 21 trials (1.07 K), from 57 s that morning and 90 s the evening before (`897d875`). |
 
 ## The payload clock
 
@@ -106,8 +107,12 @@ was built as designed (9.2 s stepping 6.8 s): 3.6 characters a second,
 28 bit/s of message, the bank holding 83 % of the emitted droplets and the
 peel at 1.38 K. The spread of the payload times, 44 to 92 s, was the
 fountain's: how many droplets a given trial's peel needed, 1.1 K to 2.3 K.
-The dense fountain of 2027-01-01 puts that at 1.01 to 1.05 K on the twin; its
-bench run is queued.
+The dense fountain of 2027-01-01 put that at 1.07 K on the bench (1.00 to
+1.19) and the same payload at 44.2 s on median over 21 trials, 13 of them at
+the lattice's first step: 4.6 characters a second, 37 bit/s of message. From
+the sliding windows of the evening before to the dense fountain the next
+afternoon the message-sized payload went from 90 s to 44 s, with the plate,
+the camera and the rings as they were.
 
 ## Reliability
 
