@@ -1175,6 +1175,36 @@ rendered emission covers the array's whole canvas; at two tiles of 620 px
 fewer pixels than the single plate at 850, some 2 to 3 dB. Landed: `64cc376`;
 the first 2-up ticket waits on the bench.
 
+### The dense fountain (2027-01-01)
+
+**a5aa's droplets mix about half the blocks, so that the peel closes a few
+droplets past K.** The first message-sized payload on the bench (K = 105, 60
+trials under the stepping window) closed its peel on 1.38 K unique droplets
+on median and 2.28 K at worst, and that spread was the whole spread of the
+payload times, 44 to 92 s: a fountain droplet of the August rule mixes two or
+three blocks on average, so a block that no droplet happened to touch held
+the solve until a late one did. The receiver has had a rank solve over GF(2)
+behind the greedy peel since August, and at K ≤ 200 elimination is cheap, so
+the droplets can be what a rank solve likes. Under subset version 3, which
+a5aa now declares in its carriage, nine droplets in ten mix a random subset
+of about half the blocks, the degree drawn from a band around K/2 so that
+both parities occur, and one in ten is a single, a pair or a triple, which
+peels a few blocks early and keeps tiny payloads solvable. The parity matters:
+rows all of one even weight span only the even-weight subspace and can never
+reach full rank, which the first dense trial on the twin fell into. Measured
+on the twin under the bench's arrival model (five rings, header slots skipped,
+a random start, losses of 17 % or 50 %): the peel closes on 1.01 to 1.02 K on
+median and under 1.05 K at the 90th percentile at K = 105 and 200, with five
+rings or with one, where the August rule sat at 1.33 K on median and 2.0 K at
+the 90th. One ring's nominal carousel of 2K + 12 slots therefore carries the
+payload with margin, and the loop-classes arithmetic holds as written. The
+cost: no partial recovery to show until the solve closes (the count of
+distinct droplets is the progress), and a chance-passed droplet poisons the
+whole solve rather than a few blocks, against which the content key's CRC16
+and the elimination loop stand where they stood. The August rules are
+untouched and a42qx keeps the second. Landed: `897d875`; the bench ticket
+against the stepping run's 57 s waits.
+
 ## Open questions
 
 - The analysis width, since 2026-12-25: 640 pixels today. 960 or 1280 would

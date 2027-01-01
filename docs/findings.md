@@ -407,6 +407,20 @@ the plate at 850 px and 20 fps in Chrome, steer mode, a 28-character payload.
   by some path other than the erasure rule. The mechanism is open; the
   per-ring slots that fail, against the frame the clock numbered as missing,
   are the next thing to record.
+- **The fountain's overhead on the twin** (2027-01-01). Under the bench's
+  arrival model (five rings, a droplet a slot on each, header slots skipped, a
+  random start, independent losses), the August droplet rule needs 1.33 K
+  unique droplets on median and 2.0 K at the 90th percentile at K = 105 with
+  17 % loss, which is what the bench measured (1.38 K, worst 2.28 K). Droplets
+  that mix about half the blocks, with one in ten a single, a pair or a
+  triple, need 1.01 to 1.02 K on median and under 1.05 K at the 90th, at
+  K = 105 and 200, with five rings or one, at 17 % or 50 % loss. A first trial
+  of dense droplets all of one even weight never reached full rank at any K
+  where that weight was even: they spanned only the even-parity subspace.
+  Sending the blocks themselves first (a systematic pass) was the worst of
+  the rules tried, 1.4 to 2.1 K, since a lost block waits for a late mixed
+  droplet. The classic robust soliton matched the dense rule on median and
+  trailed it at the 90th percentile.
 
 ## Costs
 

@@ -114,6 +114,7 @@ it will start.
    fingerprint when the emission's identity is known.
    `fountain.assembleEliminating` retries without suspected liars (droplets
    whose CRC8 passed by chance) before it gives up.
+Since 2027-01-01 the a5aa family's droplets are dense (subset version 3): nine in ten mix about half the blocks, in both parities, and one in ten is a single, a pair or a triple, so the peel's rank solve closes a few droplets past K; the August rules stand for the earlier families.
 
 ### Beacon
 

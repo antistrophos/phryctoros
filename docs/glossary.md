@@ -101,7 +101,7 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
   in the frame. *(architecture: the emission; field-workflow: the sight)*
 - **fountain code** — the payload's coding: droplets are random subsets of the
   blocks, and any large enough set of droplets, from any part of the loop,
-  rebuilds the payload. *(`src/fountain.js`)*
+  rebuilds the payload. *(`src/fountain.js`)* On a5aa since 2027-01-01 the droplets are dense: most mix about half the blocks, so the peel closes near K.
 - **frame clock** — the step that regroups a camera's looks into the frames
   the display showed, read from the beacon ring's own phases, before any ring
   is decoded. *(`src/pipeline.js`, `frameClock`; F10)*

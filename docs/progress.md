@@ -104,8 +104,10 @@ same night the payload came in 64.8 s on median over 22 trials with the
 windows still growing to 12 s, then 57.4 s over 60 trials once the window
 was built as designed (9.2 s stepping 6.8 s): 3.6 characters a second,
 28 bit/s of message, the bank holding 83 % of the emitted droplets and the
-peel at 1.38 K. The spread of the payload times, 44 to 92 s, is now the
-fountain's: how many droplets a given trial's peel needs, 1.1 K to 2.3 K.
+peel at 1.38 K. The spread of the payload times, 44 to 92 s, was the
+fountain's: how many droplets a given trial's peel needed, 1.1 K to 2.3 K.
+The dense fountain of 2027-01-01 puts that at 1.01 to 1.05 K on the twin; its
+bench run is queued.
 
 ## Reliability
 
@@ -154,8 +156,8 @@ every day since 24 December. Handheld captures at range remain untested.
   data ring in the beacon's band; the clock's pick; the rendered emission; the
   first message-sized payload, and the stepping live window it called for.
 
-The suites today hold 142 cases across five pages (v2 59, v3 43, saddle 10,
-the beacon and the identity 12, the continuous receiver 18), with nine page
+The suites today hold 143 cases across five pages (v2 59, v3 43, saddle 10,
+the beacon and the identity 13, the continuous receiver 18), with nine page
 selftests beside them ([testing.md](testing.md)).
 
 ## Reading the numbers
