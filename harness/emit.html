@@ -1022,8 +1022,13 @@ async function renderLoopVideo(opts) {
    The heartbeat reports what it presented and dropped (requestVideoFrameCallback, getVideoPlaybackQuality) in
    the pacer's fields with pace "video", so the bench's checks and the trial row read the same way. The bench
    arms either emission (the arm's `emission`); the select beside Start chooses by hand. */
-const RENDER_VERSION = 2;   // bump when the renderer's pixels change: cached renders are keyed by it (2 = the plate's own renderer, VP8)
-const renderKey = (W, H, fps, frames, source, codec) => JSON.stringify({ v: RENDER_VERSION, settings: ocSettingsString(), msg: $("payloadTxt").value || " ", payload: $("payloadChk").checked, overlay: window.ocBenchOverlay || null, W, H, fps, frames, source, codec });
+const RENDER_VERSION = 3;   // bump when the renderer's pixels change: cached renders are keyed by it (2 = the plate's own renderer, VP8; 3 = the key carries the carriage's rules, 2027-01-01)
+// THE KEY CARRIES THE CARRIAGE (2027-01-01): the droplets depend on the carriage's rules — the subset and carousel versions,
+// the droplet size, header B — and a rule can change under the same settings string (the dense fountain: a5aa's subset
+// version went from 2 to 3 today), so a cached render of the old droplets would play for the new decoder. Read after
+// prepareV3 has applied the knobs, so the carriage is the effective one.
+const renderKey = (W, H, fps, frames, source, codec) => JSON.stringify({ v: RENDER_VERSION, settings: ocSettingsString(), msg: $("payloadTxt").value || " ", payload: $("payloadChk").checked, overlay: window.ocBenchOverlay || null, W, H, fps, frames, source, codec,
+  carriage: profile.carriage ? { sv: profile.carriage.subset_version || 1, cv: profile.carriage.carousel_version || 1, db: profile.carriage.droplet_bits || 48, hb: !!profile.carriage.header_b } : null });
 const vdb = {
   open: () => new Promise((res, rej) => { const r = indexedDB.open("oc-renders", 1); r.onupgradeneeded = () => { r.result.createObjectStore("videos"); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }),
   get: async (key) => { const db = await vdb.open(); return new Promise((res, rej) => { const rq = db.transaction("videos", "readonly").objectStore("videos").get(key); rq.onsuccess = () => res(rq.result || null); rq.onerror = () => rej(rq.error); }); },
