@@ -1134,7 +1134,14 @@ frame before was on screen for two slots and the frame after for one; the
 plate's own counters showed every frame presented at exactly 20.00 fps, so
 the repeats and skips were the compositor's, not the file's. The step costs
 up to 6.8 s of exit granularity, which the change's first ticket measures
-against its sliding-window reference. Landed: `759fe18`.
+against its sliding-window reference. Landed: `759fe18`. The first stepping
+run (22 trials the same night) brought the payload from 90 s to 65 s on
+median, the gaps from four a window to one and the bank's share of the
+emitted droplets from about half to 82 %; its windows came out 12 s long
+stepping 9.6 s, because the planner's legacy header-slot skip leaves a hole
+every eighth slot and the stepping window had been clustered across it, so
+the stepping plan now makes one window from the first unknown frame and
+nothing beyond it (`3fb5868`).
 
 ## Open questions
 

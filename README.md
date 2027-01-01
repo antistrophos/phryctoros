@@ -82,7 +82,8 @@ family then moved the emission's identity from the beacon ring onto the data
 rings, where it seals in two windows on median. The first message-sized
 payload (204 characters, 31 December) crossed in 90 s, and showed the
 receiver's own decode load costing half the emitted droplets on a machine
-that also composites the plate; the live window steps since.
+that also composites the plate; the live window steps since, and the same
+message crossed in 65 s.
 The bench camera is an instrument, not the platform: the project is built for
 what a phone's camera and a phone's processor can do, and a phone filming
 handheld at range remains the test it answers to (floor-first development,

@@ -375,7 +375,19 @@ the plate at 850 px and 20 fps in Chrome, steer mode, a 28-character payload.
   windows) on the machine compositing the plate; the live plate had shown
   the same hold-and-skip at 3.9 % of frames. The stepping window and the
   tolerant demodulator of the same day ([decisions.md](decisions.md)) answer
-  it; their first run is queued.
+  it.
+- **The same payload under the stepping window** (2026-12-31, 22 trials):
+  every trial complete, the text byte for byte; the payload at 64.8 s on
+  median (46 to 96) over 7 windows against 90 s over 37; the clock gaps at
+  one a window against four; the bank holding 82 % of the emitted droplets
+  (68 to 87 %) against 50 to 60 %; the identity sealed at window 1 in 64 % of
+  trials and by window 2 in all; the rings at 43.0, 40.8, 39.5, 40.2 and
+  41.3 dB. The gaps fell with the load, which is the shared machine's
+  confirmation. The peel closed on 1.48 K unique droplets on median (1.12 to
+  2.34), so the slow trials are now the fountain's spread, not the
+  receiver's. This run's windows were 12 s long stepping 9.6 s (a clustering
+  fault the same night's fix removes), so its exit granularity was 9.6 s;
+  the intended 9.2 s stepping 6.8 s should take a few seconds more off.
 
 ## Costs
 
