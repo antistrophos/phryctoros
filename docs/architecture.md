@@ -116,14 +116,19 @@ it will start.
    whose CRC8 passed by chance) before it gives up.
 Since 2027-01-01 the a5aa family's droplets are dense (subset version 3): nine in ten mix about half the blocks, in both parities, and one in ten is a single, a pair or a triple, so the peel's rank solve closes a few droplets past K; the August rules stand for the earlier families.
 
-### Beacon
+### The envelope
 
-The envelope below is the beacon-ring family's (a42q, a42qx and their kin). The
-a5aa plate on the bench since 30 December 2026 carries no beacon ring: its
-identity rides the data rings as header B, described below and gathered in
-[the beacon across the rings](beacon.md).
+The plate's QR carries a 20-byte statement of the emission, the **envelope**
+(`emission.envelopeBytes`, `emission.envelopeModules`; read by
+`plate.parseEnvelope`), shown during a freeze or persistently when the
+emitter is asked to (`qrp`); a5aa runs freeze 0, so it does not show on the
+bench. From August to December 2026 the envelope also rode the beacon ring as
+a stream of chunks; that transport, with the beacon-ring family of plate codes,
+was retired on 1 January 2027 and is described in [the attic](attic.md). The
+identity the receiver actually reads rides the data rings, described below and
+gathered in [the beacon across the rings](beacon.md).
 
-The envelope (`plate.parseEnvelope`; written by `emission.envelopeBytes`):
+The envelope:
 
 | byte | field |
 |---|---|
@@ -142,37 +147,20 @@ The envelope (`plate.parseEnvelope`; written by `emission.envelopeBytes`):
 | 17 | grid, cols·16 + rows (0 = single plate) |
 | 18–19 | CRC16 over bytes 0–17: the **tag** |
 
-**Chunked framing** (`emission.beaconChunkStream`, `plate.beaconChunkScan`).
-The beacon repeats a stream of chunks: tag chunks `[0xC0][tag][crc8]` between
-data chunks `[0xC0 + rot·8 + idx][4 envelope bytes XOR mask(rot, idx)][crc8]`,
-idx 1–5 covering the 20 envelope bytes. The **rotor** steps `rot` through 1, 2,
-3, 0, so no chunk repeats as a constant run; rot 0 is the identity, so older
-streams read through the same path. A receiver assembles the five data chunks
-from anywhere in the stream and accepts the envelope only when its CRC16 checks.
-One rotor block is 50 bytes: the **envelope cycle**, 13.3 s at M=4, 2 frames per
-symbol, 30 fps. The legacy framing (`dring=f24`) sends the envelope as one
-23-byte CRC8 frame.
-
 **Content key.** The harvest keys droplet ledgers by content, not by session:
 `<droplet bits>:<K>:<len>:<pcrc16>`. The same content pools across sessions,
 restarts, and clips, and the key's fingerprint arms the peel's full validation.
 
-**Beacon configurations.** `dring=<code>` selects the beacon's placement,
-modulation, and plate revision (`profile.applyDring`; the codes are
-`profile.DRING_CHUNKED`). `a42qx` is the beacon-ring plate: the beacon on band A's
-inner edge at M=4 and 2 frames per symbol, with the three-section center and
-the keyed corner (2026-12-26); `a5aa` (2026-12-30) is the same plate without its
-beacon — the identity on the data rings as header B (below) and a fifth data
-ring in the beacon's band — and the plate on the bench since. `a42q` is a42qx's
-unkeyed base, the working
-configuration since 2026-08-27; `a44qx` and `a44q` are the same at four frames
-per symbol, the rate lever; `a42k` is the array rig's variant; `a42` and `a82`
-are the chunked family's bases. The trials that led to them went to
-[the attic](attic.md) on 2026-12-28. A comma list, such as `dring=a42q,a42k`,
-gives each tile of an array its own code: geometry and symbol clock stay
-shared, and the validator enforces that.
+**Plate codes.** `dring=<code>` names the plate (`profile.applyDring`; the
+codes are `profile.DRING_CODES`). `a5aa` (2026-12-30) is the plate on the
+bench: the bridge geometry, the three-section centre, the keyed upper-left
+mark, five data rings and no beacon ring. The beacon-ring codes it grew from
+(`a42q`, the working configuration from 2026-08-27; `a42qx`, its keyed revision
+of 2026-12-26; `a42`, `a82`, `a44q`, `a44qx`, `a42k`, and the legacy framing
+`f24`) were retired on 2027-01-01 and are described in [the attic](attic.md);
+their trials went there on 2026-12-28.
 
-### Header B: the identity on the data rings
+### The identity on the data rings
 
 The **a5aa** family (2026-12-30) carries no beacon. What the envelope carried
 that the receiver needs rides the data rings as a second header kind, and the
@@ -225,8 +213,8 @@ gives way to a readable one), and walks the other in shadow on the same looks,
 steering nothing, so the receipt counts the look pairs where a merge of the two
 walks would have had to arbitrate. No descriptors travel: the
 operator's declaration of the plate (`dring=a5aa` in the settings string) is
-the configuration, as the validator checks it. a42qx stays the comparison
-baseline, and everything that decodes it is unchanged.
+the configuration, as the validator checks it. a42qx was the comparison
+baseline until the beacon-ring family was retired (1 January 2027; the attic).
 
 ## The decode pipeline (one window)
 

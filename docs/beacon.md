@@ -106,6 +106,7 @@ further kinds of header B; it is an open question in
 | 30 December 2026 | the beacon as a construct: the identity rides the data rings, the beacon's band carries a fifth data ring (a5aa) | window 3 on median on the first night, 82 trials, 3 never |
 | 31 December 2026 | two distinct reads confirm a component; the header slots staggered in time; the kinds alternating in time; the clock's pick | window 2 on median after the lease fixes (47 trials, 1 never); window 2 with the slots staggered and the kinds in time (55 trials, none); window 1 in about half the trials under the stepping window and by window 2 in 98 to 100 % |
 | 1 January 2027 | one bank for an array's tiles; a tile judged before the seal joins it | two tiles sealed in window 1 in 24 of 26 trials, then in 103 of 107 |
+| 1 January 2027 | the beacon-ring family retired by ruling: the codes, the chunked envelope stream and the chunk bank leave in the commits after the tag `attic-2027-01-01`; the envelope stays as the QR's statement | [the attic](attic.md) |
 
 The plate code in the settings string is still spelled `dring=<code>`: the key
 kept its name when the ring lost it, so that every ticket, bench row and field

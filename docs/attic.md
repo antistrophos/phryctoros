@@ -5,6 +5,139 @@ named on each line is the last commit that holds the files and code, so
 `git show attic-2026-12-28:harness/golden.html` (or a checkout of the tag)
 brings any of it back.
 
+## 2027-01-01 — tag `attic-2027-01-01` — the beacon-ring family
+
+Retired on the owner's word ("Do we still care to keep qx around for anything?
+I'm game for removing it if not." and, on the plan, "Good to keep the QR for
+now, attic the tickets, and tag works for me."), after the a5aa plate had put
+the emission's identity on the data rings and the beacon ring had become a
+construct ([beacon.md](beacon.md)). The tag marks the last commit that holds
+the whole family; the code leaves in the commits after it, the receiver's side
+first and the emitter's second, each certified by every suite.
+
+**Plate codes** (`profile.js` `applyDring`, the emitter's, the bench's and the
+take console's selects), what each was and what it taught:
+
+- `a42` — the D-ring at band A's inner edge: the chunked framing at M=4 and two
+  frames a symbol on a control contour of its own per tile, the breaker static
+  (D-ring ruling 1b, 2026-08-23). The base the family grew from.
+- `a82` — the same at M=8, the chunked family's rate A/B.
+- `a42q` — the centre revision (2026-08-27): a42g's geometry (floor 1.00,
+  quiet 0.80, the 0.075 amplitude class) with the three-section quadrant centre
+  and the variant as tile identity; the working configuration from 27 August
+  until the keyed corner. Its geometry and centre are a5aa's.
+- `a42qx` — a42q keyed (2026-12-26): the upper-left corner mark turned an
+  eighth, its dark lobes along the plate's horizontal, which gave the receiver
+  the full roll and the handedness. The December bench plate through the frame
+  clock, the GPU grab and sampler, the look triage and the settling read; the
+  plate a5aa inherited whole.
+- `a44q`, `a44qx` — a42q and a42qx at four frames a symbol: the rate lever (the
+  tag in about 2.7 s, 3 dB a symbol at half the rate).
+- `a42k` — the k-split rescue ([2,3,5] without k=1 at the full 0.075 class,
+  3.6 dB over a42q): the array rig's surviving variant and T22var's fixture.
+- `f24` — the v0 framing: the envelope as one 23-byte CRC8 frame at M=2 and
+  four frames a symbol on the breaker pair (24.5 s), the legacy read path.
+
+What they taught lives on in a5aa's plate (the geometry, the centre, the key),
+in the lease (contexts by tag, the content key, grace and rebind, adoption),
+in the identity bank (the two-reads rule and the bank hold came from the chunk
+bank), in the frame clock (which first walked on the beacon's phases), and in
+the envelope the plate's QR still carries.
+
+**The envelope's transport on the beacon ring** (from architecture.md, moved
+here verbatim; the envelope's byte table stays there, as the QR's statement):
+
+**Chunked framing** (`emission.beaconChunkStream`, `plate.beaconChunkScan`).
+The beacon repeats a stream of chunks: tag chunks `[0xC0][tag][crc8]` between
+data chunks `[0xC0 + rot·8 + idx][4 envelope bytes XOR mask(rot, idx)][crc8]`,
+idx 1–5 covering the 20 envelope bytes. The **rotor** steps `rot` through 1, 2,
+3, 0, so no chunk repeats as a constant run; rot 0 is the identity, so older
+streams read through the same path. A receiver assembles the five data chunks
+from anywhere in the stream and accepts the envelope only when its CRC16 checks.
+One rotor block is 50 bytes: the **envelope cycle**, 13.3 s at M=4, 2 frames per
+symbol, 30 fps. The legacy framing (`dring=f24`) sends the envelope as one
+23-byte CRC8 frame.
+
+**Beacon configurations.** `dring=<code>` selected the beacon's placement,
+modulation, and plate revision (`profile.applyDring`; the codes were
+`profile.DRING_CHUNKED`). `a42qx` was the beacon-ring plate: the beacon on band
+A's inner edge at M=4 and 2 frames per symbol, with the three-section center and
+the keyed corner (2026-12-26); `a5aa` (2026-12-30) is the same plate without its
+beacon — the identity on the data rings as header B and a fifth data ring in the
+beacon's band — and the plate on the bench since. `a42q` was a42qx's unkeyed
+base, the working configuration since 2026-08-27; `a44qx` and `a44q` the same at
+four frames per symbol, the rate lever; `a42k` the array rig's variant; `a42`
+and `a82` the chunked family's bases. A comma list, such as `dring=a42q,a42k`,
+gave each tile of an array its own code: geometry and symbol clock stayed
+shared, and the validator enforced that.
+
+**Glossary terms retired with it**: *chunk* (one unit of the beacon's stream:
+a tag chunk, the envelope's CRC16, or a data chunk, an index and four envelope
+bytes, each with its own CRC8); *envelope cycle* (one pass of the 50-byte chunk
+stream at one rotor step, 13.3 s at 30 fps and 20 s at 20 fps; the rotor's full
+period four cycles; the unit the beacon-priced rules counted in); *rotor* (the
+chunk whitening: a step through four values so that no chunk repeats as a
+constant run). *Bank*, *bank hold*, *seal* and *tag* now name the identity's.
+
+**Modules and functions that leave** (in the commits after the tag):
+`src/stream.js` whole (the continuous receiver's beacon phase stream across
+windows); in `src/plate.js` beaconAnnulus, beaconBitsPer, beaconBytes,
+beaconFrames, beaconChunkScan, beaconDecode, beaconFramesFor, beaconAlign,
+beaconChunkSweep and beaconRead; in `src/emission.js` beaconPack,
+beaconSymbols, beaconChunkStream, buildBeaconSchedule and the renderer's
+beacon contours; in `src/harvest.js` the chunk bank (assembleBank, the chunk
+sweep routes, the "chunk-bank" event); in `src/pipeline.js` the beacon channel,
+the per-emitter beacon descriptor, the beacon's alignment and sweep, and the
+stream fields; in `src/profile.js` the beacon block, the chunked branches of
+applyDring, the variant map (applyDringVariants, beaconVariantFor) and the
+validator's beacon rules; on the pages the selects' beacon-ring options, the
+per-tile beacon schedules and drawing, the beacon knobs and presets, the
+beacon flags and receipt lines, and the a42qx bench twin.
+
+**Suite cases that leave**: in test-beacon.html T22i, T22r, T22s, T22t, T22v
+(the beacon ring, its framings, the chunk bank) and T22var (the variant map);
+in test-v3.html T22c (the beacon ring's luminance constancy); in test-track.html
+TR6 (chunk-bank epochs), TR7 (the beacon stream), TR8 (per-emitter operator
+banks) and TR9 (the lease time-priced by the envelope cycle); in test.html TH7g
+(the chunk bank) and TH9 (the rotor). Rewritten rather than retired: T22u (the
+lease, on the identity), T22z and T22ov (on a5aa's fields), TH6, TH7c and TH7f
+(the lease cases, fed identity reads), T24i and the saddle suite's plates (on
+a5aa). The envelope's own cases (T22e, T22e0's byte-13 clause) stay with the QR.
+
+**Tickets** (`harness/capture-queue.json`), the a42qx tickets of December, out
+of the queue on 2027-01-01:
+
+- `settle-20fps-a6700` — the 20 fps settle trial (a42qx held three refreshes,
+  the α6700 at 1/250). Done: 155 trials against 3 wanted, 2026-12-28 to 29; the
+  display's settling read and emission at 20 fps adopted.
+- `knife-edge-20fps-a6700` — the knife-edge re-run on the fixed GPU sampler.
+  Done: 80 trials against 5, 2026-12-29 to 30; the knife-edge found and fixed
+  (`eca169f`).
+- `beat-in-runs-20fps-a6700` — the carried beat through the plate's stalls with
+  the plate in Chrome. Done: 41 trials against 12, 2026-12-30; the beat in runs
+  and the lattice pacer landed (`153b9d5`, `9265b21`).
+- `steer-20fps-a6700` — steer mode on photons. Done: 25 trials against 12,
+  2026-12-30; steer mode made the default (`9f69ebe`).
+- `plate-in-edge-20fps-a6700` — the plate emitted from Edge while Chrome
+  receives. Closed without rows of its own: the 11 Edge trials of 2026-12-30
+  posted under the knife-edge ticket and answered it (the choke was the
+  browser's GPU process).
+- `lease-coasting-2up-a6700` — the lease on photons: a 2-up of keyed plates,
+  each tile covered in turn (coasting, grace, the rebind). Open since
+  2026-12-29, never filmed; closed here by ruling: the lease's behaviour on a
+  2-up is now measured on a5aa (the 2-up runs of 2027-01-01), and a covering
+  trial on a5aa is a new ticket when wanted.
+- `fine-rings-f6-20fps-a6700` — the two 16-step rings at six frames a symbol.
+  Open since 2026-12-29, attempted once before the detector work; closed here
+  by ruling: a new ticket on a5aa when wanted.
+
+**What stays**: the lease entire; the plate geometry a5aa inherited, now its
+own; the identity machinery; the settings key `dring=<code>`, with a5aa the
+only live value and the old values still readable as data in the registry, the
+order window and old results; the row key `beacon` in bench rows and field
+logs, which carries the identity bank's verdict; the envelope and the QR that
+carries it.
+
 ## 2026-12-28 — tag `attic-2026-12-28`
 
 Retired on the owner's word ("if they're baggage then I'm OK with

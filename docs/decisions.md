@@ -1220,6 +1220,30 @@ afternoon: the 204-character payload in 44.2 s on median over 21 trials, 13
 of them at the lattice's first step, the peel at 1.07 K, from 57.4 s under the
 August rule.
 
+### The beacon-ring family retired (2027-01-01)
+
+**The seven beacon-ring plate codes and the mechanism behind them leave the
+harness; the envelope and the QR that carries it stay.** Once a5aa carried
+the identity on the data rings and sealed it in one or two windows where the
+beacon ring's envelope had taken fourteen on median and often never, nothing
+on the bench or in the field asked for a42qx or its kin: every open ticket was
+a5aa, the December baselines live in the results and the findings, and at
+range the identity rides the outer ring at the beacon's own modulation, so
+whatever could seal a beacon can read the identity. What a5aa took from the
+family stays, since none of it is beacon code: the plate geometry, the
+three-section centre and the keyed corner; the lease; the two-reads discipline
+the chunk bank taught. Three things were put to the owner and ruled: the
+envelope and the QR path stay, as the emission's statement and one candidate
+for the self-describing plate; the two open a42qx tickets close to the attic,
+the 2-up's lease now being measured on a5aa; and the tag `attic-2027-01-01`
+marks the last commit holding the family. The work is staged: the attic
+written and the tag placed first, with no code change; then the receiver's
+side with its tests; then the emitter's side, proven by frame hashes of the
+a5aa loop before and after, byte for byte, so that no cached emission
+re-renders and the plate is unchanged. The settings key stays `dring=<code>`
+so every ticket, row and log since August still reads. Landed so far: the
+attic section and the tag (the code's commits are named here as they land).
+
 ## Open questions
 
 - The analysis width, since 2026-12-25: 640 pixels today. 960 or 1280 would

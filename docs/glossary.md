@@ -17,20 +17,23 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
   geometry and symbol clock; each tile has its own droplet seed and may have
   its own beacon code. *(architecture: the emission; `tiling=` in a settings
   string)*
-- **bank** (the beacon bank) — the receiver's collection of the envelope's
-  five chunk indices, kept across windows until all five are in hand and the
-  envelope's CRC16 checks. *(`src/harvest.js`; the bench's beacon column)*
+- **bank** (the identity bank) — the receiver's collection of the identity's
+  reads, per component (K, the fingerprint, the session), kept across windows
+  until each is confirmed by two distinct reads. Until 1 January 2027 the
+  beacon bank collected the envelope's five chunk indices instead (the attic).
+  *(`src/harvest.js`; the bench's identity column)*
 - **bank hold** — after the payload completes, the harvest keeps taking
-  windows while the bank is still gaining indices. The bank is stale after
-  three envelope cycles without a new index, and the hold is capped at twice
-  that. *(the receiver's "bank hold" field; decisions: the bank hold)*
-- **beacon** — in the a42q family, the control ring: the ring that carries the
-  envelope as a stream of chunks instead of data droplets, on band A's inner
-  edge with four phase steps and two frames per symbol, whose phases also gave
-  the frame clock its reference. Earlier documents call it the D-ring. The a5aa
-  family carries no beacon ring: its identity rides every data ring's headers
-  and the receiver assembles it across the rings ([beacon.md](beacon.md); see
-  header A, header B and identity bank). *(architecture: beacon; `src/plate.js`)*
+  windows while the bank is still gaining reads, within a budget of windows:
+  stale after two without a new read, capped at four. On the beacon-ring
+  plates the budget was priced in envelope cycles. *(the receiver's "bank
+  hold" field; decisions: the bank hold)*
+- **beacon** — the emission's identity as the receiver assembles it across the
+  data rings ([beacon.md](beacon.md); see header A, header B and identity
+  bank). Until 1 January 2027 the name was a ring's: the control ring of the
+  a42q family that carried the envelope as a stream of chunks on band A's
+  inner edge, whose phases also gave the frame clock its reference, called the
+  D-ring in earlier documents (the attic). *(architecture: the identity;
+  `src/fountain.js`, `src/harvest.js`)*
 - **beat** — the display's lattice of frame changes at the panel's refresh
   period, fitted from the clock's straddling looks and carried into the next
   window as one lattice in runs, each run shifted by whole refreshes at a
@@ -52,9 +55,6 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
   camera body's mode and shutter, the tripod, the windows' arrangement. The
   bench waits for every box before Run. *(field-workflow: tickets and the
   checklist)*
-- **chunk** — one unit of the beacon's stream: a tag chunk (the envelope's
-  CRC16) or a data chunk (an index and four envelope bytes), each with its own
-  CRC8. *(architecture: chunked framing)*
 - **clock ring** — on a plate without a beacon, the data ring the frame clock
   walks in a window. a5aa names two clocking rings, a0 and a4; the clock picks
   one per window from the previous window's lock and signal (a0 by default)
@@ -78,14 +78,11 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
   wire)*
 - **emitter** — one plate on a screen; an array shows several.
   *(`harness/emit.html`)*
-- **envelope** — the beacon's 20-byte description of the emission: version,
-  family, flags, session id, K, length, payload CRC16, capability, freeze,
-  loop length, tiling, tile index, grid, and its own CRC16, the tag.
-  *(architecture: beacon)*
-- **envelope cycle** — one pass of the beacon's 50-byte chunk stream at one
-  rotor step: 13.3 s at 30 fps emission and 20 s at 20 fps for the working
-  configuration; the rotor's full period is four cycles, 200 bytes.
-  Beacon-priced rules count in it. *(architecture: time pricing)*
+- **envelope** — the 20-byte statement of the emission that the plate's QR
+  carries: version, family, flags, session id, K, length, payload CRC16,
+  capability, freeze, loop length, tiling, tile index, grid, and its own
+  CRC16. Until 1 January 2027 it also rode the beacon ring as chunks (the
+  attic). *(architecture: the envelope)*
 - **epoch** — the window and registration hypothesis a droplet was read under;
   every banked droplet carries one. *(`src/track.js`)*
 - **erasure** — a symbol the decoder declines to guess. An erasure is worth
@@ -216,8 +213,10 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
   *(`src/emission.js`)*
 - **plate code** — the code that names a plate family and its revision, spelled
   `dring=<code>` in the settings string (the key kept its name when the ring
-  lost it): `a5aa` on the bench since 30 December 2026; the beacon-ring codes
-  (`a42q`, `a42qx` and their kin) still read. *(`src/profile.js`, `applyDring`)*
+  lost it): `a5aa` on the bench since 30 December 2026 and, since the
+  beacon-ring family's retirement on 1 January 2027, the only code the pages
+  offer; the codes that left are listed in the attic and still read as data in
+  old results. *(`src/profile.js`, `applyDring`)*
 - **plate size** — the plate's rendered diameter on the plate window, in CSS
   pixels; 850 on the current bench. *(the bench's plate size knob)*
 - **preamble** — a ring's short lead-in before its carousel, one of the ways a
@@ -235,9 +234,6 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
   conditions, metrics and fits. *(`harness/registry.html`)*
 - **ring** (annulus) — one modulated ring edge; each data ring carries its own
   droplet carousel. *(architecture: the emission)*
-- **rotor** — the beacon's chunk whitening: a step that cycles through four
-  values so that no chunk repeats as a constant run. *(architecture: chunked
-  framing)*
 - **row-time repair** — the correction of rolling-shutter tears by fitting
   each sample against its image row (F2). *(`src/rowtime.js`)*
 - **saddle** — the crossing point of a quadrant swap-target corner mark, exact
@@ -247,11 +243,11 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
   through the pose and returns its radius, contrast and image row. On the CPU
   in `src/sample.js`, on the GPU in `src/gpusample.js`. *(architecture: the
   decode pipeline, step 5)*
-- **seal** — the moment the bank holds all five envelope indices and the
-  envelope's CRC16 checks; on an a5aa plate, the moment the identity bank has
-  confirmed K, the fingerprint and the session, each by two distinct reads.
-  The lease binds on it; the bench reports the window it happened in.
-  *(the bench's beacon column)*
+- **seal** — the moment the identity bank has confirmed K, the fingerprint and
+  the session, each by two distinct reads (on the beacon-ring plates, the moment
+  the bank held all five envelope indices and the CRC16 checked). The lease
+  binds on it; the bench reports the window it happened in. *(the bench's
+  identity column)*
 - **settling** — a display panel's pixel transition from one frame's value to
   the next (grey-to-grey), about 10 ms on the current laptop panel; the
   reason a frame's first camera look is a blend. *(decisions: the display's
@@ -278,8 +274,9 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
   *(`src/stream.js`)*
 - **symbol** — one phase step of a ring's rotation, spread across its frames.
   *(architecture: the emission)*
-- **tag** — the envelope's CRC16: the emission's short identity, and the key a
-  lease context is filed under. *(architecture: beacon)*
+- **tag** — the identity's CRC16 over the session, K and the fingerprint (on
+  the beacon-ring plates the envelope's CRC16): the emission's short identity,
+  and the key a lease context is filed under. *(architecture: the identity)*
 - **take, take console** — one filmed capture, and the page whose card arms
   the twin, the emitter and the receiver with the same settings.
   *(`harness/take.html`; field-workflow §2)*

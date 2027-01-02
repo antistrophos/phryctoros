@@ -14409,12 +14409,12 @@ window.ocIntakeReady = (async function () {
   if (q.get("tickettest")) {
     B.ticketsReady.then(() => {
       const asserts = [], A = (name, ok) => asserts.push({ name, ok: !!ok });
-      const t = T.list.find(x => x.id === "settle-20fps-a6700");
-      A("the queue lists the 20 fps settle ticket with a shot and a checklist", !!(t && t.shot && t.checklist && t.checklist.length >= 3));
+      const t = T.list.find(x => x.id === "a5aa-20fps-a6700");
+      A("the queue lists the a5aa 20 fps ticket with a shot and a checklist", !!(t && t.shot && t.checklist && t.checklist.length >= 3));
       if (t) {
         $("s_ticket").value = t.id; applyTicket(t);
-        A("the ticket's shot reached the knobs: a42qx, 20 fps overlay, 1920×1080 @ 60, diag on", $("b_dring").value === "a42qx" && (readOverlay().ov || {}).frame_rate_hz === 20 && $("m_res").value === "1920x1080" && captureFps() === 60 && window.ocDiag === true && $("m_diag").checked === true);
-        A("the run is labelled with the ticket's id and the plate select shows the 20 fps preset", $("b_label").value === t.id && $("s_plate").value === "a42qx · 20 fps (settle trial)");
+        A("the ticket's shot reached the knobs: a5aa, 20 fps overlay, 1920×1080 @ 60, diag on", $("b_dring").value === "a5aa" && (readOverlay().ov || {}).frame_rate_hz === 20 && $("m_res").value === "1920x1080" && captureFps() === 60 && window.ocDiag === true && $("m_diag").checked === true);
+        A("the run is labelled with the ticket's id and the plate select shows the a5aa 20 fps preset", $("b_label").value === t.id && $("s_plate").value === "a5aa · 20 fps (no beacon)");
         A("the checklist rendered one box per manual item", t.checklist.every((it, i) => !!$("ck_" + i)));
         const g1 = ticketGate();
         A("Run is gated while the boxes are unticked", g1.block.length >= t.checklist.length);
@@ -14425,14 +14425,15 @@ window.ocIntakeReady = (async function () {
         shotApply.capture({ diag: false, cap: 240, trials: 0, loop: 180 }); renderChecklist();
         A("a capture preset with diag off unticks the box and the ticket's check turns red", $("m_diag").checked === false && ticketGate().block.some(b => /diag on/.test(b)));
         shotApply.capture(t.shot.capture);
-        A("the ticket's summary names the plate, the camera and the capture", /a42qx · 20 fps/.test(ticketSummary(t)) && /ILCE-6700/.test(ticketSummary(t)) && /diag on/.test(ticketSummary(t)));
+        A("the ticket's summary names the plate, the camera and the capture", /a5aa · 20 fps/.test(ticketSummary(t)) && /ILCE-6700/.test(ticketSummary(t)) && /diag on/.test(ticketSummary(t)));
       }
-      // THE KNIFE-EDGE TICKET (2026-12-29): its capture carries the parity oracle, its build dates are per page
-      const k = T.list.find(x => x.id === "knife-edge-20fps-a6700");
-      A("the queue lists the knife-edge ticket with the parity oracle in its capture and a build date for each page", !!(k && k.shot && k.shot.capture && k.shot.capture.gpuverify === true && k.needs_page_after && typeof k.needs_page_after === "object" && k.needs_page_after.receiver && k.needs_page_after.plate));
+      // THE ORACLE FIXTURE (the knife-edge ticket's shape, 2026-12-29; that ticket is in the attic since 2027-01-01): a ticket whose capture
+      // carries the parity oracle on and whose build dates differ per page, built from the a5aa ticket with the oracle preset's capture
+      A("every bench ticket carries the parity oracle's setting in its capture and a build date for each page", T.list.length > 0 && T.list.every(x => x.shot && x.shot.capture && typeof x.shot.capture.gpuverify === "boolean" && x.needs_page_after && typeof x.needs_page_after === "object" && x.needs_page_after.receiver && x.needs_page_after.plate));
+      const k = t ? Object.assign(JSON.parse(JSON.stringify(t)), { id: "oracle-fixture", shot: Object.assign({}, t.shot, { capture: { diag: true, gpuverify: true, cap: 240, trials: 0, loop: 180 } }), needs_page_after: { receiver: "2026-12-31T10:51:00Z", plate: "2026-12-29T03:30:00Z" } }) : null;
       if (k) {
-        $("s_ticket").value = k.id; applyTicket(k);
-        A("the knife-edge ticket turns the parity oracle on, flag and box, names it in its summary, and the capture select shows the oracle preset", window.ocGpuVerify === true && $("m_gpuv").checked === true && /parity oracle on/.test(ticketSummary(k)) && $("s_cap").value === "parity oracle · diag on · until Stop");
+        applyTicket(k);
+        A("a ticket with the parity oracle on turns it on, flag and box, names it in its summary, and the capture select shows the oracle preset", window.ocGpuVerify === true && $("m_gpuv").checked === true && /parity oracle on/.test(ticketSummary(k)) && $("s_cap").value === "parity oracle · diag on · until Stop");
         const g3 = ticketGate();
         A("the page's checks say the parity oracle is on and read the receiver's own date, not the plate's", g3.auto["the parity oracle on"] === true && g3.auto["this receiver page was built after " + whenStr(k.needs_page_after.receiver)] === true && !(("the plate page was built after " + whenStr(k.needs_page_after.receiver)) in g3.auto) && ("the plate page was built after " + whenStr(k.needs_page_after.plate)) in g3.auto);
         $("m_gpuv").checked = false; $("m_gpuv").dispatchEvent(new Event("change")); renderChecklist();
