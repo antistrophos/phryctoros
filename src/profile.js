@@ -909,8 +909,13 @@
      ladders = the banked phase 2). */
   function applyDringVariants(p, codes) {
     if (!p || !p.beacon || !codes || !codes.length) return p;
+    // IDENTICAL CODES ARE ONE PLATE (2027-01-01): an array of one code — a5aa twice, a42qx twice — needs no variant
+    // map (its tiles differ only by their seeds, tileSeed), and a5aa carries no beacon for a map to ride on; the
+    // first 2-up a5aa ticket had named the pair as a list.
+    var same = true;
+    for (var ci = 1; ci < codes.length; ci++) if (codes[ci] !== codes[0]) { same = false; break; }
     applyDring(p, codes[0]);
-    if (codes.length > 1) p.beacon_variants = codes.slice();
+    if (codes.length > 1 && !same) p.beacon_variants = codes.slice();
     return p;
   }
 

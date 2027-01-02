@@ -1394,10 +1394,14 @@ function ocArmFromSettings(s, msg) {
   // banner says so on the plate itself.
   addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
   const vv = window.visualViewport || null;
+  // THE PLATE SIZE IS PER TILE (2027-01-01): plate_px sizes one tile's box, as it sizes the single plate; an array's
+  // canvas is that many tiles wide and tall (2-up: two across; 6-up: three across, two down). The first 2-up run had
+  // the whole array squeezed into one plate's width.
+  const arrayGrid = () => { const t = +$("tileSel").value || 1; return t >= 6 ? { cols: 3, rows: 2 } : t >= 2 ? { cols: 2, rows: 1 } : { cols: 1, rows: 1 }; };
   const zoomInfo = () => {
-    const scale = vv ? +vv.scale.toFixed(3) : 1;
-    const fits = plateW > 0 ? (plateW * scale <= innerWidth + 1 && plateW * scale <= innerHeight + 1) : true;
-    return { zoom: scale, dpr: +devicePixelRatio.toFixed(3), inner: [innerWidth, innerHeight], fits };
+    const scale = vv ? +vv.scale.toFixed(3) : 1, g = arrayGrid();
+    const fits = plateW > 0 ? (plateW * g.cols * scale <= innerWidth + 1 && plateW * g.rows * scale <= innerHeight + 1) : true;
+    return { zoom: scale, dpr: +devicePixelRatio.toFixed(3), inner: [innerWidth, innerHeight], fits, tiles: g.cols * g.rows, array_px: [plateW * g.cols, plateW * g.rows] };
   };
   const zoomBanner = document.createElement("div");
   zoomBanner.id = "benchZoom";
@@ -1413,7 +1417,7 @@ function ocArmFromSettings(s, msg) {
     zoomBanner.style.transform = "scale(" + (1 / sc) + ")"; zoomBanner.style.width = Math.round((vv ? vv.width : innerWidth) * sc) + "px";
     zoomBanner.textContent = z.zoom !== 1
       ? "PLATE WINDOW PINCH-ZOOMED \u00d7" + z.zoom + " \u2014 pinch out, or reload this window (Ctrl+F5) and click inside it: the camera cannot see the plate whole"
-      : "the plate (" + plateW + " px) does not fit this window (" + innerWidth + "\u00d7" + innerHeight + ") \u2014 a smaller plate size in the bench, or a bigger window";
+      : "the plate (" + plateW + " px" + (arrayGrid().cols > 1 ? " a tile, " + (plateW * arrayGrid().cols) + " px across" : "") + ") does not fit this window (" + innerWidth + "\u00d7" + innerHeight + ") \u2014 a smaller plate size in the bench, or a bigger window";
     zoomBanner.style.display = "block";
   };
   if (vv) { vv.addEventListener("resize", showZoom); vv.addEventListener("scroll", showZoom); }
@@ -1428,7 +1432,7 @@ function ocArmFromSettings(s, msg) {
   const applyLook = (m) => {
     if (m.plate_px) plateW = +m.plate_px;
     const cv = $("cv");
-    if (plateW > 0) { cv.style.width = plateW + "px"; cv.style.height = "auto"; $("pv").style.width = plateW + "px"; $("pv").style.height = "auto"; }
+    if (plateW > 0) { const wCss = (plateW * arrayGrid().cols) + "px"; cv.style.width = wCss; cv.style.height = "auto"; $("pv").style.width = wCss; $("pv").style.height = "auto"; }   // per tile (2027-01-01)
     showZoom();
     if (m.surround) document.body.style.background = m.surround;
   };

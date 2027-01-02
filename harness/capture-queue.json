@@ -543,7 +543,7 @@
    },
    "shot": {
     "plate": {
-     "dring": "a5aa,a5aa",
+     "dring": "a5aa",
      "prof": "v3",
      "tiling": "2",
      "quad": true,
@@ -571,7 +571,7 @@
     }
    },
    "checklist": [
-    "Both pages hard-refreshed (Ctrl+F5) since the shared-bank commit of 2027-01-01 — the page checks below show both build dates; the bench's tiling reads 2-up, the D-ring field a5aa,a5aa, the plate size 620 px, the payload field the 204-character text, the loop 300 s, the live slide blank (auto)",
+    "Both pages hard-refreshed (Ctrl+F5) since the shared-bank commit of 2027-01-01 — the page checks below show both build dates; the bench's tiling reads 2-up and the D-ring field a5aa (one code: both tiles are a5aa and differ only by their seeds; the page's check below goes red if the select did not take it), the plate size 620 px (per tile: the array is about 1290 px across), the payload field the 204-character text, the loop 300 s, the live slide blank (auto)",
     "The plate window shows the two tiles side by side (about 1290 px wide with the gutter): open it on the half of the screen the camera sees and make it wide enough for both; the receiver window stays visible on the rest of the screen or on a second display (a hidden receiver is throttled and the bench stops on it)",
     "The camera on the tripod frames BOTH tiles with a margin; the sight shows each tile's fiducial near 100 to 125 px (the single-tile band of 125 to 159 px does not apply: each tile is 620 px), grade A on both",
     "The first Apply with this payload and tiling RENDERS the array's loop (about two minutes for 6000 frames of the double-width canvas; the bench's status counts the frames; the plate's HUD reads rendering); then it plays the video; later runs play the cached render at once",

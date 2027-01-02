@@ -2434,7 +2434,20 @@ window.ocIntakeReady = (async function () {
       if (p.prof) $("b_prof").value = p.prof;
       if (p.tiling) $("b_tiling").value = String(p.tiling);
       if (p.quad !== undefined) $("b_quad").checked = !!p.quad;
-      if (p.dring) $("b_dring").value = p.dring;
+      if (p.dring) {
+        // THE TICKET'S CODE REACHES THE KNOB (2027-01-01). The select lists the single codes and two named pairs; a value
+        // it does not list left the select where it stood, and the first 2-up a5aa ticket ("a5aa,a5aa") ran as a42q.
+        // A list of one code collapses to that code (an array of identical tiles is one plate: the emitter applies the
+        // single code to every tile); any other unlisted value gets its own option so the ticket's exact value is sent.
+        $("b_dring").value = p.dring;
+        if ($("b_dring").value !== p.dring) {
+          const codes = String(p.dring).split(",").filter(Boolean), same = codes.length > 1 && codes.every(c => c === codes[0]);
+          if (same) $("b_dring").value = codes[0];
+          if ($("b_dring").value !== p.dring && !(same && $("b_dring").value === codes[0])) {
+            const o = document.createElement("option"); o.value = p.dring; o.textContent = p.dring + " (from the ticket)"; $("b_dring").appendChild(o); $("b_dring").value = p.dring;
+          }
+        }
+      }
       syncKnobs();   // a new base: the knob-owned keys go; then the preset's overlay is the whole overlay
       $("b_overlay").value = Object.keys(p.overlay || {}).length ? JSON.stringify(p.overlay, null, 1) : "{}";
       knobsChanged(null);
@@ -2564,6 +2577,10 @@ window.ocIntakeReady = (async function () {
     if (s0.capture) out.push({ name: "the parity oracle " + (s0.capture.gpuverify ? "on" : "off"), ok: !!window.ocGpuVerify === !!s0.capture.gpuverify, pre: true });
     if (s0.capture) { const wantT = s0.capture.triage || "steer"; out.push({ name: "the look triage in " + wantT + " mode", ok: (window.ocTriage === "steer" ? "steer" : window.ocTriage === false ? "off" : "shadow") === wantT, pre: true }); }
     if (s0.capture && s0.capture.slide !== undefined) { const cur = ($("m_slide") && String($("m_slide").value).trim() !== "") ? +$("m_slide").value : "auto"; out.push({ name: "the live window steps by " + (s0.capture.slide === "auto" ? "auto (the floor less the seam)" : s0.capture.slide + " s" + (s0.capture.slide === 0 ? " (the newest window at every decode)" : "")), ok: cur === s0.capture.slide, pre: true }); }
+    if (s0.plate && s0.plate.dring) {   // the D-ring code the bench will send against the ticket's (2027-01-01: a value the select did not list once ran as a42q)
+      const want = String(s0.plate.dring), codes = want.split(",").filter(Boolean), same = codes.length > 1 && codes.every(c => c === codes[0]), cur = $("b_dring").value;
+      out.push({ name: "the D-ring code is the ticket's (" + want + ")", ok: cur === want || (same && cur === codes[0]), pre: true, detail: "the bench's D-ring reads " + cur + (s0.plate.tiling && +s0.plate.tiling > 1 ? ", " + $("b_tiling").value + "-up" : "") });
+    }
     const nr = needAfter(t, "receiver"), np = needAfter(t, "plate");
     if (nr) {
       const rx = builtAfter(document.lastModified, nr);
