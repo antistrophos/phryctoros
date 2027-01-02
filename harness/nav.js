@@ -30,7 +30,7 @@
       ["test.html", "test", "suite 1: the v2 core and the harvest family"],
       ["test-v3.html", "test-v3", "suite 2: conic correction, the v3 emitter and decoder, tiling"],
       ["test-saddle.html", "test-saddle", "suite 3: saddle registration and the tilt referees"],
-      ["test-v3-dring.html", "test-v3-dring", "suite 4: the beacon, chunked framing, the lease, arrays"],
+      ["test-v3-dring.html", "test-v3-dring", "suite 4: the identity across the rings, the beacon ring, the lease, arrays"],
       ["test-track.html", "test-track", "suite 5: the continuous receiver"],
       ["runner.html", "runner", "the job channel: suites and scripts from jobs/next.json"]
     ]],
@@ -42,6 +42,7 @@
     ["docs", [   // the built-in list; docs/manifest.json replaces it once it loads (below)
       ["doc.html?f=README.md", "README", "the overview"],
       ["doc.html?f=docs%2Farchitecture.md", "architecture", "the carriage end to end"],
+      ["doc.html?f=docs%2Fbeacon.md", "beacon", "the identity across the rings"],
       ["doc.html?f=docs%2Fglossary.md", "glossary", "the vocabulary"],
       ["doc.html?f=docs%2Fdecisions.md", "decisions", "what was decided, when and why"],
       ["doc.html?f=docs%2Ffield-workflow.md", "field-workflow", "from ticket to record"],

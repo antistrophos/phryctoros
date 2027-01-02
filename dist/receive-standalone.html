@@ -43,7 +43,7 @@
   <label>handheld <input id="m_hand" type="checkbox" checked></label>
   <label>emitter loop (s) <input id="m_loop" type="number" value="60" style="width:4rem"></label>
   <label>profile <select id="m_prof"><option value="v2">v2 (current)</option><option value="v2p">v2 + payload (Phase 1)</option><option value="v3">v3.1 resilient (paced standard; payload; film at 60 fps)</option><option value="v3hr">v3.1 high-rate (paced; payload; film at 60 fps)</option><option value="v3a">V3 auto-detect preset (payload)</option></select></label>
-  <label id="v3opts" style="display:none"><input id="m_solve" type="checkbox" checked> plate solve <input id="m_beacon" type="checkbox" checked> beacon <input id="m_quad" type="checkbox"> quadrant corners (v3.1) <input id="m_qrp" type="checkbox"> persistent QR (diagnostic) D-ring <select id="m_dring"><option value="f24">v0 M=2/F=4</option><option value="a42">A-inner M=4/F=2 (1b)</option><option value="a42q">a42q center revision (quadrant3 + variant)</option><option value="a44q">a44q center revision @ F=4 (rate lever)</option><option value="a42qx">a42qx center revision, keyed TL (full roll, handedness)</option><option value="a44qx">a44qx keyed TL @ F=4</option><option value="a5aa">a5aa — NO BEACON: the identity rides the data rings (header B), a42qx's plate, a fifth data ring (a4) in the inner band</option><option value="a42k">a42k k-split rescue [2,3,5] no-k1 (class 0.075)</option><option value="a82">A-inner M=8/F=2 (1b+A/B)</option></select></label>
+  <label id="v3opts" style="display:none"><input id="m_solve" type="checkbox" checked> plate solve <input id="m_beacon" type="checkbox" checked> beacon <input id="m_quad" type="checkbox"> quadrant corners (v3.1) <input id="m_qrp" type="checkbox"> persistent QR (diagnostic) plate code <select id="m_dring"><option value="f24">v0 M=2/F=4</option><option value="a42">A-inner M=4/F=2 (1b)</option><option value="a42q">a42q center revision (quadrant3 + variant)</option><option value="a44q">a44q center revision @ F=4 (rate lever)</option><option value="a42qx">a42qx center revision, keyed TL (full roll, handedness)</option><option value="a44qx">a44qx keyed TL @ F=4</option><option value="a5aa">a5aa — NO BEACON: the identity rides the data rings (header B), a42qx's plate, a fifth data ring (a4) in the inner band</option><option value="a42k">a42k k-split rescue [2,3,5] no-k1 (class 0.075)</option><option value="a82">A-inner M=8/F=2 (1b+A/B)</option></select></label>
   <label>capture fps <select id="m_capfps"><option value="30">30</option><option value="60">60</option></select></label>
   <label title="the beacon's look record (every look the clock saw) rides into the field log — about 80 KB a window; remembered in this browser; ?diag=1 or ?diag=0 in the URL overrides it for that load"><input id="m_diag" type="checkbox"> diag</label>
   <label title="the parity oracle: the CPU sampler runs beside the GPU sampler on every look and their disagreement rides into the row and the log (the knife-edge, 2026-12-29) — about the decode's cost before the GPU sampler; off unless a capture preset or ?gpuverify=1 turns it on"><input id="m_gpuv" type="checkbox"> parity oracle</label>
@@ -13766,11 +13766,11 @@ function ocApplySettings(str) {
   if (kv.quad === "1") bits.push("quadrant corners");
   if (kv.qrp === "1") bits.push("persistent QR");
   if (window.ocDringVariants && window.ocDringVariants.length > 1)
-    bits.push("D-ring VARIANTS per tile: " + window.ocDringVariants.join(" | ") + " (the array rig — shared geometry and clock)");
+    bits.push("plate codes per tile: " + window.ocDringVariants.join(" | ") + " (the array rig — shared geometry and clock)");
   else if (dringOk && kv.dring === "a5aa")
     bits.push("a5aa — NO BEACON: the identity rides the data rings (header B — the wire's CRC16 and the session, sealed when two windows agree); a42qx's plate; a fifth data ring, a4, in the inner band at the base ring's rotation class");
   else if (dringOk && kv.dring !== "f24")
-    bits.push("D-ring " + (kv.dring[0] === "a" ? "A-INNER " : "") + "chunked " + (kv.dring[1] === "8" ? "M=8/F=2" : (kv.dring === "a44q" || kv.dring === "a44qx") ? "M=4/F=4" : "M=4/F=2") +
+    bits.push("plate code " + (kv.dring[0] === "a" ? "A-INNER " : "") + "chunked " + (kv.dring[1] === "8" ? "M=8/F=2" : (kv.dring === "a44q" || kv.dring === "a44qx") ? "M=4/F=4" : "M=4/F=2") +
       (kv.dring === "a42q" ? " · CENTER REVISION quadrant3 + variant" :
        kv.dring === "a44q" ? " · CENTER REVISION @ F=4 (rate lever)" :
        kv.dring === "a42qx" ? " · CENTER REVISION, KEYED TL (full roll, handedness)" :
@@ -13898,7 +13898,7 @@ window.ocIntakeReady = (async function () {
     "<br><span class='dim'>save the knobs as they stand under the name</span> <input id='s_name' placeholder='name' style='width:11rem'> as a " +
     "<button id='s_savePlate'>plate</button> <button id='s_saveCam'>camera</button> <button id='s_saveCap'>capture</button> preset, or as a <button id='s_saveTicket' title='a draft ticket in results/ticket-&lt;name&gt;.json: the three presets as they stand plus the active ticket&#39;s checklist; the order window and this bench list drafts until one is committed into the queue'>draft ticket</button> &nbsp; <button id='s_del' title='remove the saved preset of that name (the built-ins stay)'>delete</button></div>" +
     "<details id='b_adv'><summary class='dim'>all the knobs — what the shot sets; open to move one by hand (a moved knob turns its shot to custom)</summary>" +
-    "<p style='margin:.3rem 0'><label>D-ring <select id='b_dring'></select></label>" +
+    "<p style='margin:.3rem 0'><label>plate code <select id='b_dring'></select></label>" +
     "<label>profile <select id='b_prof'><option value='v3'>v3.1 resilient</option><option value='v3hr'>v3.1 high-rate</option></select></label>" +
     "<label>tiling <select id='b_tiling'><option value='1'>1-up</option><option value='2'>2-up</option></select></label>" +
     "<label><input id='b_quad' type='checkbox' checked> quadrant corners</label>" +
@@ -14294,9 +14294,9 @@ window.ocIntakeReady = (async function () {
     if (s0.capture) out.push({ name: "the parity oracle " + (s0.capture.gpuverify ? "on" : "off"), ok: !!window.ocGpuVerify === !!s0.capture.gpuverify, pre: true });
     if (s0.capture) { const wantT = s0.capture.triage || "steer"; out.push({ name: "the look triage in " + wantT + " mode", ok: (window.ocTriage === "steer" ? "steer" : window.ocTriage === false ? "off" : "shadow") === wantT, pre: true }); }
     if (s0.capture && s0.capture.slide !== undefined) { const cur = ($("m_slide") && String($("m_slide").value).trim() !== "") ? +$("m_slide").value : "auto"; out.push({ name: "the live window steps by " + (s0.capture.slide === "auto" ? "auto (the floor less the seam)" : s0.capture.slide + " s" + (s0.capture.slide === 0 ? " (the newest window at every decode)" : "")), ok: cur === s0.capture.slide, pre: true }); }
-    if (s0.plate && s0.plate.dring) {   // the D-ring code the bench will send against the ticket's (2027-01-01: a value the select did not list once ran as a42q)
+    if (s0.plate && s0.plate.dring) {   // the plate code the bench will send against the ticket's (2027-01-01: a value the select did not list once ran as a42q)
       const want = String(s0.plate.dring), codes = want.split(",").filter(Boolean), same = codes.length > 1 && codes.every(c => c === codes[0]), cur = $("b_dring").value;
-      out.push({ name: "the D-ring code is the ticket's (" + want + ")", ok: cur === want || (same && cur === codes[0]), pre: true, detail: "the bench's D-ring reads " + cur + (s0.plate.tiling && +s0.plate.tiling > 1 ? ", " + $("b_tiling").value + "-up" : "") });
+      out.push({ name: "the plate code is the ticket's (" + want + ")", ok: cur === want || (same && cur === codes[0]), pre: true, detail: "the bench's plate code reads " + cur + (s0.plate.tiling && +s0.plate.tiling > 1 ? ", " + $("b_tiling").value + "-up" : "") });
     }
     const nr = needAfter(t, "receiver"), np = needAfter(t, "plate");
     if (nr) {

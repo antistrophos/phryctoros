@@ -82,7 +82,7 @@
   </p>
   <p style="margin:.3rem 0">
     <label><input id="quadChk" type="checkbox"> <b>v3.1: quadrant corner targets</b> (v3.1 amendment 2 — saddle registration)</label>
-    <label style="margin-left:.8rem">D-ring <select id="dringSel">
+    <label style="margin-left:.8rem">plate code <select id="dringSel">
       <option value="f24">f24 — v0 frame, M=2/F=4 @ breaker (envelope 24.5 s)</option>
       <option value="a42">a42 — THE D-RING: chunked M=4/F=2 @ A-inner, per tile (D-ring ruling 1b — breaker goes static)</option>
       <option value="a42q">a42q — THE CENTER REVISION: a42g + 3-section quadrant center, variant = identity (freeze must be OFF)</option>
@@ -1263,7 +1263,7 @@ function ocRefreshMode() {
     $("tileSel").value + "-up"];
   if ($("quadChk").checked) bits.push("quadrant corners");
   const dr = $("dringSel") ? $("dringSel").value : "f24";
-  if (dr !== "f24") bits.push("D-ring " +
+  if (dr !== "f24") bits.push("plate code " +
     (dr === "a42" ? "A-INNER chunked M=4/F=2 (1b)" : dr === "a82" ? "A-INNER chunked M=8/F=2 (1b+A/B)" :
      dr === "a42q" ? "A-INNER CENTER REVISION quadrant3 + variant identity" :
      dr === "a44q" ? "A-INNER CENTER REVISION @ F=4 (rate lever)" :
