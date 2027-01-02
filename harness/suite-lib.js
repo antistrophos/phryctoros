@@ -1,6 +1,6 @@
 /* suite-lib.js — shared scaffolding for the split suite pages
    (test.html = v2 core + TH, test-v3.html = T21/T22 core + T23 tiling,
-   test-saddle.html = T24, test-v3-dring.html = the identity/beacon/lease family,
+   test-saddle.html = T24, test-beacon.html = the identity/beacon/lease family,
    test-track.html = TR, the continuous receiver; docs/testing.md is the map).
    The tab TITLE carries live progress — readable from tab context without
    touching the page — and the final verdict POSTs to serve.py ->

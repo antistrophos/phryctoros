@@ -30,7 +30,7 @@
       ["test.html", "test", "suite 1: the v2 core and the harvest family"],
       ["test-v3.html", "test-v3", "suite 2: conic correction, the v3 emitter and decoder, tiling"],
       ["test-saddle.html", "test-saddle", "suite 3: saddle registration and the tilt referees"],
-      ["test-v3-dring.html", "test-v3-dring", "suite 4: the identity across the rings, the beacon ring, the lease, arrays"],
+      ["test-beacon.html", "test-beacon", "suite 4: the identity across the rings, the beacon ring, the lease, arrays"],
       ["test-track.html", "test-track", "suite 5: the continuous receiver"],
       ["runner.html", "runner", "the job channel: suites and scripts from jobs/next.json"]
     ]],
@@ -51,7 +51,7 @@
     ]]
   ];
   // a suite page starts its suite when it opens: the menu says so
-  var HEAVY = { "test.html": 1, "test-v3.html": 1, "test-saddle.html": 1, "test-v3-dring.html": 1, "test-track.html": 1 };
+  var HEAVY = { "test.html": 1, "test-v3.html": 1, "test-saddle.html": 1, "test-beacon.html": 1, "test-track.html": 1 };
 
   // the current page: the link whose path is this page and whose query, if it
   // has one, this URL carries; the most specific match wins (the bench over the

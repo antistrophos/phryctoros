@@ -160,7 +160,7 @@ Testing ([docs/testing.md](docs/testing.md)):
 | `harness/test.html` | suite 1: the v2 core and the harvest family |
 | `harness/test-v3.html` | suite 2: conic correction, the v3 emitter and decoder core, tiling |
 | `harness/test-saddle.html` | suite 3: saddle registration and the tilt referees |
-| `harness/test-v3-dring.html` | suite 4: the identity across the rings, the beacon ring and its chunked framing, the lease, arrays |
+| `harness/test-beacon.html` | suite 4: the identity across the rings, the beacon ring and its chunked framing, the lease, arrays |
 | `harness/test-track.html` | suite 5: the continuous receiver |
 | `harness/runner.html` | the job channel: runs suites and scripts from `harness/jobs/next.json` |
 

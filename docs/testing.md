@@ -16,7 +16,7 @@ assertions can fail.
 | `test.html` | `v2.json` | the v2 core: registration, the degradation ladder, the tear defense, payload framing, the TH harvest family (the phase ledger TH12, elimination by lock group TH13) | 59 | ~4 min |
 | `test-v3.html` | `v3.json` | conic correction (T21), the v3 emitter and decoder core (T22), tiling (T23), the look triage's beat (T40) | 43 | ~9 min |
 | `test-saddle.html` | `saddle.json` | quadrant marks, saddle registration, the 30° and 45° tilt referees, the tracker, the three-marks-and-centre lock, the keyed corner and the centre as a fifth point (T24) | 10 | ~2 min |
-| `test-v3-dring.html` | `v3dring.json` | the beacon, chunked framing, the rotor, the lease, per-tile variants, the overlay (T22e0 … T22ov; the retired trials' cases left with their codes, 2026-12-28), the identity on the data rings — header B, the identity bank, the a5aa plate (T22hb), one identity bank for an array's tiles and the carried state per tile (T22hc), the dense fountain (T22hd), a tile judged before the array's seal joins it in the same window (T22he) | 14 | ~13 min |
+| `test-beacon.html` | `beacon.json` | the beacon, chunked framing, the rotor, the lease, per-tile variants, the overlay (T22e0 … T22ov; the retired trials' cases left with their codes, 2026-12-28), the identity on the data rings — header B, the identity bank, the a5aa plate (T22hb), one identity bank for an array's tiles and the carried state per tile (T22hc), the dense fountain (T22hd), a tile judged before the array's seal joins it in the same window (T22he); the page was `test-v3-dring.html` until 2027-01-01 | 14 | ~13 min |
 | `test-track.html` | `track.json` | the continuous receiver: the track, conviction, the coalition peel, the committed specimen, streams, lease pricing, the scheduler, sources, the partial lock, the keyed plate and its mirrored capture through the pipeline, the frame clock on an emulated camera and its walk on a crafted sequence, the identity across windows on an a5aa plate (TR1–TR18) | 18 | ~3 min |
 
 Case counts are as of the last certification (2026-12-31); the pages are the
@@ -31,7 +31,7 @@ To run a suite, open its page. The tab title shows live progress, such as
   `done: true`. Read the results only after `done: true` appears.
 
 `?only=<prefix>[,<prefix>…]` runs the matching cases only (for example
-`test-v3-dring.html?only=T22z`). A filtered run posts to
+`test-beacon.html?only=T22z`). A filtered run posts to
 `<results>-partial.json` and titles itself `PARTIAL`; it never counts as
 certification. The suite pages refuse to run from `file://`.
 
