@@ -42,6 +42,7 @@ carries the detail; [decisions.md](decisions.md) says why, and
 | 2026-12-31 | **The rendered emission.** The plate plays its loop as a video; the bench arms either emission. | At 20 fps 62 of 63 trials, the payload at 11.1 s, no frame dropped; at 30 fps the pacer's share of that rate's hit removed, 82 s to 41 s (`60a109b`, `0a5d22b`). |
 | 2026-12-31 | **A message-sized payload**, and the hold-and-skip found. 204 characters in 90 s; half the emitted droplets lost to frames the plate's compositor skipped under the receiver's own load. | 24 of 25 trials, the peel at 1.42 K; the live window steps and one missing frame is no longer an erasure, built the same night (`759fe18`), and the same payload then crossed in 65 s over 22 trials and, with the window built as designed, in 57 s over 60 trials with one gap a window (`3fb5868`). |
 | 2027-01-01 | **The dense fountain.** a5aa's droplets mix about half the blocks; the peel closes a few droplets past K. | On the twin 1.02 K where the August rule needed 1.33; on the bench the 204-character payload in 44 s over 21 trials (1.07 K), from 57 s that morning and 90 s the evening before (`897d875`). |
+| 2027-01-01 | **Two tiles, one bank.** The first array since August: two a5aa tiles of 620 px share one identity bank, and the message-sized payload crosses in 32 s. | 26 trials; the identity sealed in the first window in 24; ten trials ran to the cap with the payload in hand, a tile judged before the array's seal having left a ledger that could never peel — fixed the same evening (`7f75b69`). |
 
 ## The payload clock
 
@@ -112,7 +113,11 @@ The dense fountain of 2027-01-01 put that at 1.07 K on the bench (1.00 to
 the lattice's first step: 4.6 characters a second, 37 bit/s of message. From
 the sliding windows of the evening before to the dense fountain the next
 afternoon the message-sized payload went from 90 s to 44 s, with the plate,
-the camera and the rings as they were.
+the camera and the rings as they were. That evening two tiles of 620 px side
+by side, sharing one identity bank, carried the same payload in 32 s on
+median over 26 trials, three to five windows of the lattice: 6.3 characters a
+second, 51 bit/s of message, with the identity sealed in the first window
+in 24 of the 26.
 
 ## Reliability
 
@@ -129,6 +134,7 @@ the camera and the rings as they were.
 | 2026-12-30 | 11 of 25 in steer mode, at window 14 on median | | |
 | 2026-12-30 to 31 | a5aa's identity in the envelope's place: 96 of 99 at window 3 on median; 83 of 87 at window 2 after the lease fixes; 47 of 47 at window 2 on the staggered slots | | |
 | 2026-12-31 | 55 of 55 at window 2 on median with the kinds alternating in time; 62 of 62 complete on the rendered plate at 20 fps; 24 of 24 complete at K = 105 | | |
+| 2027-01-01 | 24 of 26 at window 1 on two tiles sharing one identity bank; 26 of 26 complete at K = 105 on the 2-up plate (ten ran to the cap with the payload in hand: the exit's fault, fixed) | | |
 
 ## Range and conditions
 

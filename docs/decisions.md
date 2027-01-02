@@ -1178,6 +1178,15 @@ named the D-ring as a two-code list, which the bench's select did not hold, so
 the select stayed at its default. Since `2ff889b` an array of identical tiles
 takes one code, the bench's checks say whether the code it will send is the
 ticket's, and the plate size is per tile rather than per array.
+The rerun found the array's second fault: in ten trials of 26 the payload was
+in hand at 32 to 46 s and the trial ran on to its 240 s cap. The tiles are
+judged in order, and when the second tile's read completed the shared bank,
+the first tile, judged a moment before with the bank still wanting a read,
+had no context: its droplets banked into a fresh operator ledger that the
+bind had already adopted and dropped, and a ledger that can never peel held
+the early exit open, since the exit waits for every ledger. Now a tile still
+unsealed when the array's bank seals or confirms in its window takes that
+context, plate and all, and banks where the sealing tile banks (`7f75b69`).
 
 ### The dense fountain (2027-01-01)
 

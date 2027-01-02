@@ -434,6 +434,22 @@ the plate at 850 px and 20 fps in Chrome, steer mode, a 28-character payload.
   second, 37 bit/s of message. The bank held 82 % of the emitted droplets, the
   clock saw one gap a window, the rings read 42.8, 40.8, 39.6, 39.6 and 41.7
   dB: the receiver unchanged, the fountain alone moved the number.
+- **Two tiles on the bench** (2027-01-01, 26 trials of the 204-character
+  payload on a 2-up a5aa plate, each tile 620 px, the rendered video at 20
+  fps, the stepping window, one identity bank for both tiles): every trial
+  carried the text byte for byte. The payload came in 32.2 s on median (24 to
+  46 s), three to five windows of the 6.8 s lattice where the single plate at 850
+  px took six to eight, and the identity sealed in the first window in 24 of
+  26 trials where the single plate sealed about half of its first windows.
+  The bank added 43 droplets a window against 22 on one tile; the peel closed
+  on 1.07 K unique droplets on median over the trials that exited on their own
+  (1.00 to 1.24); the clock saw 2.6 gaps a tile-window; the rings read 40.3, 37.8, 37.3, 38.7 and 37.5
+  dB, 2 to 3 dB under the single plate's, as the pixel count predicted. 6.3
+  characters a second, 51 bit/s of message. Ten trials ran on to the 240 s
+  cap with the payload in hand since 32 to 46 s: a fault in the exit, not
+  the optics (a ledger that could never peel, left by the tile judged before
+  the array's seal — decisions, 1 January), fixed the same evening; their
+  payload times stand in the medians above.
 
 ## Costs
 

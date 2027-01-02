@@ -84,7 +84,8 @@ payload (204 characters, 31 December) crossed in 90 s, and showed the
 receiver's own decode load costing half the emitted droplets on a machine
 that also composites the plate; the live window steps since, and the same
 message crossed in 57 s on median over 60 trials, then in 44 s once the
-fountain's droplets went dense (1 January 2027).
+fountain's droplets went dense, and in 32 s on two tiles sharing one identity
+bank (1 January 2027).
 The bench camera is an instrument, not the platform: the project is built for
 what a phone's camera and a phone's processor can do, and a phone filming
 handheld at range remains the test it answers to (floor-first development,
