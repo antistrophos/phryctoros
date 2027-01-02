@@ -71,7 +71,7 @@ its `needs_page_after` names a date for each page.
 
 `harness/take.html` holds the card. Fill it once:
 
-- **The emission**: the D-ring code (a second code for the B tile of a 2-up,
+- **The emission**: the plate code (a second code for the B tile of a 2-up,
   or a list of six for a 6-up sweep), the profile (v3.1 resilient or
   high-rate), the tiling, the loop length (default 180 s), quadrant corners
   (on), the countdown freeze (off: the current center target requires none),
@@ -206,9 +206,9 @@ A two-tile array on the bench (the 2-up ticket of 2027-01-01) fits the laptop
 screen at 620 px a tile; the camera frames both tiles, each fiducial near 100
 to 125 px, and the rendered video is the array's whole canvas, about two
 minutes to render a 300 s loop at 20 fps. The plate size is per tile, and an
-array of identical tiles takes one D-ring code with the tiling (the tiles
+array of identical tiles takes one plate code with the tiling (the tiles
 differ only by their seeds); a two-code list is for two different beacon
-codes. The page's checks say whether the D-ring code the bench will send is
+codes. The page's checks say whether the plate code the bench will send is
 the ticket's. Where the clock stood aside
 (one look per frame, no timestamps, no clock ring) the field log's row
 says why: `clock: {"identity": "one look per index"}`. On a synthetic run the camera
@@ -373,7 +373,7 @@ line carries the sampler's receipt. The
 row's plate column carries the share of emission
 frames the plate never drew; above a few percent, the trial is not evidence.
 
-The knobs are the settings string's keys (D-ring code, profile, tiling, corners,
+The knobs are the settings string's keys (plate code, profile, tiling, corners,
 loop, payload) and an **overlay**: dotted profile paths applied after the code
 on both sides at once, so the two sides agree by construction. Sliders write
 the common ones (beacon class, the band-A floor, the quiet radius, background,
@@ -393,7 +393,7 @@ screen is a distance lever that needs no tripod move, and the surround is what
 the camera's exposure sees around the plate.
 
 **Shots.** The bar at the top of the bench names three presets, so a shot is
-three choices and **Run**: the **plate** (the D-ring code, the profile, corners,
+three choices and **Run**: the **plate** (the plate code, the profile, corners,
 tiling, the overlay, the surround; a saved one keeps the size too), the
 **camera** (which device by its name, the capture size and fps, and the body's
 settings as a reminder — the bench cannot set a shutter over USB), and the

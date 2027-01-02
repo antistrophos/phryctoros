@@ -118,6 +118,11 @@ Since 2027-01-01 the a5aa family's droplets are dense (subset version 3): nine i
 
 ### Beacon
 
+The envelope below is the beacon-ring family's (a42q, a42qx and their kin). The
+a5aa plate on the bench since 30 December 2026 carries no beacon ring: its
+identity rides the data rings as header B, described below and gathered in
+[the beacon across the rings](beacon.md).
+
 The envelope (`plate.parseEnvelope`; written by `emission.envelopeBytes`):
 
 | byte | field |
@@ -154,7 +159,7 @@ restarts, and clips, and the key's fingerprint arms the peel's full validation.
 
 **Beacon configurations.** `dring=<code>` selects the beacon's placement,
 modulation, and plate revision (`profile.applyDring`; the codes are
-`profile.DRING_CHUNKED`). `a42qx` is the beacon plate in use: the beacon on band A's
+`profile.DRING_CHUNKED`). `a42qx` is the beacon-ring plate: the beacon on band A's
 inner edge at M=4 and 2 frames per symbol, with the three-section center and
 the keyed corner (2026-12-26); `a5aa` (2026-12-30) is the same plate without its
 beacon — the identity on the data rings as header B (below) and a fifth data

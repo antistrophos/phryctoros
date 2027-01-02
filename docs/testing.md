@@ -45,7 +45,7 @@ that a camera clip gets. It certifies the receiver with no camera and no video.
 
 | parameter | meaning |
 |---|---|
-| `synth` | the D-ring code, or a comma list with one code per tile (for example `a42q,a42k`) |
+| `synth` | the plate code, or a comma list with one code per tile (for example `a42q,a42k`) |
 | `loop` | loop length in seconds (default 180, minimum 30) |
 | `msg` | the payload text, URL-encoded (default: a fixed quotation) |
 | `tiling` | number of tiles (default: the length of the `synth` list) |

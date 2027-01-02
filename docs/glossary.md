@@ -24,12 +24,13 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
   windows while the bank is still gaining indices. The bank is stale after
   three envelope cycles without a new index, and the hold is capped at twice
   that. *(the receiver's "bank hold" field; decisions: the bank hold)*
-- **beacon** — the control ring: the ring that carries the envelope as a
-  stream of chunks instead of data droplets. In the working configurations it
-  sits on band A's inner edge, with four phase steps and two frames per
-  symbol. Its phases also give the frame clock its reference. Earlier
-  documents call it the D-ring; the a5aa family carries none (see header B).
-  *(architecture: beacon; `src/plate.js`)*
+- **beacon** — in the a42q family, the control ring: the ring that carries the
+  envelope as a stream of chunks instead of data droplets, on band A's inner
+  edge with four phase steps and two frames per symbol, whose phases also gave
+  the frame clock its reference. Earlier documents call it the D-ring. The a5aa
+  family carries no beacon ring: its identity rides every data ring's headers
+  and the receiver assembles it across the rings ([beacon.md](beacon.md); see
+  header A, header B and identity bank). *(architecture: beacon; `src/plate.js`)*
 - **beat** — the display's lattice of frame changes at the panel's refresh
   period, fitted from the clock's straddling looks and carried into the next
   window as one lattice in runs, each run shifted by whole refreshes at a
@@ -68,10 +69,10 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
 - **conviction** — the judgement that a registration hypothesis is false,
   because its scale breaks from the clip's consensus. Its droplets are
   excluded from the trusted peel, never deleted. *(architecture: the receiver)*
-- **D-ring** — the beacon's earlier name, from the summer of 2026, when the
-  control channel took a data ring's shape and place. `dring=<code>` still
-  names a beacon configuration; `a42qx` is the current one. *(`src/profile.js`,
-  `applyDring`)*
+- **D-ring** — the beacon ring's earlier name, from the summer of 2026, when
+  the control channel took a data ring's shape and place. The name survives only
+  as the settings key `dring=<code>`, which names the plate code (see plate
+  code). *(`src/profile.js`, `applyDring`)*
 - **droplet** — one unit of the fountain code: the XOR of a seeded subset of
   the blocks, with a CRC8 that also binds its slot number. *(architecture: the
   wire)*
@@ -210,8 +211,13 @@ short IDs the code's comments cite (C1–C11, F1–F12) are defined in
 - **phase ledger** — the receiver's record of a clip's loop phase, which every
   honest lock shares. A lonely lock at the bare two passes is held until the
   phase is known. *(architecture: the phase ledger)*
-- **plate** — the emission's image: the data rings, the registration marks,
-  the beacon ring and the centre target. *(`src/emission.js`)*
+- **plate** — the emission's image: the data rings, the registration marks
+  and the centre target, and in the a42q family the beacon ring.
+  *(`src/emission.js`)*
+- **plate code** — the code that names a plate family and its revision, spelled
+  `dring=<code>` in the settings string (the key kept its name when the ring
+  lost it): `a5aa` on the bench since 30 December 2026; the beacon-ring codes
+  (`a42q`, `a42qx` and their kin) still read. *(`src/profile.js`, `applyDring`)*
 - **plate size** — the plate's rendered diameter on the plate window, in CSS
   pixels; 850 on the current bench. *(the bench's plate size knob)*
 - **preamble** — a ring's short lead-in before its carousel, one of the ways a

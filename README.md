@@ -18,13 +18,15 @@ enough set of droplets, from any part of the loop, rebuilds the payload.
 The link is one-way broadcast: no pairing, no network, no return path. A
 receiver may start filming at any point in the loop.
 
-One ring, the **beacon** (the D-ring), carries a 20-byte **envelope** that names
-the emission: a session id, the payload's size and fingerprint, the tile layout,
-and the loop length. In the **a5aa** family of December 2026 there is no beacon:
-the identity rides the data rings as a second header kind, and the beacon's
-band carries a fifth data ring. A screen can show several plates at once (an
-**array**); each plate is an emitter, and the receiver pools what it reads from
-all of them.
+The emission's **identity** (how many blocks the payload was framed into, the
+content's fingerprint and a session id) rides every data ring as header
+droplets, and the receiver assembles it across rings and windows
+([docs/beacon.md](docs/beacon.md)). The earlier **beacon ring** of the a42q
+family carried it as a 20-byte envelope on a ring of its own; the **a5aa**
+plate of December 2026 has no beacon ring, and its band carries a fifth data
+ring. A screen can show several plates at once (an **array**); each plate is an
+emitter, the tiles of one array share one identity, and the receiver pools what
+it reads from all of them.
 
 [docs/architecture.md](docs/architecture.md) describes the wire and the
 receiver in full.
@@ -158,7 +160,7 @@ Testing ([docs/testing.md](docs/testing.md)):
 | `harness/test.html` | suite 1: the v2 core and the harvest family |
 | `harness/test-v3.html` | suite 2: conic correction, the v3 emitter and decoder core, tiling |
 | `harness/test-saddle.html` | suite 3: saddle registration and the tilt referees |
-| `harness/test-v3-dring.html` | suite 4: the beacon, chunked framing, the lease, arrays, the identity on the data rings |
+| `harness/test-v3-dring.html` | suite 4: the identity across the rings, the beacon ring and its chunked framing, the lease, arrays |
 | `harness/test-track.html` | suite 5: the continuous receiver |
 | `harness/runner.html` | the job channel: runs suites and scripts from `harness/jobs/next.json` |
 
@@ -187,7 +189,7 @@ harness/results/      posted verdicts, harvest logs, stores (not committed,
 harness/jobs/         the runner's job channel (not committed)
 clips/                field footage — stays local, never committed
 dist/                 the single-file receiver
-docs/                 architecture, glossary, decisions, findings, progress, testing,
+docs/                 architecture, the beacon, glossary, decisions, findings, progress, testing,
                       field workflow, the attic, the Phase 0 protocol; manifest.json lists them
 serve.py              the dev server
 build_standalone.py   inlines every script into dist/receive-standalone.html
