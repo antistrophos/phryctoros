@@ -1172,8 +1172,12 @@ each emitter's decode now receives the beat and pick carried for its own
 tile, with the first emitter's standing in the single-plate fields. The
 rendered emission covers the array's whole canvas; at two tiles of 620 px
 (what a laptop screen holds beside the receiver) each tile has about 30 %
-fewer pixels than the single plate at 850, some 2 to 3 dB. Landed: `64cc376`;
-the first 2-up ticket waits on the bench.
+fewer pixels than the single plate at 850, some 2 to 3 dB. Landed: `64cc376`.
+The ticket's first run rendered the old unkeyed plate on both tiles: it had
+named the D-ring as a two-code list, which the bench's select did not hold, so
+the select stayed at its default. Since `2ff889b` an array of identical tiles
+takes one code, the bench's checks say whether the code it will send is the
+ticket's, and the plate size is per tile rather than per array.
 
 ### The dense fountain (2027-01-01)
 

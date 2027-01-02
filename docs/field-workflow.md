@@ -205,7 +205,11 @@ load on the same machine; the bench row's `clock` field counts them per trial.
 A two-tile array on the bench (the 2-up ticket of 2027-01-01) fits the laptop
 screen at 620 px a tile; the camera frames both tiles, each fiducial near 100
 to 125 px, and the rendered video is the array's whole canvas, about two
-minutes to render a 300 s loop at 20 fps. Where the clock stood aside
+minutes to render a 300 s loop at 20 fps. The plate size is per tile, and an
+array of identical tiles takes one D-ring code with the tiling (the tiles
+differ only by their seeds); a two-code list is for two different beacon
+codes. The page's checks say whether the D-ring code the bench will send is
+the ticket's. Where the clock stood aside
 (one look per frame, no timestamps, no clock ring) the field log's row
 says why: `clock: {"identity": "one look per index"}`. On a synthetic run the camera
 can be emulated: `?cam=58.4&exp=4&phase=11` takes looks at 58.4 fps with a
