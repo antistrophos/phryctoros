@@ -964,6 +964,26 @@
       events.push(known ? { ev: "id-confirm", tag: tag, target: targetLabel, index: o.index }
                         : { ev: "bank-seal", tag: tag, session: bank.session.v, target: targetLabel, index: o.index, by: "headers" });
     });
+    // A TILE JUDGED BEFORE THE ARRAY'S SEAL JOINS IT IN THE SAME WINDOW (2027-01-01). The tiles are judged in order,
+    // and a tile judged while the shared bank still wanted a read has no context when a later tile's read completes
+    // the seal: its droplets would bank into a fresh operator ledger the bind has already adopted and dropped, and a
+    // ledger that never peels holds the early exit open (the first 2-up run: seven trials of twenty-one ran to the
+    // cap with the text in hand since 35 s, each with the seal on the second tile). By declaration the array is one
+    // emission, so every tile of the operator's lattice still unsealed takes the context the array's bank sealed or
+    // confirmed this window, plate and all, and banks where the sealing tile banks.
+    if ((store.tiling || 1) > 1 && lease.operatorIdBankArray) {
+      var bankJ = lease.operatorIdBankArray;
+      var tagJ = (bankJ.A && bankJ.content && bankJ.session) ? F().identityTag(bankJ.session.v, bankJ.A.v, bankJ.content.v) : null;
+      var ctxJ = tagJ ? store.contexts[tagJ] : null;
+      if (ctxJ && ctxJ.state !== "clipped") obs.forEach(function (o) {
+        if (o.ctx || o.fields || !o.operator) return;
+        o.fields = identityFields(bankJ, o); o.sealedTag = tagJ;
+        routeSeal(o);                              // the known context: its plate joins, o.ctx rides the observation
+        if (o.plate) o.plate.idBank = bankJ;
+        if (o.ctx) o.ctx.idBank = bankJ;
+        events.push({ ev: "id-join", tag: tagJ, target: "operator:array", index: o.index });
+      });
+    }
 
     // ——— bank ———
     obs.forEach(function (o) {

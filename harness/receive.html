@@ -1307,6 +1307,7 @@ async function harvestDecode(v, geo, file) {
           if (e.ev === "chunk-bank") return "<span class='dim'>chunks +" + e.fresh + " fresh (bank " + e.have + "/5 idx → " + e.target + ")</span>";
           if (e.ev === "id-bank") return "<span class='dim'>identity " + e.seen + " seen (" + e.have + "/" + e.of + (e.tag ? " · tag " + e.tag + (e.confirmed ? " confirmed" : "") : "") + " → " + e.target + ")</span>";
           if (e.ev === "id-confirm") return "<span class='ok'>IDENTITY " + e.tag + " confirmed</span>";
+          if (e.ev === "id-join") return "<span class='ok'>IDENTITY " + e.tag + " joined by tile " + e.index + " (the array sealed on another tile this window)</span>";
           if (e.ev === "bank-seal" && e.by === "headers") return "<span class='ok'>IDENTITY SEAL " + e.tag + " — the headers agreed across windows (session " + (e.session >>> 0).toString(16).padStart(4, "0") + ")</span>";
           if (e.ev === "bank-seal") return "<span class='ok'>BANK SEAL " + e.tag + " — envelope assembled ACROSS windows</span>";
           return null;

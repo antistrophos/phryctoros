@@ -785,8 +785,8 @@ async function main() {
       " · (e) " + okE + (em5 ? " rings " + em5.annuli.length + " a4 lag " + (em5.annuli[4] && em5.annuli[4].alignLag) + " droplets " + (em5.annuli[4] && em5.annuli[4].dropletsPassed) + " id " + JSON.stringify(em5.identity) + " clock " + JSON.stringify(em5.frameClock) + " payload " + (em5.payload && em5.payload.ok) : " " + (r5.error || "no emitter")));
     // T22hc — ONE IDENTITY BANK FOR AN ARRAY'S TILES (2027-01-01). Two a5aa tiles of one emission announce the same tag, their
     // reads are distinct by tile seed, and a component read once on each tile is confirmed: the array seals in the first
-    // window where a single plate needs two. The other tile's plate joins the context on its next sighting. The carried
-    // beat and clock pick reach each emitter by tile.
+    // window where a single plate needs two. The other tile joins the context in the same window (T22he below) and
+    // confirms on its next sighting. The carried beat and clock pick reach each emitter by tile.
     await tick("T22hc: one identity bank for an array's tiles; the carried state per tile…");
     const p2t = JSON.parse(JSON.stringify(p5)); p2t.tiling = 2;
     const twoObs = (readsA, readsB) => ({ emitters: [
@@ -798,7 +798,7 @@ async function main() {
     const tagT = Object.keys(stT.contexts)[0];
     const sealedT1 = t1.events.some(e => e.ev === "bank-seal" && e.by === "headers") && tagT === tagWant;
     const platesAfter1 = tagT ? stT.contexts[tagT].plates.length : 0;
-    const t2 = HVh.leaseObserve(stT, lsT, twoObs(tileI(enc5.K, null, 0x5AA5, 12, 0), null), p2t, 2, { emIds: [11, 12] });   // the tile that did not seal: its sighting of the known tag joins its plate to the context
+    const t2 = HVh.leaseObserve(stT, lsT, twoObs(tileI(enc5.K, null, 0x5AA5, 12, 0), null), p2t, 2, { emIds: [11, 12] });   // the tile that did not seal: its sighting of the known tag confirms it (its plate joined at the seal)
     const platesAfter2 = tagT ? stT.contexts[tagT].plates.length : 0;
     const confirmed2 = t2.events.some(e => e.ev === "id-confirm" && e.index === 0);
     // the same two observations on a 1-up store: two separate plates by declaration, per-emitter banks, no seal in one window
@@ -816,9 +816,42 @@ async function main() {
     const oS = eo({ beat: { locked: true, P: 0.05 }, clockPick: 4 }, 1);
     const oStar = eo({ clockPicks: { "*": 4 } }, 1);
     const optsOk = oT.beat.P === 0.0501 && oT.clockPick === 4 && oS.clockPick === 4 && oS.beat.P === 0.05 && oStar.clockPick === 4 && eo(null, 0) === null;
-    record("T22hc one identity bank for an array's tiles (2027-01-01): two a5aa tiles reading each component once seal the tag in ONE window where a single plate needs two, the other tile's plate joins the context on its next sighting and confirms, the same reads on a 1-up store (two separate plates) seal nothing, identityOf keys a read by ring, slot AND tile seed, and the carried beat and clock pick reach each emitter by tile (emitterOpts: per-tile maps, a '*' default, a single value for all)",
-      sealedT1 && platesAfter1 === 1 && platesAfter2 === 2 && confirmed2 && noSeal1up && pairsTiles && optsOk,
+    record("T22hc one identity bank for an array's tiles (2027-01-01): two a5aa tiles reading each component once seal the tag in ONE window where a single plate needs two, the other tile joins the context in that window and confirms on its next sighting, the same reads on a 1-up store (two separate plates) seal nothing, identityOf keys a read by ring, slot AND tile seed, and the carried beat and clock pick reach each emitter by tile (emitterOpts: per-tile maps, a '*' default, a single value for all)",
+      sealedT1 && platesAfter1 === 2 && platesAfter2 === 2 && confirmed2 && noSeal1up && pairsTiles && optsOk,
       "seal w1 " + sealedT1 + " tag " + tagT + " plates " + platesAfter1 + "→" + platesAfter2 + " confirm " + confirmed2 + " · 1-up no seal " + noSeal1up + " · pairs×2 " + pairsTiles + " · opts " + optsOk + " · events w1 " + t1.events.map(e => e.ev).join(","));
+    // T22he — A TILE JUDGED BEFORE THE ARRAY'S SEAL JOINS IT IN THE SAME WINDOW (2027-01-01). The tiles are judged in
+    // order; when the second tile's read completes the shared bank, the first tile has no context yet, and its droplets
+    // banked into a fresh operator ledger the bind had already adopted and dropped — a ledger that never peels and held
+    // the early exit open (the first 2-up run: seven trials of twenty-one ran to the cap with the text in hand).
+    await tick("T22he: a tile judged before the array's seal joins it in the same window…");
+    const dropsJ = hexRings[3].droplets;   // tile 0's droplets on ring a3 in the ledger's shape (slot and hex; tile 0's seed is the base seed)
+    const twoObsJ = (readsA, readsB) => ({ emitters: [
+      { center: [120, 120], fiducialWidthPx: 100, tile: 0, identity: readsA, annuli: [{ annulus: 3, alignLag: 7, alignOffset: 0, droplets: dropsJ }] },
+      { center: [620, 120], fiducialWidthPx: 100, tile: 1, identity: readsB, annuli: [{ annulus: 3, alignLag: 7, alignOffset: 0, droplets: [] }] }] });
+    // the late tile: tile 0 reads each component once (no seal at its turn); tile 1's reads complete the bank, so the seal is tile 1's
+    const stJ = HVh.createStore(p2t), lsJ = HVh.leaseCreate({ operator: true });
+    const j1 = HVh.leaseObserve(stJ, lsJ, twoObsJ(tileI(enc5.K, pcrc, 0x5AA5, 4, 0), tileI(enc5.K, pcrc, 0x5AA5, 4, 1)), p2t, 1, { emIds: [11, 12] });
+    const tagJ = Object.keys(stJ.contexts)[0], keyJ = tagJ && stJ.contexts[tagJ].contentKey;
+    const sealJ = j1.events.find(e => e.ev === "bank-seal" && e.by === "headers");
+    const joinJ = j1.events.find(e => e.ev === "id-join");
+    const opLeftJ = stJ.ledgers.operator ? HVh.counts(stJ.ledgers.operator).droplets : 0;
+    const bankedJ = keyJ && stJ.ledgers[keyJ] ? HVh.counts(stJ.ledgers[keyJ]).droplets : 0;
+    const nullBankJ = j1.events.some(e => e.ev === "bank" && e.tag === null);
+    const platesJ = tagJ ? stJ.contexts[tagJ].plates.length : 0;
+    // the control: the same droplets with tile 0 sealing at its own turn (two rings read each component) bank the same count
+    const stJc = HVh.createStore(p2t), lsJc = HVh.leaseCreate({ operator: true });
+    const jc1 = HVh.leaseObserve(stJc, lsJc, twoObsJ(I(enc5.K, pcrc, 0x5AA5, { A: 2, content: 2, session: 2 }, 4), null), p2t, 1, { emIds: [11, 12] });
+    const keyJc = Object.keys(stJc.contexts).length ? stJc.contexts[Object.keys(stJc.contexts)[0]].contentKey : null;
+    const bankedJc = keyJc && stJc.ledgers[keyJc] ? HVh.counts(stJc.ledgers[keyJc]).droplets : 0;
+    const sealJc = jc1.events.find(e => e.ev === "bank-seal" && e.by === "headers");
+    // the next window: the joined tile sights the known tag and confirms; no new plate
+    const j2 = HVh.leaseObserve(stJ, lsJ, twoObsJ(tileI(enc5.K, null, 0x5AA5, 12, 0), null), p2t, 2, { emIds: [11, 12] });
+    const confirmJ = j2.events.some(e => e.ev === "id-confirm" && e.index === 0) && stJ.contexts[tagJ].plates.length === 2 && !stJ.ledgers.operator;
+    const okJ = !!(sealJ && sealJ.index === 1 && tagJ === tagWant && joinJ && joinJ.index === 0 && joinJ.tag === tagWant && opLeftJ === 0 && !nullBankJ &&
+                   bankedJ > 0 && sealJc && sealJc.index === 0 && bankedJ === bankedJc && Object.keys(stJ.ledgers).length === 1 && platesJ === 2);
+    record("T22he a tile judged before the array's seal joins it in the same window (2027-01-01): two a5aa tiles, the second completing the shared bank, seal on the second tile; the first, judged before the seal, takes the context in the same window (id-join), its plate joins, its droplets bank into the content ledger — as many as when it seals at its own turn — and no operator ledger is left behind (the ledger that never peeled and held the early exit open on the bench); on its next sighting the tile confirms the known tag",
+      okJ && confirmJ,
+      "seal tile " + (sealJ && sealJ.index) + " tag " + tagJ + " · join " + !!joinJ + " tile " + (joinJ && joinJ.index) + " · operator left " + opLeftJ + " · null-tag bank " + nullBankJ + " · banked " + bankedJ + " vs control " + bankedJc + " (seal tile " + (sealJc && sealJc.index) + ") · ledgers " + Object.keys(stJ.ledgers).join(",") + " · plates " + platesJ + " · w2 confirm " + confirmJ);
     // T22hd — THE DENSE FOUNTAIN (subset_version 3, 2027-01-01). a5aa declares it; v2's rule stands for a42qx. The rule:
     // nine droplets in ten mix a band around half the blocks in both parities, one in ten is a single, a pair or a
     // triple. Measured here through the real pipeline — carousels encoded, droplets collected, fed in slot order
